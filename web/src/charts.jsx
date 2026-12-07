@@ -43,7 +43,7 @@ export function Ring({ value, label, text, sub, size = 132, tone, metric }) {
         </g>
       </svg>
       <div className="ring-center" style={{ height: size }}>
-        <b>{text != null ? text : `${Math.round(v)}%`}</b>
+        <b style={text != null && String(text).length > 5 ? { fontSize: Math.max(13, Math.round(size * 0.15)) } : undefined}>{text != null ? text : `${Math.round(v)}%`}</b>
         <span>{label}</span>
       </div>
       {sub && <div className="ring-sub num">{sub}</div>}

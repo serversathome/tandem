@@ -630,6 +630,25 @@ export function System() {
   const newV = upd.data && upd.data.status && upd.data.status.new_version;
 
   const status = useContext(StatusCtx);
+  const updJob = (jobs.data || []).find((j) => (j.method === 'update.run' || j.method === 'update.download') && (j.state === 'RUNNING' || j.state === 'WAITING'));
+  const install = async (v) => {
+    let hit = [];
+    if (status.proxmox.configured) {
+      const deps = await nasDependents(status.truenas.url).catch(() => []);
+      hit = [...new Set(deps.flatMap((d) => d.guests.filter((g) => g.running).map((g) => g.name)))];
+    }
+    const ok = await ui.confirm({
+      title: `Install TrueNAS ${v.version}?`,
+      body: 'TrueNAS downloads the update, installs it and then restarts. Expect 10 to 20 minutes during which shares and apps are unavailable.',
+      warning: `${hit.length ? `These running Proxmox machines keep their disks on this TrueNAS and will freeze during the restart: ${hit.join(', ')}. ` : ''}Do not switch the machine off while it updates.`,
+      typed: i ? i.hostname : undefined,
+      action: 'Install and restart',
+      danger: true,
+    });
+    if (!ok) return;
+    await ui.act(() => tn('update.run', { reboot: true }), 'Update started');
+    jobs.reload();
+  };
   const power = async (method, word) => {
     let hit = [];
     if (status.proxmox.configured) {
@@ -686,14 +705,32 @@ export function System() {
           />
         )}
       </Loading>
-      <Section title="Updates" hint="Tandem shows whether an update is waiting. Installing it is done in TrueNAS for now, because an update restarts the whole system." actions={<Btn onClick={upd.reload}>Check again</Btn>}>
+      <Section title="Updates" hint="Installing an update downloads it, applies it and restarts TrueNAS. Your data and settings are kept, and the previous version stays available as a boot environment you can go back to." actions={<Btn onClick={upd.reload}>Check again</Btn>}>
         <Loading state={upd}>
-          {upd.data == null ? (
+          {updJob ? (
+            <div className="panel">
+              <div className="panel-title">Installing the update</div>
+              <Meter label={(updJob.progress && updJob.progress.description) || 'Working'} value={(updJob.progress && updJob.progress.percent) || 0} />
+              <p className="muted small" style={{ marginTop: 10 }}>Leave this running. TrueNAS restarts by itself when it is done, and this page reconnects a few minutes later.</p>
+            </div>
+          ) : upd.data == null ? (
             <div className="empty"><strong>Could not check</strong>This TrueNAS version reports updates in a way Tandem does not understand yet.</div>
+          ) : upd.data.code === 'ERROR' ? (
+            <div className="empty"><strong>TrueNAS could not check for updates</strong>{upd.data.error ? String(upd.data.error.reason || upd.data.error.errname || JSON.stringify(upd.data.error)) : 'Check its internet connection.'}</div>
           ) : newV ? (
-            <div className="empty"><strong>Version {newV.version || ''} is available</strong>Read the release notes, then install it from TrueNAS under System, Update.</div>
+            <div className="panel panel-split">
+              <Ring label="available" value={100} text="New" size={104} tone="warn" />
+              <div>
+                <h3 style={{ fontSize: 20 }}>Version {newV.version} is available</h3>
+                <p className="muted" style={{ margin: '4px 0 14px' }}>You are on {i ? i.version : 'the current version'}.{newV.release_notes_url ? ' Read what changed before you install.' : ''}</p>
+                <div className="page-actions">
+                  <Btn kind="primary" onClick={() => install(newV)}>Download and install</Btn>
+                  {newV.release_notes_url && <a className="btn" href={newV.release_notes_url} target="_blank" rel="noreferrer noopener">Release notes</a>}
+                </div>
+              </div>
+            </div>
           ) : (
-            <div className="empty"><strong>Up to date</strong>{upd.data.error ? String(upd.data.error) : 'No newer version on your update train.'}</div>
+            <div className="empty"><strong>Up to date</strong>No newer version on your update train.</div>
           )}
         </Loading>
       </Section>

@@ -18,7 +18,8 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 - Snapshots: take, roll back, delete. Backups: list, back up now
 - Settings: name, cores, memory, swap, start at boot
 - Storage and its contents, backup schedules (on/off), activity log with full task output
-- Host: load, pending updates, services, restart / shut down
+- Host: load, pending updates with their changelogs, one click into Proxmox's upgrade console,
+  a reminder when a restart is needed to finish a kernel update, services, restart / shut down
 
 **TrueNAS** (25.04 and newer, including 27)
 - Pools with health, usage, disk groups, scrub now; disks with temperatures
@@ -29,7 +30,8 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
   stack, with live processor and memory trends, logs, details, start / stop / restart for one
   container or a whole stack, and remove. Works with Dockge, Portainer, plain compose, `docker run`.
 - Services (start/stop, start at boot), alerts (dismiss/restore)
-- System info, update availability, recent jobs, restart / shut down
+- System info, **install TrueNAS updates** (download, apply, restart, with live progress),
+  recent jobs, restart / shut down
 
 Glass-style interface with live charts (ring gauges, history graphs, storage breakdowns,
 drive bays), in light and dark themes (follows your system, or pick one). No external fonts, scripts or
@@ -119,8 +121,8 @@ anyone who can open Tandem as someone who can read them.
 
 ## Not yet
 
-Restoring backups, built-in consoles (Tandem links to the Proxmox console), disk/network edits, installing updates,
-installing apps, editing compose files and updating container images, TrueNAS VMs/containers, users and permissions, pool creation and disk
+Restoring backups, built-in consoles (Tandem links to the Proxmox console), disk/network edits, installing Proxmox updates without leaving Tandem (Proxmox has no API
+for it, only its upgrade console), installing apps, editing compose files and updating container images, TrueNAS VMs/containers, users and permissions, pool creation and disk
 replacement, certificates, network settings. Use the native UI for those for now.
 
 ## Development

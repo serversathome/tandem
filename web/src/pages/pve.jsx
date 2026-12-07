@@ -786,6 +786,11 @@ export function Tasks() {
   );
 }
 
+function Changelog({ node, name, version }) {
+  const st = useLive(() => pve.get(`/nodes/${node}/apt/changelog`, { name, version }), [name], 0);
+  return <Loading state={st}><pre className="log">{st.data || 'No changelog available.'}</pre></Loading>;
+}
+
 /* ---------- Node ---------- */
 
 export function Node() {
@@ -814,6 +819,37 @@ export function Node() {
       danger: true,
     });
     if (ok) await ui.act(() => pve.post(`/nodes/${node}/status`, { command }), `${word} requested`);
+  };
+  const versions = useLive(() => (node ? pve.get(`/nodes/${node}/apt/versions`).catch(() => []) : Promise.resolve([])), [node], 60000);
+  // A newer kernel that is installed but not running means the last update is not finished until a restart.
+  const reboot = (() => {
+    const list = versions.data || [];
+    const runningRaw = (list.find((x) => x.RunningKernel) || {}).RunningKernel;
+    if (!runningRaw) return null;
+    const running = String(runningRaw).replace(/-pve.*$/, '');
+    const num = (v) => v.split(/[.-]/).map(Number);
+    const cmp = (a, b) => {
+      const x = num(a);
+      const y = num(b);
+      for (let k = 0; k < Math.max(x.length, y.length); k++) if ((x[k] || 0) !== (y[k] || 0)) return (x[k] || 0) - (y[k] || 0);
+      return 0;
+    };
+    const installed = list.map((x) => /^proxmox-kernel-(\d+\.\d+\.\d+-\d+)-pve/.exec(x.Package)).filter(Boolean).map((m) => m[1]).sort(cmp);
+    const newest = installed[installed.length - 1];
+    return newest && cmp(newest, running) > 0 ? { running, newest } : null;
+  })();
+  const status = useContext(StatusCtx);
+  const installUpdates = async () => {
+    const n = (upd.data || []).length;
+    const ok = await ui.confirm({
+      title: `Install ${n} update${n === 1 ? '' : 's'} on ${node}?`,
+      body: 'This opens the Proxmox upgrade console in a new tab. Sign in to Proxmox if it asks, then press Y and Enter when it asks to continue. Running machines keep running while packages install.',
+      warning: (upd.data || []).some((p) => /kernel/.test(p.Package)) ? 'This update includes a new kernel. It only takes effect after you restart the host; Tandem will remind you here.' : undefined,
+      action: 'Open upgrade console',
+    });
+    if (!ok) return;
+    window.open(`${status.proxmox.url}/?console=upgrade&node=${encodeURIComponent(node)}&xtermjs=1`, '_blank', 'noopener');
+    ui.toast('When the console says it is finished, come back and press Check for updates.');
   };
   const restartSvc = async (x) => {
     const ok = await ui.confirm({ title: `Restart ${x.name}?`, body: x.desc, action: 'Restart service' });
@@ -848,7 +884,7 @@ export function Node() {
             <Facts
               items={[
                 ['Name', node],
-                ['Proxmox version', s.pveversion],
+                ['Proxmox version', String(s.pveversion || '').split('/')[1] || s.pveversion],
                 ['Kernel', s['current-kernel'] && s['current-kernel'].release],
                 ['Processor', s.cpuinfo && `${s.cpuinfo.model} (${s.cpuinfo.cpus} threads)`],
                 ['Running for', duration(s.uptime)],
@@ -858,17 +894,33 @@ export function Node() {
           </>
         )}
       </Loading>
-      <Section title="Updates" hint="Tandem shows what is waiting. Installing updates is done from the Proxmox shell (apt dist-upgrade) for now." actions={<Btn onClick={check}>Check for updates</Btn>}>
+      <Section
+        title="Updates"
+        hint="Proxmox installs updates in its own upgrade console, because some updates ask questions. Tandem shows what is waiting and what changed, opens that console for you, and tells you when a restart is needed to finish."
+        actions={<><Btn onClick={check}>Check for updates</Btn>{upd.data && upd.data.length > 0 && <Btn kind="primary" onClick={installUpdates}>Install {upd.data.length} update{upd.data.length === 1 ? '' : 's'}</Btn>}</>}
+      >
+        {reboot && (
+          <div className="panel panel-split" style={{ marginBottom: 16 }}>
+            <Ring label="to finish" value={100} text="Restart" size={104} tone="warn" />
+            <div>
+              <h3 style={{ fontSize: 19 }}>A restart is needed to finish an update</h3>
+              <p className="muted" style={{ margin: '4px 0 12px' }}>The host is running kernel {reboot.running}, and the newer {reboot.newest} is installed and waiting. Everything on this host is unavailable for a few minutes while it restarts.</p>
+              <Btn onClick={() => power('reboot')}>Restart host now</Btn>
+            </div>
+          </div>
+        )}
         <Loading state={upd}>
           <Table
             rows={upd.data}
             rowKey={(p) => p.Package}
+            onRow={(p) => ui.view({ title: `What changed in ${p.Package}`, content: <Changelog node={node} name={p.Package} version={p.Version} /> })}
             empty="Up to date"
             emptyHint="No updates are waiting, as of the last check."
             cols={[
               { key: 'Package', head: 'Package', cls: 'name', cell: (p) => (<>{p.Package}<span className="sub">{p.Title}</span></>) },
               { key: 'OldVersion', head: 'Installed', cls: 'mono' },
               { key: 'Version', head: 'Available', cls: 'mono' },
+              { key: 'kind', head: '', right: true, cell: (p) => (/kernel/.test(p.Package) ? <span className="tag">Needs a restart</span> : null) },
             ]}
           />
         </Loading>

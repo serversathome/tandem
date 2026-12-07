@@ -189,6 +189,8 @@ export function makeMock() {
       return t.log.map((line, i) => ({ n: i + 1, t: line }));
     }
     if (r === 'apt/update' && method === 'GET') return updates;
+    if (r === 'apt/versions') return [{ Package: 'proxmox-ve', Version: '9.3.0', OldVersion: '9.3.0', CurrentState: 'Installed', RunningKernel: '7.0.14-30-pve' }, { Package: 'proxmox-kernel-7.0.14-31-pve-signed', Version: '7.0.14-31', CurrentState: 'Installed' }, { Package: 'proxmox-kernel-7.0.14-30-pve-signed', Version: '7.0.14-30', CurrentState: 'Installed' }];
+    if (r === 'apt/changelog') return `${body.name} (${body.version || 'new'}) trixie; urgency=medium\n\n  * fix a display problem in the task viewer\n  * update translations\n  * security: tighten permission check on a rarely used API path\n\n -- Proxmox Support Team  ${new Date().toDateString()}\n`;
     if (r === 'apt/update' && method === 'POST') return addTask('aptupdate', '', { dur: 4 });
     if (r === 'services') return services;
     if (rest[0] === 'services' && rest[2] === 'restart') return addTask('srvrestart', rest[1], { dur: 1 });
@@ -485,7 +487,15 @@ export function makeMock() {
       apps.find((a) => a.name === name).state = 'STOPPED';
       for (const c of dk) if (c.project === `ix-${name}`) { c.State = 'exited'; c.exit = 0; c.started = now(); }
     },
-    'update.status': () => ({ code: 'NORMAL', error: null, status: { current_version: { train: 'TrueNAS-SCALE-Goldeye', profile: 'GENERAL', matches_profile: true }, new_version: { version: '27.0.0' } }, update_download_progress: null }),
+    'update.status': () => ({ code: 'NORMAL', error: null, status: { current_version: { train: 'TrueNAS-SCALE-Goldeye', profile: 'GENERAL', matches_profile: true }, new_version: { version: '27.0.0', manifest: {}, release_notes: null, release_notes_url: 'https://www.truenas.com/docs/scale/27/gettingstarted/versionnotes/' } }, update_download_progress: null }),
+    'update.run': () => {
+      const j = addJob('update.run', { state: 'RUNNING', percent: 4 });
+      j.progress.description = 'Downloading update';
+      const steps = [[18, 'Downloading update'], [41, 'Downloading update'], [63, 'Verifying'], [82, 'Installing'], [96, 'Installing']];
+      steps.forEach(([pc, d], k) => setTimeout(() => { j.progress = { percent: pc, description: d }; }, (k + 1) * 4000));
+      setTimeout(() => { j.state = 'SUCCESS'; j.time_finished = ms(0); T['update.status'] = () => ({ code: 'NORMAL', error: null, status: { current_version: { train: 'TrueNAS-27', profile: 'GENERAL', matches_profile: true }, new_version: null }, update_download_progress: null }); }, 26000);
+      return { tandem_job_running: true };
+    },
     'core.get_jobs': (filters, options = {}) => jobs.slice(0, options.limit || 50),
     'system.reboot': () => ({ tandem_job_running: true }),
     'system.shutdown': () => ({ tandem_job_running: true }),
