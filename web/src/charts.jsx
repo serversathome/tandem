@@ -194,28 +194,31 @@ export function StackBar({ segments, total, format = (v) => String(v), freeLabel
 
 /* ---------- Drive bays: one tile per disk in a pool ---------- */
 // groups: [{ title, status, disks: [{ name, model, size, temp, status }] }]
-export function DriveBays({ groups }) {
+export function DriveBays({ groups, onPick }) {
   return (
     <div className="bays">
       {groups.map((g, gi) => (
         <div className="bay-group" key={gi}>
-          <div className="bay-title">{g.title}</div>
+          <div className="bay-title">
+            <b>{g.title}</b>
+            {g.meta && <span>{g.meta}</span>}
+          </div>
           <div className="bay-row">
             {g.disks.map((d) => {
-              const tone = d.status && d.status !== 'ONLINE' ? 'bad' : d.temp != null && d.temp >= 50 ? 'warn' : 'good';
+              const tone = (d.status && d.status !== 'ONLINE') || d.health === 'bad' ? 'bad' : d.health === 'warn' || (d.temp != null && d.temp >= 50) ? 'warn' : 'good';
               const heat = d.temp != null ? Math.max(0, Math.min(100, ((d.temp - 20) / 40) * 100)) : null;
               return (
-                <div className={`bay bay-${tone}`} key={d.name} title={`${d.name}${d.model ? ` · ${d.model}` : ''}${d.temp != null ? ` · ${d.temp} °C` : ''} · ${d.status === 'ONLINE' || !d.status ? 'healthy' : String(d.status).toLowerCase()}`}>
+                <button type="button" className={`bay bay-${tone}`} key={d.name} onClick={onPick ? () => onPick(d.name) : undefined} title={`${d.name}${d.model ? ` · ${d.model}` : ''}${d.temp != null ? ` · ${d.temp} °C` : ''}${d.note ? ` · ${d.note}` : ''}. Click for health details.`}>
                   <div className="bay-top">
                     <span className="bay-led" />
                     <span className="bay-name">{d.name}</span>
+                    <span className="bay-size num">{d.size || ''}</span>
                   </div>
-                  <div className="bay-size num">{d.size || ''}</div>
                   <div className="bay-heat" aria-hidden="true">
                     {heat != null && <i style={{ width: `${heat}%` }} />}
                   </div>
                   <div className="bay-temp num">{d.temp != null ? `${d.temp} °C` : 'no sensor'}</div>
-                </div>
+                </button>
               );
             })}
           </div>

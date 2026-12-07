@@ -79,7 +79,8 @@ function Details({ id }) {
   );
 }
 
-function StackCard({ title, plain, items, stats, reload, host, app, hasDocker }) {
+function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, open, onToggle }) {
+  const canFold = items.length > 1;
   const ui = useUI();
   const status = useContext(StatusCtx);
   const shell = (c) => ui.view({ title: `Shell: ${name(c)}`, content: <Term params={{ target: 'docker', id: c.Id }} /> });
@@ -131,10 +132,15 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
   };
 
   return (
-    <section className="stack-card">
-      <div className="stack-head">
+    <section className={`stack-card ${canFold && !open ? 'folded' : ''}`}>
+      <div className="stack-head" onClick={canFold ? onToggle : undefined} style={canFold ? { cursor: 'pointer' } : undefined}>
         <div>
           <h2>
+            {canFold && (
+              <button type="button" className={`twist ${open ? 'open' : ''}`} aria-expanded={open} aria-label={open ? `Collapse ${title}` : `Expand ${title}`} onClick={(e) => { e.stopPropagation(); onToggle(); }}>
+                <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </button>
+            )}
             {title}
             {app && (
               <span className="catalog-meta">
@@ -148,7 +154,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
             {running.length > 0 && ` · ${cpu.toFixed(1)}% processor · ${bytes(mem)} memory`}
           </div>
         </div>
-        <div className="page-actions">
+        <div className="page-actions" onClick={(e) => e.stopPropagation()}>
           {app && items.length === 0 ? (
             <Status tone={app.state === 'RUNNING' ? 'good' : app.state === 'CRASHED' ? 'bad' : app.state === 'STOPPED' ? 'off' : 'warn'}>{String(app.state || '').charAt(0) + String(app.state || '').slice(1).toLowerCase()}</Status>
           ) : (
@@ -167,6 +173,13 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
           )}
         </div>
       </div>
+      {canFold && !open ? (
+        <div className="fold-strip" onClick={onToggle} role="button" tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onToggle()}>
+          {items.map((c) => (
+            <span key={c.Id} className="fold-chip"><Status tone={tone(c)}>{name(c)}</Status></span>
+          ))}
+        </div>
+      ) : (
       <Table
         rows={items}
         rowKey={(c) => c.Id}
@@ -234,6 +247,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
           },
         ]}
       />
+      )}
     </section>
   );
 }
@@ -241,6 +255,24 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
 export function DockerApps({ scope = 'tn' }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
+  // Which stacks are folded away. Remembered between visits.
+  const [folded, setFolded] = useState(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('tandem-folded-stacks') || '[]'));
+    } catch {
+      return new Set();
+    }
+  });
+  const saveFolded = (next) => {
+    setFolded(next);
+    localStorage.setItem('tandem-folded-stacks', JSON.stringify([...next]));
+  };
+  const toggleFold = (k) => {
+    const next = new Set(folded);
+    if (next.has(k)) next.delete(k);
+    else next.add(k);
+    saveFolded(next);
+  };
   const status = useContext(StatusCtx);
   const hasDocker = !!(status.docker && status.docker.configured);
   const hasTn = status.truenas.configured;
@@ -339,10 +371,16 @@ export function DockerApps({ scope = 'tn' }) {
               </button>
             ))}
           </div>
+          {keys.some((k) => groups.get(k).length > 1) && (
+            <div className="page-actions">
+              <Btn sm onClick={() => saveFolded(new Set())}>Expand all</Btn>
+              <Btn sm onClick={() => saveFolded(new Set(keys.filter((k) => groups.get(k).length > 1)))}>Collapse all</Btn>
+            </div>
+          )}
           <Search value={q} onChange={setQ} placeholder="Search containers, images, stacks" />
         </div>
         {keys.map((k) => (
-          <StackCard key={k || '(none)'} title={titleOf(k)} plain={!k} items={groups.get(k)} stats={stats} reload={list.reload} host={host} app={appByKey[k]} hasDocker={hasDocker} />
+          <StackCard key={k || '(none)'} title={titleOf(k)} plain={!k} items={groups.get(k)} stats={stats} reload={list.reload} host={host} app={appByKey[k]} hasDocker={hasDocker} open={!folded.has(k) || !!q} onToggle={() => toggleFold(k)} />
         ))}
         {keys.length === 0 && (
           <div className="empty">

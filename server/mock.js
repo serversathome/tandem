@@ -301,6 +301,16 @@ export function makeMock() {
     ds('tank/photos', 2.4 * TB, 4.9 * TB), ds('tank/documents', 0.3 * TB, 4.9 * TB), ds('tank/backups', 4.2 * TB, 4.9 * TB), ds('tank/backups/proxmox', 1.9 * TB, 4.9 * TB),
     ds('fast', 0.38 * TB, 0.52 * TB), ds('fast/apps', 0.21 * TB, 0.52 * TB), ds('fast/ix-apps', 0.05 * TB, 0.52 * TB), ds('fast/vm-disk', 0.12 * TB, 0.52 * TB, 'VOLUME'),
   ];
+  const tnVms = [
+    { id: 1, name: 'windows-backup-vm', description: 'Runs the Windows-only backup agent', vcpus: 1, cores: 2, threads: 2, memory: 8192, autostart: true, status: { state: 'RUNNING' } },
+    { id: 2, name: 'lab-ubuntu', description: 'Test machine', vcpus: 1, cores: 2, threads: 1, memory: 4096, autostart: false, status: { state: 'STOPPED' } },
+  ];
+  const tnVirt = [
+    { id: 'pbs', name: 'pbs', type: 'CONTAINER', status: 'RUNNING', cpu: null, memory: null, autostart: true, image: { os: 'Debian', release: 'bookworm' }, aliases: [{ type: 'INET', address: '192.168.1.53', netmask: 24 }] },
+    { id: 'adguard', name: 'adguard', type: 'CONTAINER', status: 'RUNNING', cpu: '2', memory: 1073741824, autostart: true, image: { os: 'Alpine', release: '3.21' }, aliases: [{ type: 'INET', address: '192.168.1.54', netmask: 24 }] },
+    { id: 'scratch', name: 'scratch', type: 'CONTAINER', status: 'STOPPED', cpu: '1', memory: 536870912, autostart: false, image: { os: 'Ubuntu', release: 'noble' }, aliases: [] },
+  ];
+  const smartRunning = {};
   const updateCfg = { id: 1, autocheck: true, profile: 'GENERAL' };
   const plainDirs = { '/mnt/tank/media/movies': ['4K', 'Kids', 'Documentaries'], '/mnt/tank/media/tv': ['Comedy', 'Drama'], '/mnt/tank/photos': ['2023', '2024', '2025', '2026', 'Scans'], '/mnt/tank/photos/2026': ['01 January', '02 February', 'Holiday'], '/mnt/tank/documents': ['Taxes', 'House', 'Manuals'], '/mnt/tank/documents/Taxes': ['2024', '2025'], '/mnt/fast/apps': ['plex', 'immich', 'nextcloud'] };
   const plainFiles = { '/mnt/tank/photos/2026/Holiday': [['IMG_4101.jpg', 4.2e6], ['IMG_4102.jpg', 3.9e6], ['IMG_4103.heic', 2.1e6], ['clip.mp4', 3.1e8]], '/mnt/tank/documents': [['README.txt', 812]], '/mnt/tank/documents/Taxes/2025': [['return-2025.pdf', 1.4e6], ['receipts.zip', 2.2e7]], '/mnt/tank/media/movies/Kids': [['Big Buck Bunny (2008).mkv', 6.9e8]] };
@@ -424,6 +434,36 @@ export function makeMock() {
       (plainDirs[parent] = plainDirs[parent] || []).push(nm);
       return { name: nm, path: data.path, type: 'DIRECTORY' };
     },
+    'tandem.smart': () => disks.map((d, k) => {
+      const hours = [41384, 38828, 16708, 41384, 12405, 12404, 40136, 9120][k] || 20000;
+      const realloc = d.name === 'sdb' ? 8 : 0;
+      const testing = smartRunning[d.name];
+      return {
+        name: d.name, ok: true, supported: true, passed: true, model: d.model, serial: d.serial, firmware: 'SC60', hours, cycles: 41 + k, temp: d.temp,
+        realloc: d.type === 'SSD' && d.name.startsWith('nvme') ? null : realloc, pending: d.name.startsWith('nvme') ? null : 0, uncorr: d.name.startsWith('nvme') ? null : 0, crc: 0,
+        nvme: d.name.startsWith('nvme') ? { used: 7, spare: 100, mediaErrors: 0, warning: 0 } : null,
+        testRemaining: testing ? 60 : null,
+        tests: [
+          ...(testing ? [{ type: testing === 'long' ? 'Extended offline' : 'Short offline', status: 'Self-test routine in progress', passed: false, hours }] : []),
+          { type: 'Short offline', status: 'Completed without error', passed: true, hours: hours - 13 },
+          { type: 'Short offline', status: 'Completed without error', passed: true, hours: hours - 37 },
+          { type: 'Extended offline', status: 'Completed without error', passed: true, hours: hours - 410 },
+        ],
+        attrs: d.name.startsWith('nvme') ? [] : [
+          { id: 5, name: 'Reallocated_Sector_Ct', value: 100, worst: 100, thresh: 10, raw: String(realloc), failed: null },
+          { id: 9, name: 'Power_On_Hours', value: 53, worst: 53, thresh: 0, raw: String(hours), failed: null },
+          { id: 194, name: 'Temperature_Celsius', value: 36, worst: 49, thresh: 0, raw: String(d.temp), failed: null },
+          { id: 197, name: 'Current_Pending_Sector', value: 100, worst: 100, thresh: 0, raw: '0', failed: null },
+          { id: 198, name: 'Offline_Uncorrectable', value: 100, worst: 100, thresh: 0, raw: '0', failed: null },
+          { id: 199, name: 'UDMA_CRC_Error_Count', value: 200, worst: 200, thresh: 0, raw: '0', failed: null },
+        ],
+      };
+    }),
+    'tandem.smarttest': (disk, kind) => {
+      smartRunning[disk] = kind;
+      setTimeout(() => delete smartRunning[disk], 40000);
+      return { started: true, minutes: kind === 'long' ? 720 : 2 };
+    },
     'tandem.dircounts': (paths) => Object.fromEntries((paths || []).map((p) => [p, (plainDirs[p] || []).length])),
     'update.profile_choices': () => ({ DEVELOPER: { name: 'Developer', footnote: '', description: 'Developer software with new features and bugs alike. Allows users to contribute directly to the development process.', available: true }, EARLY_ADOPTER: { name: 'Early Adopter', footnote: '', description: 'Pre-release access to new features and functionality of TrueNAS software. Some issues may need workarounds, bug reports or patience.', available: true }, GENERAL: { name: 'General', footnote: '(Default)', description: 'Field tested software with mature features. Few issues are expected.', available: true } }),
     'update.config': () => updateCfg,
@@ -489,6 +529,14 @@ export function makeMock() {
       addJob('cloudsync.sync', { state: 'RUNNING', percent: 12 });
       return { tandem_job_running: true };
     },
+    'vm.query': () => tnVms,
+    'vm.start': (id) => void (byId(tnVms, id, 'VM').status = { state: 'RUNNING' }),
+    'vm.stop': (id) => void (byId(tnVms, id, 'VM').status = { state: 'STOPPED' }),
+    'vm.restart': (id) => void (byId(tnVms, id, 'VM').status = { state: 'RUNNING' }),
+    'virt.instance.query': () => tnVirt,
+    'virt.instance.start': (id) => void (byId(tnVirt, id, 'Instance').status = 'RUNNING'),
+    'virt.instance.stop': (id) => void (byId(tnVirt, id, 'Instance').status = 'STOPPED'),
+    'virt.instance.restart': (id) => void (byId(tnVirt, id, 'Instance').status = 'RUNNING'),
     'service.query': () => svc,
     'service.control': (verb, name) => {
       const s = svc.find((x) => x.service === name);

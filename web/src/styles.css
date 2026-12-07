@@ -777,3 +777,37 @@ dialog.dlg.wide { width: min(1040px, calc(100vw - 32px)); }
 .guest-facts dt { font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .guest-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 @media (max-width: 1080px) { .guest-top { grid-template-columns: minmax(0, 1fr); } .guest-top .rings { justify-content: flex-start; } }
+
+
+/* ---------- Foldable stacks ---------- */
+.stack-head h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.stack-head h2::before { order: -2; }
+.stack-head h2 .twist { order: -1; margin-right: 4px; }
+.stack-card.folded { margin-top: 14px; }
+.fold-strip { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 12px 18px; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--glass-border); cursor: pointer; }
+.fold-strip:hover { border-color: var(--rule-strong); }
+.fold-chip { padding: 3px 10px 3px 8px; border-radius: 999px; background: var(--glass-soft); border: 1px solid var(--glass-border); font-size: 12.5px; }
+.fold-chip .status { font-size: 12.5px; }
+
+
+/* ---------- Compact pool card, clickable drive bays, SMART ---------- */
+.pool-card { display: grid; grid-template-columns: auto minmax(260px, 1fr) auto; gap: 18px 30px; align-items: center; padding: 18px 22px; }
+.pool-card + .pool-card { margin-top: 14px; }
+.pool-main { min-width: 0; }
+.pool-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; }
+.pool-title h2 { font-size: 22px; }
+.pool-title .btn { margin-left: auto; }
+.bays { gap: 12px 22px; }
+.bay-title { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 7px; font-size: 12px; color: var(--muted); }
+.bay-title b { color: var(--ink-2); font-weight: 600; }
+button.bay { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 104px; padding: 8px 10px 7px; transition: border-color 0.15s, transform 0.12s; }
+button.bay:hover { border-color: var(--accent); transform: translateY(-1px); }
+.bay-top { gap: 6px; }
+.bay-top .bay-size { margin: 0 0 0 auto; font-size: 11px; color: var(--muted); }
+.bay-heat { margin-top: 7px; }
+.smart-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 10px 0 14px; }
+@media (max-width: 1280px) { .pool-card { grid-template-columns: auto minmax(0, 1fr); } .pool-card .bays { grid-column: 1 / -1; } }
+@media (max-width: 700px) { .pool-card { grid-template-columns: minmax(0, 1fr); justify-items: start; } }
+
+/* Row buttons stay on one line on wide screens; names wrap instead. */
+@media (min-width: 1400px) { table.t .row-actions { flex-wrap: nowrap; } table.t td:last-child { white-space: nowrap; } }

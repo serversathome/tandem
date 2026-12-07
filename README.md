@@ -22,7 +22,11 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
   a reminder when a restart is needed to finish a kernel update, services, restart / shut down
 
 **TrueNAS** (25.04 and newer, including 27)
-- Pools with health, usage, disk groups, scrub now; disks with temperatures
+- Pools with health, usage, what is using the space, and a drive-bay view; scrub now
+- **Disk health (SMART) is back**: a plain verdict per disk, age, bad-sector counts, self-test
+  history, and buttons to run a short or long self-test. TrueNAS removed this from its own UI and
+  API, so Tandem reads it with `smartctl` through the TrueNAS shell (the API key's user must be
+  root or have passwordless sudo)
 - Datasets: create, delete, snapshot, and browse the plain folders inside each one, with
   datasets and folders clearly told apart. Snapshots: list, roll back, delete
 - Files: browse pools, datasets and folders; create folders
@@ -31,6 +35,8 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 - **Apps: one page for catalog apps and every other container on the server.** Grouped by compose
   stack, with live processor and memory trends, logs, details, start / stop / restart for one
   container or a whole stack, and remove. Works with Dockge, Portainer, plain compose, `docker run`.
+- Virtual machines and LXC containers that TrueNAS runs: see, start, restart, shut down
+  (works with the VM, Instances and Containers features of 25.04 through 27)
 - Services (start/stop, start at boot), alerts (dismiss/restore)
 - System info, **install TrueNAS updates** (download, apply, restart, with live progress),
   read release notes, choose the update profile,
@@ -138,7 +144,7 @@ anyone who can open Tandem as someone who can read them.
 ## Not yet
 
 Restoring backups, built-in consoles (Tandem links to the Proxmox console), disk/network edits, installing Proxmox updates without leaving Tandem (Proxmox has no API
-for it, only its upgrade console), installing apps, editing compose files and updating container images, TrueNAS VMs/containers, users and permissions, pool creation and disk
+for it, only its upgrade console), installing apps, editing compose files and updating container images, creating TrueNAS VMs/containers, users and permissions, pool creation and disk
 replacement, certificates, network settings. Use the native UI for those for now.
 
 ## Trademarks

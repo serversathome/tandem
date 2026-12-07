@@ -8,6 +8,7 @@ import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Switch, Tabl
 
 import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
+import { KindBadge } from './pve.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
 
@@ -62,6 +63,104 @@ function leafDisks(vdev) {
   return vdev.children.flatMap(leafDisks);
 }
 
+// Turn a SMART report into one plain verdict.
+function smartVerdict(m) {
+  if (!m) return { tone: 'off', word: 'Not checked', why: '' };
+  if (!m.ok) return { tone: 'off', word: 'No SMART data', why: m.error || '' };
+  if (m.passed === false) return { tone: 'bad', word: 'Failing', why: 'The drive itself reports that it is failing. Replace it.' };
+  const worries = [];
+  if (m.realloc > 0) worries.push(`${m.realloc} reallocated sector${m.realloc === 1 ? '' : 's'}`);
+  if (m.pending > 0) worries.push(`${m.pending} sector${m.pending === 1 ? '' : 's'} waiting to be remapped`);
+  if (m.uncorr > 0) worries.push(`${m.uncorr} unreadable sector${m.uncorr === 1 ? '' : 's'}`);
+  if (m.nvme && m.nvme.mediaErrors > 0) worries.push(`${m.nvme.mediaErrors} media errors`);
+  if (m.nvme && m.nvme.used >= 90) worries.push(`${m.nvme.used}% of its rated life used`);
+  const lastFail = (m.tests || []).find((t) => !t.passed && !/in progress|aborted|interrupted/i.test(t.status || ''));
+  if (lastFail) worries.push('a self-test failed');
+  if (worries.length) return { tone: 'warn', word: 'Watch', why: `${worries.join(', ')}. Not failing yet, but keep an eye on it and make sure your backups are current.` };
+  return { tone: 'good', word: 'Healthy', why: 'No bad sectors and every recent self-test passed.' };
+}
+
+function SmartDetails({ name, onDone }) {
+  const ui = useUI();
+  const st = useLive(() => tn('tandem.smart'), [name], 20000);
+  const m = (st.data || []).find((x) => x.name === name);
+  const v = smartVerdict(m);
+  const test = async (kind) => {
+    const ok = await ui.confirm({
+      title: `Run a ${kind} self-test on ${name}?`,
+      body: kind === 'short' ? 'A quick check of the drive, about two minutes. The drive stays in use.' : 'Reads the entire surface of the drive. It can take many hours on a large disk. The drive stays in use but may be a little slower.',
+      action: 'Start test',
+    });
+    if (!ok) return;
+    await ui.act(async () => {
+      const r = await tn('tandem.smarttest', name, kind);
+      ui.toast(r && r.minutes ? `Test started. The drive expects it to take about ${r.minutes} minutes.` : 'Test started.');
+    });
+    await tn('tandem.smart', true).catch(() => {});
+    st.reload();
+    onDone && onDone();
+  };
+  const KEY = { 5: 'Sectors the drive had to replace', 9: 'Hours powered on', 187: 'Errors it could not correct', 190: 'Airflow temperature', 194: 'Temperature', 197: 'Sectors waiting to be replaced', 198: 'Sectors it cannot read', 199: 'Cable or connection errors' };
+  return (
+    <Loading state={st}>
+      {m && m.ok ? (
+        <>
+          <div className="smart-head">
+            <Status tone={v.tone}>{v.word}</Status>
+            <span className="muted">{v.why}</span>
+          </div>
+          <Facts
+            items={[
+              ['Model', m.model],
+              ['Serial number', m.serial],
+              ['Powered on', m.hours != null ? `${m.hours.toLocaleString()} hours (${(m.hours / 8766).toFixed(1)} years)` : null],
+              ['Temperature', m.temp != null ? `${m.temp} °C` : null],
+              m.nvme ? ['Rated life used', `${m.nvme.used}%`] : ['Replaced sectors', m.realloc != null ? String(m.realloc) : null],
+              m.nvme ? ['Spare space left', `${m.nvme.spare}%`] : ['Waiting / unreadable sectors', m.pending != null ? `${m.pending} / ${m.uncorr}` : null],
+              m.testRemaining != null && m.testRemaining > 0 ? ['Self-test running', `${100 - m.testRemaining}% done`] : null,
+            ]}
+          />
+          <div className="page-actions" style={{ margin: '16px 0 6px' }}>
+            <Btn kind="primary" onClick={() => test('short')}>Run short test</Btn>
+            <Btn onClick={() => test('long')}>Run long test</Btn>
+          </div>
+          <div className="panel-title" style={{ marginTop: 18 }}>Self-test history</div>
+          <Table
+            rows={m.tests}
+            rowKey={(t, k) => `${t.hours}-${t.type}-${k}`}
+            empty="No self-tests recorded"
+            emptyHint="Run a short test to get a first result."
+            cols={[
+              { key: 'type', head: 'Test', cell: (t) => (/short/i.test(t.type || '') ? 'Short' : /extended|long/i.test(t.type || '') ? 'Long' : t.type) },
+              { key: 'status', head: 'Result', cell: (t) => <Status tone={t.passed ? 'good' : /progress/i.test(t.status || '') ? 'warn' : 'bad'}>{t.status}</Status> },
+              { key: 'when', head: 'When', cell: (t) => (m.hours != null && t.hours != null ? (m.hours - t.hours < 1 ? 'Within the last hour' : m.hours - t.hours < 48 ? `${m.hours - t.hours} hours ago` : `${Math.round((m.hours - t.hours) / 24)} days ago`) : '-') },
+            ]}
+          />
+          {m.attrs.length > 0 && (
+            <>
+              <div className="panel-title" style={{ marginTop: 18 }}>What the drive reports about itself</div>
+              <Table
+                rows={m.attrs.filter((a) => KEY[a.id] || a.failed)}
+                rowKey={(a) => a.id}
+                cols={[
+                  { key: 'name', head: 'Measure', cell: (a) => (<>{KEY[a.id] || a.name}<span className="sub">#{a.id} {a.name}</span></>) },
+                  { key: 'raw', head: 'Reading', cls: 'mono', cell: (a) => a.raw },
+                  { key: 'ok', head: '', cell: (a) => (a.failed ? <Status tone="bad">Crossed its limit ({a.failed})</Status> : [5, 187, 197, 198].includes(a.id) && parseInt(a.raw, 10) > 0 ? <Status tone="warn">Should be 0</Status> : <Status tone="good">Fine</Status>) },
+                ]}
+              />
+            </>
+          )}
+        </>
+      ) : (
+        <div className="empty">
+          <strong>No SMART data for {name}</strong>
+          {m && m.error ? m.error : 'TrueNAS did not return a health report for this disk.'}
+        </div>
+      )}
+    </Loading>
+  );
+}
+
 export function Pools() {
   const ui = useUI();
   const pools = useLive(() => tn('pool.query'), [], 10000);
@@ -69,9 +168,14 @@ export function Pools() {
     const [list, temps] = await Promise.all([tn('disk.query', [], { extra: { pools: true } }), tn('disk.temperatures', []).catch(() => ({}))]);
     return list.map((d) => ({ ...d, temp: temps ? temps[d.name] : null })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }, [], 30000);
-
+  // SMART reports come through the TrueNAS shell and take a few seconds, so they load on their own.
+  const smart = useLive(() => tn('tandem.smart').catch((e) => ({ error: e.message })), [], 180000);
+  const smartErr = smart.data && !Array.isArray(smart.data) ? smart.data.error : null;
+  const smartMap = Object.fromEntries((Array.isArray(smart.data) ? smart.data : []).map((m) => [m.name, m]));
   const dsets = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, retrieve_children: false, properties: ['used'] } }), [], 60000);
   const diskMap = Object.fromEntries((disks.data || []).map((d) => [d.name, d]));
+  const details = (name) => ui.view({ title: `Disk ${name}`, content: <SmartDetails name={name} onDone={smart.reload} /> });
+
   const breakdown = (pool) => {
     const kids = (dsets.data || []).filter((d) => d.id.startsWith(pool.name + '/') && d.id.split('/').length === 2).map((d) => ({ label: d.id.split('/')[1], value: parsed(d.used) || 0 })).sort((a, b) => b.value - a.value);
     const shown = kids.slice(0, 6).map((k, i) => ({ ...k, color: SERIES[i] }));
@@ -81,14 +185,19 @@ export function Pools() {
   };
   const bays = (pool) =>
     ['data', 'special', 'cache', 'log', 'spare', 'dedup'].flatMap((kind) =>
-      ((pool.topology && pool.topology[kind]) || []).map((v) => ({
-        title: `${kind === 'data' ? '' : kind + ': '}${VDEV_WORD[v.type] || v.type}`,
-        disks: leafDisks(v).map((l) => {
-          const name = l.disk || l.name;
-          const info = diskMap[name] || {};
-          return { name, status: l.status, model: info.model, temp: info.temp, size: info.size ? bytes(info.size, 0) : '' };
-        }),
-      }))
+      ((pool.topology && pool.topology[kind]) || []).map((v) => {
+        const errs = v.stats ? v.stats.read_errors + v.stats.write_errors + v.stats.checksum_errors : 0;
+        return {
+          title: `${kind === 'data' ? '' : kind + ': '}${VDEV_WORD[v.type] || v.type}`,
+          meta: `${POOL_WORD[v.status] || v.status} · ${errs} error${errs === 1 ? '' : 's'}`,
+          disks: leafDisks(v).map((l) => {
+            const name = l.disk || l.name;
+            const info = diskMap[name] || {};
+            const sv = smartVerdict(smartMap[name]);
+            return { name, status: l.status, model: info.model, temp: info.temp, size: info.size ? bytes(info.size, 0) : '', health: sv.tone, note: smartMap[name] ? `SMART: ${sv.word.toLowerCase()}` : '' };
+          }),
+        };
+      })
     );
 
   const scrub = async (p) => {
@@ -104,62 +213,62 @@ export function Pools() {
   };
 
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Pools & disks" lede="A pool is a group of disks working together as one big, protected space. Everything you store lives in a pool.">
+    <Page scope="tn" eyebrow="TrueNAS" title="Pools & disks" lede="A pool is a group of disks working together as one big, protected space. Choose any disk to see its health report and run a self-test.">
       <Loading state={pools}>
-        {(pools.data || []).map((p) => {
-          const vdevs = (p.topology && p.topology.data) || [];
-          return (
-            <Section
-              key={p.name}
-              title={p.name}
-              actions={<Btn onClick={() => scrub(p)}>{p.scan && p.scan.state === 'SCANNING' ? 'Stop check' : 'Check for errors'}</Btn>}
-            >
-              <div className="panel panel-split">
-                <Ring label="used" value={pct(p.allocated, p.size)} sub={`${bytes(p.allocated)} / ${bytes(p.size)}`} size={140} />
-                <div>
-                  <div style={{ display: 'flex', gap: '8px 28px', flexWrap: 'wrap', marginBottom: 16 }}>
-                    <Status tone={poolTone(p)}>{p.status === 'ONLINE' && !p.healthy ? 'Needs attention' : POOL_WORD[p.status] || p.status}</Status>
-                    <span className="muted">{scrubLine(p.scan)}</span>
-                  </div>
-                  <div className="panel-title">What is using the space</div>
-                  <StackBar segments={breakdown(p)} total={p.size} format={bytes} />
-                </div>
+        {(pools.data || []).map((p) => (
+          <div className="panel pool-card" key={p.name}>
+            <Ring label="used" value={pct(p.allocated, p.size)} sub={`${bytes(p.allocated)} / ${bytes(p.size)}`} size={116} />
+            <div className="pool-main">
+              <div className="pool-title">
+                <h2>{p.name}</h2>
+                <Status tone={poolTone(p)}>{p.status === 'ONLINE' && !p.healthy ? 'Needs attention' : POOL_WORD[p.status] || p.status}</Status>
+                <span className="muted small">{scrubLine(p.scan)}</span>
+                <Btn sm onClick={() => scrub(p)}>{p.scan && p.scan.state === 'SCANNING' ? 'Stop check' : 'Check for errors'}</Btn>
               </div>
-              <div className="panel">
-                <div className="panel-title">Drives in this pool</div>
-                <DriveBays groups={bays(p)} />
-              </div>
-              <div style={{ height: 16 }} />
-              <Table
-                rows={vdevs}
-                rowKey={(v) => v.guid || v.name}
-                empty="No disk groups reported"
-                cols={[
-                  { key: 'type', head: 'Disk group', cls: 'name', cell: (v) => VDEV_WORD[v.type] || v.type },
-                  { key: 'disks', head: 'Disks', cell: (v) => leafDisks(v).map((d) => d.disk || d.name).join(', ') },
-                  { key: 'status', head: 'Status', cell: (v) => <Status tone={v.status === 'ONLINE' ? 'good' : v.status === 'DEGRADED' ? 'warn' : 'bad'}>{POOL_WORD[v.status] || v.status}</Status> },
-                  { key: 'err', head: 'Errors (read / write / checksum)', cls: 'num', cell: (v) => (v.stats ? `${v.stats.read_errors} / ${v.stats.write_errors} / ${v.stats.checksum_errors}` : '-') },
-                ]}
-              />
-            </Section>
-          );
-        })}
+              <StackBar segments={breakdown(p)} total={p.size} format={bytes} />
+            </div>
+            <DriveBays groups={bays(p)} onPick={details} />
+          </div>
+        ))}
         {pools.data && pools.data.length === 0 && <div className="empty"><strong>No pools yet</strong>Create one in TrueNAS under Storage.</div>}
       </Loading>
 
-      <Section title="Disks" hint="Every drive TrueNAS can see. Temperatures above about 50 °C for long periods shorten a drive's life.">
+      <Section title="Disks" hint="Every drive TrueNAS can see, with the health report each drive keeps about itself (SMART). Choose a disk for details and self-tests.">
+        {smartErr && <div className="banner">Health reports are unavailable: {smartErr}. They need an API key whose user may open the TrueNAS shell and run smartctl.</div>}
         <Loading state={disks}>
           <Table
             rows={disks.data}
             rowKey={(d) => d.identifier || d.name}
+            onRow={(d) => details(d.name)}
             empty="No disks found"
             cols={[
               { key: 'name', head: 'Disk', cls: 'name', cell: (d) => (<>{d.name}<span className="sub">{d.model || 'Unknown model'}</span></>) },
               { key: 'serial', head: 'Serial', cls: 'mono' },
-              { key: 'type', head: 'Kind', cell: (d) => d.type || '-' },
               { key: 'pool', head: 'Pool', cell: (d) => d.pool || <span className="muted">Not in a pool</span> },
               { key: 'size', head: 'Size', cls: 'num', right: true, cell: (d) => bytes(d.size) },
               { key: 'temp', head: 'Temp', cls: 'num', right: true, cell: (d) => (d.temp != null ? <span style={d.temp >= 50 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{d.temp} °C</span> : '-') },
+              {
+                key: 'health', head: 'Health',
+                cell: (d) => {
+                  if (smart.loading && !smart.data) return <span className="muted">Reading…</span>;
+                  const v = smartVerdict(smartMap[d.name]);
+                  return <span title={v.why}><Status tone={v.tone}>{v.word}</Status></span>;
+                },
+              },
+              {
+                key: 'age', head: 'Age', cls: 'num',
+                cell: (d) => { const m = smartMap[d.name]; return m && m.ok && m.hours != null ? `${(m.hours / 8766).toFixed(1)} yr` : '-'; },
+              },
+              {
+                key: 'test', head: 'Last self-test',
+                cell: (d) => {
+                  const m = smartMap[d.name];
+                  const t = m && m.ok && m.tests && m.tests[0];
+                  if (!t) return <span className="muted">-</span>;
+                  const ago = m.hours != null && t.hours != null ? m.hours - t.hours : null;
+                  return (<><Status tone={t.passed ? 'good' : /progress/i.test(t.status || '') ? 'warn' : 'bad'}>{t.passed ? 'Passed' : /progress/i.test(t.status || '') ? 'Running' : 'Failed'}</Status>{ago != null && <span className="sub">{ago < 48 ? `${ago} h ago` : `${Math.round(ago / 24)} days ago`}</span>}</>);
+                },
+              },
             ]}
           />
         </Loading>
@@ -753,6 +862,121 @@ export function Apps() {
             { key: 'ver', head: 'Version', cls: 'mono', cell: (a) => a.human_version || a.version || '-' },
             { key: 'upd', head: 'Update', cell: (a) => (a.upgrade_available ? <span className="tag">Update available</span> : <span className="muted">Up to date</span>) },
             { key: 'act', head: '', right: true, cell: (a) => (a.state === 'STOPPED' || a.state === 'CRASHED' ? <Btn sm kind="primary" onClick={() => power(a, true)}>Start</Btn> : <Btn sm onClick={() => power(a, false)}>Stop</Btn>) },
+          ]}
+        />
+      </Loading>
+    </Page>
+  );
+}
+
+/* ---------- Virtual machines & containers on TrueNAS ----------
+   TrueNAS has changed how it does this between versions, so Tandem asks for
+   all three kinds and shows whatever this version answers:
+     vm.*             classic virtual machines (every version)
+     virt.instance.*  "Instances" containers and VMs (25.04 and 25.10)
+     container.*      LXC containers (27 and newer) */
+
+const tryList = (method) => tn(method).then((x) => (Array.isArray(x) ? x : []), () => null);
+
+export function Machines() {
+  const ui = useUI();
+  const [kind, setKind] = useState('all');
+  const st = useLive(async () => {
+    const [vms, virt, cts] = await Promise.all([tryList('vm.query'), tryList('virt.instance.query'), tryList('container.query')]);
+    const rows = [];
+    for (const v of vms || []) {
+      const state = (v.status && v.status.state) || 'STOPPED';
+      rows.push({ key: `vm-${v.id}`, src: 'vm', id: v.id, type: 'qemu', name: v.name, note: v.description, running: state === 'RUNNING', state, cpus: (v.vcpus || 1) * (v.cores || 1) * (v.threads || 1), mem: v.memory ? v.memory * 1024 * 1024 : null, autostart: v.autostart });
+    }
+    for (const v of virt || []) {
+      const addr = (v.aliases || []).filter((a) => a.type === 'INET').map((a) => a.address).join(', ');
+      rows.push({ key: `virt-${v.id}`, src: 'virt', id: v.id, type: v.type === 'VM' ? 'qemu' : 'lxc', name: v.name, note: v.image ? [v.image.os, v.image.release].filter(Boolean).join(' ') : '', running: v.status === 'RUNNING', state: v.status, cpus: v.cpu || null, mem: v.memory || null, autostart: v.autostart, addr });
+    }
+    for (const v of cts || []) {
+      const state = (v.status && v.status.state) || v.status || 'STOPPED';
+      rows.push({ key: `ct-${v.id}`, src: 'container', id: v.id, type: 'lxc', name: v.name, note: v.description, running: state === 'RUNNING', state, cpus: v.vcpus || v.cpu || null, mem: v.memory ? (v.memory < 1e7 ? v.memory * 1024 * 1024 : v.memory) : null, autostart: v.autostart });
+    }
+    rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    return { rows, supported: { vm: vms !== null, virt: virt !== null, container: cts !== null } };
+  }, [], 6000);
+  const all = (st.data && st.data.rows) || [];
+  const rows = all.filter((r) => kind === 'all' || r.type === kind);
+
+  const power = async (r, op) => {
+    const what = r.type === 'qemu' ? 'virtual machine' : 'container';
+    if (op !== 'start') {
+      const ok = await ui.confirm({
+        title: `${op === 'stop' ? 'Shut down' : 'Restart'} ${r.name}?`,
+        body: op === 'stop' ? `The ${what} is asked to shut down cleanly. Anything it provides is unavailable until you start it again.` : `The ${what} will be unavailable for a moment.`,
+        action: op === 'stop' ? 'Shut down' : 'Restart',
+        danger: op === 'stop',
+      });
+      if (!ok) return;
+    }
+    const call = {
+      vm: { start: () => tn('vm.start', r.id, { overcommit: false }), stop: () => tn('vm.stop', r.id, { force: false, force_after_timeout: true }), restart: () => tn('vm.restart', r.id) },
+      virt: { start: () => tn('virt.instance.start', r.id), stop: () => tn('virt.instance.stop', r.id, { timeout: 30, force: false }), restart: () => tn('virt.instance.restart', r.id, { timeout: 30, force: false }) },
+      container: { start: () => tn('container.start', r.id), stop: () => tn('container.stop', r.id, { force: false, force_after_timeout: true }), restart: async () => { await tn('container.stop', r.id, { force: false, force_after_timeout: true }); await tn('container.start', r.id); } },
+    }[r.src][op];
+    await ui.act(call, `${r.name}: ${op === 'start' ? 'starting' : op === 'stop' ? 'shutting down' : 'restarting'}`);
+    setTimeout(st.reload, 1500);
+    setTimeout(st.reload, 6000);
+  };
+  const menuFor = (r) => [
+    !r.running && { label: 'Start', onClick: () => power(r, 'start') },
+    r.running && { label: 'Restart', onClick: () => power(r, 'restart') },
+    r.running && { label: 'Shut down', danger: true, onClick: () => power(r, 'stop') },
+  ];
+  const running = all.filter((r) => r.running).length;
+
+  return (
+    <Page scope="tn" eyebrow="TrueNAS" title="Virtual machines & containers" lede="Machines that TrueNAS itself runs: full virtual machines and lightweight LXC containers. Creating and editing them is done in TrueNAS for now; here you can see and control them.">
+      <Loading state={st}>
+        {all.length > 0 && (
+          <div className="toolbar">
+            <div className="seg" role="group" aria-label="Kind">
+              {[
+                ['all', `Both kinds ${all.length}`],
+                ['qemu', `Virtual machines ${all.filter((r) => r.type === 'qemu').length}`],
+                ['lxc', `LXC containers ${all.filter((r) => r.type === 'lxc').length}`],
+              ].map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="muted small">{running} of {all.length} running</span>
+          </div>
+        )}
+        <Table
+          rows={rows}
+          rowKey={(r) => r.key}
+          onContext={(r, e) => ui.menu(e, menuFor(r))}
+          empty={all.length ? 'Nothing of that kind' : 'No virtual machines or containers on this TrueNAS'}
+          emptyHint={all.length ? undefined : 'Create one in TrueNAS and it will appear here.'}
+          cols={[
+            { key: 'kind', head: 'Kind', width: 96, cell: (r) => <KindBadge type={r.type} /> },
+            { key: 'name', head: 'Name', cls: 'name', cell: (r) => (<>{r.name}{r.note && <span className="sub">{r.note}</span>}</>) },
+            { key: 'state', head: 'Status', cell: (r) => <Status tone={r.running ? 'good' : r.state === 'STOPPED' ? 'off' : 'warn'}>{r.running ? 'Running' : r.state === 'STOPPED' ? 'Stopped' : String(r.state || '').charAt(0) + String(r.state || '').slice(1).toLowerCase()}</Status> },
+            { key: 'cpu', head: 'Processor', cls: 'num', cell: (r) => (r.cpus ? `${r.cpus} core${String(r.cpus) === '1' ? '' : 's'}` : <span className="muted" title="No limit set: it can use all of them">all</span>) },
+            { key: 'mem', head: 'Memory', cls: 'num', cell: (r) => (r.mem ? bytes(r.mem) : <span className="muted" title="No limit set">no limit</span>) },
+            { key: 'addr', head: 'Address', cls: 'mono', cell: (r) => r.addr || <span className="muted">-</span> },
+            { key: 'auto', head: 'Starts with TrueNAS', cell: (r) => (r.autostart ? 'Yes' : 'No') },
+            {
+              key: 'act', head: '', right: true,
+              cell: (r) => (
+                <div className="row-actions">
+                  {r.running ? (
+                    <>
+                      <Btn sm onClick={() => power(r, 'restart')}>Restart</Btn>
+                      <Btn sm onClick={() => power(r, 'stop')}>Shut down</Btn>
+                    </>
+                  ) : (
+                    <Btn sm kind="primary" onClick={() => power(r, 'start')}>Start</Btn>
+                  )}
+                </div>
+              ),
+            },
           ]}
         />
       </Loading>

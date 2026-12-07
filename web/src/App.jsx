@@ -22,6 +22,7 @@ const TN_NAV = [
   ['/tn/shares', 'Shares'],
   ['/tn/protection', 'Data protection'],
   ['/tn/apps', 'Apps'],
+  ['/tn/machines', 'Virtual machines & containers'],
   ['/tn/services', 'Services'],
   ['/tn/alerts', 'Alerts'],
   ['/tn/system', 'System & updates'],
@@ -45,6 +46,7 @@ function resolve(route) {
     if (b === 'datasets') return <T.Datasets />;
     if (b === 'snapshots') return <T.Snapshots dataset={rest.join('/')} />;
     if (b === 'files') return <T.Files path={rest.join('/')} />;
+    if (b === 'machines') return <T.Machines />;
     if (b === 'shares') return <T.Shares />;
     if (b === 'protection') return <T.Protection />;
     if (b === 'apps' || b === 'docker') return <DockerApps scope="tn" />;

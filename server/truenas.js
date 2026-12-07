@@ -18,6 +18,12 @@ const LONG_JOBS = new Set([
   'app.stop',
   'update.download',
   'update.run',
+  'vm.stop',
+  'vm.restart',
+  'virt.instance.start',
+  'virt.instance.stop',
+  'virt.instance.restart',
+  'container.stop',
 ]);
 const LONG_JOB_WAIT_MS = 6000;
 
@@ -128,11 +134,104 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     return ready;
   }
 
+  // TrueNAS removed SMART results from its API, but its web shell is still
+  // there. So Tandem runs a FIXED smartctl command line through that shell
+  // (never anything a user typed) and reads the JSON reports back.
+  async function runShell(command, timeoutMs = 60000) {
+    const token = await raw('auth.generate_token', [120, {}, true, true]);
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`wss://${base.host}/websocket/shell`, { rejectUnauthorized: verifyTls, handshakeTimeout: 15000 });
+      let buf = Buffer.alloc(0);
+      let started = false;
+      const timer = setTimeout(() => { ws.terminate(); reject(new Error('TrueNAS took too long to answer')); }, timeoutMs);
+      const finish = () => { clearTimeout(timer); ws.close(); resolve(buf.toString('utf8').replace(/\r/g, '')); };
+      ws.on('open', () => ws.send(JSON.stringify({ token })));
+      ws.on('message', (data, isBinary) => {
+        if (!started) {
+          let m = {};
+          try {
+            m = JSON.parse(data.toString());
+          } catch {}
+          if (m.msg !== 'connected') { clearTimeout(timer); ws.close(); return reject(new Error((m.error && m.error.reason) || 'TrueNAS refused to open a shell for this API key')); }
+          started = true;
+          return setTimeout(() => ws.send(Buffer.from(command), { binary: true }), 500);
+        }
+        if (!isBinary) return;
+        buf = Buffer.concat([buf, data]);
+        if (buf.length > 16 * 1024 * 1024) { ws.terminate(); clearTimeout(timer); return reject(new Error('Too much output')); }
+        if (buf.includes('TANDEM_END\r') || buf.includes('TANDEM_END\n')) finish();
+      });
+      ws.on('close', () => { if (started) finish(); });
+      ws.on('error', (e) => { clearTimeout(timer); reject(new Error('Cannot reach TrueNAS: ' + e.message)); });
+    });
+  }
+  const DISK_RE = /^(sd[a-z]{1,3}|nvme\d+n\d+)$/;
+  const SUDO = `S=''; [ "$(id -u)" = 0 ] || S='sudo -n';`;
+  let smartCache = null;
+
+  function digest(name, body) {
+    let j;
+    try {
+      j = JSON.parse(body.slice(body.indexOf('{')));
+    } catch {
+      return { name, ok: false, error: body.trim().split('\n').slice(0, 2).join(' ').slice(0, 200) || 'No SMART data' };
+    }
+    const table = (j.ata_smart_attributes && j.ata_smart_attributes.table) || [];
+    const rawOf = (id) => { const a = table.find((x) => x.id === id); return a ? a.raw.value : null; };
+    const nv = j.nvme_smart_health_information_log || null;
+    const tests = (((j.ata_smart_self_test_log || {}).standard || {}).table || []).slice(0, 12).map((t) => ({ type: t.type && t.type.string, status: t.status && t.status.string, passed: !!(t.status && t.status.passed), hours: t.lifetime_hours }));
+    const nvTests = ((j.nvme_self_test_log || {}).table || []).slice(0, 12).map((t) => ({ type: t.self_test_code && t.self_test_code.string, status: t.self_test_result && t.self_test_result.string, passed: !!(t.self_test_result && t.self_test_result.value === 0), hours: t.power_on_hours }));
+    const running = j.ata_smart_data && j.ata_smart_data.self_test && j.ata_smart_data.self_test.status && j.ata_smart_data.self_test.status.remaining_percent;
+    return {
+      name, ok: true,
+      supported: !j.smart_support || j.smart_support.available !== false,
+      passed: j.smart_status ? !!j.smart_status.passed : null,
+      model: j.model_name, serial: j.serial_number, firmware: j.firmware_version,
+      hours: j.power_on_time ? j.power_on_time.hours : null,
+      cycles: j.power_cycle_count != null ? j.power_cycle_count : null,
+      temp: j.temperature ? j.temperature.current : null,
+      realloc: rawOf(5), pending: rawOf(197), uncorr: rawOf(198), crc: rawOf(199),
+      nvme: nv ? { used: nv.percentage_used, spare: nv.available_spare, mediaErrors: nv.media_errors, warning: nv.critical_warning } : null,
+      testRemaining: running != null ? running : null,
+      tests: tests.length ? tests : nvTests,
+      attrs: table.map((a) => ({ id: a.id, name: a.name, value: a.value, worst: a.worst, thresh: a.thresh, raw: a.raw.string, failed: a.when_failed && a.when_failed !== '' ? a.when_failed : null })),
+    };
+  }
+
+  async function smartAll(force) {
+    if (!force && smartCache && Date.now() - smartCache.t < 180000) return smartCache.data;
+    const disks = (await raw('disk.query', [])).map((d) => d.name).filter((n) => DISK_RE.test(n));
+    if (!disks.length) return [];
+    const cmd = `stty -echo; ${SUDO} for d in ${disks.join(' ')}; do printf '\\nTANDEM_DISK %s\\n' $d; $S smartctl -a -j /dev/$d 2>&1; done; printf '\\nTANDEM_END\\n'; exit\n`;
+    const text = await runShell(cmd, 90000);
+    const from = text.indexOf('\nTANDEM_DISK');
+    const parts = (from >= 0 ? text.slice(from) : '').split('\nTANDEM_END')[0].split(/\nTANDEM_DISK (\S+)\n/);
+    const data = [];
+    for (let k = 1; k < parts.length; k += 2) data.push(digest(parts[k], parts[k + 1] || ''));
+    smartCache = { t: Date.now(), data };
+    return data;
+  }
+  async function smartTest(disk, kind) {
+    if (!DISK_RE.test(String(disk))) throw new Error('Bad disk name');
+    const t = kind === 'long' ? 'long' : 'short';
+    const text = await runShell(`stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; $S smartctl -t ${t} /dev/${disk} 2>&1; printf '\\nTANDEM_END\\n'; exit\n`, 30000);
+    const out = (text.split('\nTANDEM_OUT\n')[1] || '').split('\nTANDEM_END')[0];
+    smartCache = null;
+    if (!/has begun|Self-test has started|test has begun/i.test(out)) throw new Error(out.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 220) || 'The disk did not start the test');
+    const eta = /Please wait (\d+) minutes/.exec(out);
+    return { started: true, minutes: eta ? Number(eta[1]) : null };
+  }
+
   async function call(method, params = []) {
     if (method === 'tandem.realtime' || method === 'tandem.history') {
       if (!ready) await connect();
       else await ready;
       return method === 'tandem.history' ? history : realtime;
+    }
+    if (method === 'tandem.smart' || method === 'tandem.smarttest') {
+      if (!ready) await connect();
+      else await ready;
+      return method === 'tandem.smart' ? smartAll(!!params[0]) : smartTest(params[0], params[1]);
     }
     if (method === 'tandem.dircounts') {
       // How many plain sub-folders each path has, so the UI only offers to
