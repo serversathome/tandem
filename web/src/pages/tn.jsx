@@ -512,7 +512,7 @@ export function Apps() {
     setTimeout(st.reload, 1500);
   };
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Apps" lede="Apps installed from the TrueNAS catalog. Installing new ones is done in TrueNAS for now; here you can see and control what you have.">
+    <Page scope="tn" eyebrow="TrueNAS" title="Catalog apps" lede="Apps installed from the TrueNAS catalog. Containers you run yourself (Dockge, compose, Portainer) are under Docker apps.">
       <Loading state={st}>
         <Table
           rows={st.data}
@@ -659,7 +659,7 @@ export function System() {
       actions={<><Btn onClick={() => power('system.reboot', 'Restart')}>Restart</Btn><Btn kind="danger" onClick={() => power('system.shutdown', 'Shut down')}>Shut down</Btn></>}
     >
       <div className="panel-grid">
-        <div className="panel">
+        <div className="panel wide">
           <div className="rings" style={{ padding: 0 }}>
             <Ring label="Processor" value={lastH.cpu || 0} sub={i ? `${i.cores} threads` : ''} size={118} />
             <Ring label="Memory" value={pct(lastH.mem, lastH.memTotal)} sub={lastH.memTotal ? `${bytes(lastH.mem)} / ${bytes(lastH.memTotal)}` : ''} size={118} />

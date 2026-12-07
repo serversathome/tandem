@@ -470,9 +470,87 @@ export function makeMock() {
     'system.shutdown': () => ({ tandem_job_running: true }),
   };
 
+  /* ---------------- Docker ---------------- */
+  const dk = [];
+  const dkAdd = (project, name, image, state, { ports = [], cpu = 1, mem = 200, health = '', exit = 0, ago = 6 * 86400 } = {}) => {
+    const id = ((dk.length + 161).toString(16) + 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90').slice(0, 64);
+    dk.push({ Id: id, name, project, Image: image, State: state, health, exit, started: now() - ago, Created: now() - ago - 40, ports, cpuBase: cpu, memMb: mem });
+  };
+  dkAdd('media', 'radarr', 'lscr.io/linuxserver/radarr:latest', 'running', { ports: [7878], cpu: 1.2, mem: 310 });
+  dkAdd('media', 'sonarr', 'lscr.io/linuxserver/sonarr:latest', 'running', { ports: [8989], cpu: 0.9, mem: 290 });
+  dkAdd('media', 'prowlarr', 'lscr.io/linuxserver/prowlarr:latest', 'running', { ports: [9696], cpu: 0.3, mem: 180 });
+  dkAdd('media', 'qbittorrent', 'ghcr.io/hotio/qbittorrent:latest', 'running', { ports: [8080], cpu: 6.5, mem: 720, health: 'healthy' });
+  dkAdd('media', 'jellyseerr', 'fallenbagel/jellyseerr:latest', 'exited', { ports: [5055], exit: 1, ago: 5 * 3600 });
+  dkAdd('immich', 'immich-server', 'ghcr.io/immich-app/immich-server:release', 'running', { ports: [2283], cpu: 4.1, mem: 980, health: 'healthy' });
+  dkAdd('immich', 'immich-machine-learning', 'ghcr.io/immich-app/immich-machine-learning:release', 'running', { cpu: 11.8, mem: 2300, health: 'healthy' });
+  dkAdd('immich', 'immich-postgres', 'ghcr.io/immich-app/postgres:14-vectorchord0.4.3', 'running', { cpu: 1.6, mem: 640, health: 'healthy' });
+  dkAdd('immich', 'immich-redis', 'valkey/valkey:8', 'running', { cpu: 0.2, mem: 28, health: 'healthy' });
+  dkAdd('nextcloud', 'nextcloud', 'nextcloud:31', 'running', { ports: [8443], cpu: 2.2, mem: 510 });
+  dkAdd('nextcloud', 'nextcloud-db', 'mariadb:11', 'running', { cpu: 0.8, mem: 420, health: 'unhealthy' });
+  dkAdd('dockge', 'dockge', 'louislam/dockge:1', 'running', { ports: [5001], cpu: 0.4, mem: 150, health: 'healthy' });
+  dkAdd('', 'watchtower', 'nickfedor/watchtower:latest', 'running', { cpu: 0.1, mem: 22 });
+  dkAdd('', 'speedtest-once', 'openspeedtest/latest', 'exited', { exit: 0, ago: 3 * 86400 });
+  const dkFind = (id) => {
+    const c = dk.find((x) => x.Id === id || x.Id.startsWith(id) || x.name === id);
+    if (!c) throw fail(`No such container: ${id}`, 404);
+    return c;
+  };
+  const dkStatus = (c) => (c.State === 'running' ? `Up ${Math.max(1, Math.round((now() - c.started) / 3600))} hours${c.health ? ` (${c.health})` : ''}` : `Exited (${c.exit}) ${Math.max(1, Math.round((now() - c.started) / 3600))} hours ago`);
+  const dockerOps = {
+    info: () => ({ name: 'truenas', version: '28.3.1', containers: dk.length, running: dk.filter((c) => c.State === 'running').length, images: 31, cpus: 12, memory: 64 * GB, os: 'TrueNAS' }),
+    list: () => dk.map((c) => ({
+      Id: c.Id, Names: ['/' + c.name], Image: c.Image, State: c.State, Status: dkStatus(c), Created: c.Created,
+      Ports: c.ports.map((p) => ({ IP: '0.0.0.0', PrivatePort: p, PublicPort: p, Type: 'tcp' })),
+      Labels: c.project ? { 'com.docker.compose.project': c.project, 'com.docker.compose.service': c.name, 'com.docker.compose.project.working_dir': `/mnt/tank/stacks/${c.project}` } : {},
+    })),
+    stats: () => {
+      const out = {};
+      const t = now();
+      for (const c of dk.filter((x) => x.State === 'running')) {
+        const hist = [];
+        for (let i = 39; i >= 0; i--) hist.push({ t: (t - i * 8) * 1000, cpu: wave(t - i * 8, c.cpuBase, c.cpuBase * 0.7, 45, c.memMb), mem: c.memMb * 1024 * 1024 * (1 + wave(t - i * 8, 0, 0.04, 120, c.memMb)) });
+        const last = hist[hist.length - 1];
+        out[c.Id] = { cpu: last.cpu, cpus: 12, mem: last.mem, limit: 64 * GB, rx: wave(t, 4e4, 4e4, 30, c.memMb), tx: wave(t, 2e4, 2e4, 20, c.memMb), hist };
+      }
+      return out;
+    },
+    inspect: ({ id }) => {
+      const c = dkFind(id);
+      return {
+        Id: c.Id, Name: '/' + c.name, Created: new Date(c.Created * 1000).toISOString(), RestartCount: c.health === 'unhealthy' ? 3 : 0,
+        State: { Status: c.State, Running: c.State === 'running', ExitCode: c.exit, StartedAt: new Date(c.started * 1000).toISOString(), Health: c.health ? { Status: c.health } : undefined },
+        Config: { Image: c.Image, Env: ['TZ', 'PUID', 'PGID', 'DB_PASSWORD'], Labels: c.project ? { 'com.docker.compose.project': c.project, 'com.docker.compose.project.working_dir': `/mnt/tank/stacks/${c.project}`, 'com.docker.compose.project.config_files': `/mnt/tank/stacks/${c.project}/compose.yaml` } : {} },
+        HostConfig: { RestartPolicy: { Name: c.name === 'speedtest-once' ? 'no' : 'unless-stopped' }, NetworkMode: c.project ? `${c.project}_default` : 'bridge' },
+        Mounts: [{ Type: 'bind', Source: `/mnt/tank/configs/${c.name}`, Destination: '/config', RW: true }],
+        NetworkSettings: { Networks: { [c.project ? `${c.project}_default` : 'bridge']: { IPAddress: c.State === 'running' ? `172.18.0.${2 + dk.indexOf(c)}` : '' } } },
+      };
+    },
+    logs: ({ id }) => {
+      const c = dkFind(id);
+      const t = new Date().toISOString().slice(0, 19);
+      if (c.name === 'jellyseerr') return `${t} [info]: Starting Overseerr version 2.5.1\n${t} [error]: Failed to connect to database: SQLITE_CANTOPEN: unable to open database file\n${t} [error]: Exiting.\n`.replace(/\\n/g, '\n');
+      return Array.from({ length: 24 }, (_, i) => `${t} [info] ${c.name}: ${['request handled in 12ms', 'health check ok', 'scheduled task finished', 'cache refreshed'][i % 4]}`).join('\n') + '\n';
+    },
+    start: ({ id }) => {
+      const c = dkFind(id);
+      if (c.name === 'jellyseerr') { c.started = now(); throw fail('container exited immediately with code 1; check its logs', 500); }
+      c.State = 'running'; c.started = now(); c.cpuBase = c.cpuBase || 0.5; c.memMb = c.memMb || 120;
+      return null;
+    },
+    stop: ({ id }) => { const c = dkFind(id); c.State = 'exited'; c.exit = 0; c.started = now(); return null; },
+    restart: ({ id }) => { const c = dkFind(id); c.State = 'running'; c.started = now(); return null; },
+    remove: ({ id }) => {
+      const c = dkFind(id);
+      if (c.State === 'running') throw fail('cannot remove a running container; stop it first', 409);
+      dk.splice(dk.indexOf(c), 1);
+      return null;
+    },
+  };
+
   const delay = (v) => new Promise((r) => setTimeout(() => r(v), 60 + Math.random() * 120));
   return {
     pve: { request: async (method, path, body) => delay(pveRequest(method, path, body)) },
+    docker: { readOps: new Set(['info', 'list', 'stats', 'inspect', 'logs']), ops: Object.fromEntries(Object.entries(dockerOps).map(([k, f]) => [k, async (a) => delay(f(a || {}))])) },
     tn: {
       call: async (method, params = []) => {
         if (!T[method]) throw fail(`demo: ${method} is not simulated`, 501);

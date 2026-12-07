@@ -24,7 +24,10 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 - Datasets: create, delete, snapshot. Snapshots: list, roll back, delete
 - SMB and NFS shares: create, switch on/off, remove
 - Data protection: snapshot schedules, replication, cloud sync, scrubs (status, run now, on/off)
-- Apps (start/stop), services (start/stop, start at boot), alerts (dismiss/restore)
+- **Docker apps: every container on the server**, not just catalog apps. Grouped by compose
+  stack, with live processor and memory trends, logs, details, start / stop / restart for one
+  container or a whole stack, and remove. Works with Dockge, Portainer, plain compose, `docker run`.
+- Catalog apps (start/stop), services (start/stop, start at boot), alerts (dismiss/restore)
 - System info, update availability, recent jobs, restart / shut down
 
 Glass-style interface with live charts (ring gauges, history graphs, storage breakdowns,
@@ -68,6 +71,8 @@ Either server is optional; configure one and only its pages appear.
 | `PROXMOX_URL`, `PROXMOX_API_TOKEN` | Proxmox address (with `:8006`) and API token |
 | `TRUENAS_URL`, `TRUENAS_API_KEY` | TrueNAS https address and API key |
 | `TRUENAS_USERNAME` | User the key belongs to. Optional through TrueNAS 27, needed from 28 |
+| `DOCKER_HOST` | Where the Docker engine is. Empty = use `/var/run/docker.sock` if it is mounted. Also accepts `tcp://host:2375` (for a socket proxy) |
+| `DOCKER_ENABLED` | `false` = ignore Docker even if the socket is mounted |
 | `DEMO_MODE` | `true` = sample data only |
 | `READ_ONLY` | `true` = every change is refused by the server, not just hidden |
 | `ALLOWED_HOSTS` | Hostnames Tandem may be reached by (comma separated). Needed behind a reverse proxy |
@@ -93,6 +98,17 @@ What Tandem does do:
 - `READ_ONLY=true` is enforced in the server. Scoped keys are respected too: give Tandem a
   `PVEAuditor` token or a TrueNAS read-only admin and it simply cannot change things.
 
+### The Docker socket
+
+TrueNAS's own API only knows about catalog apps, so the Docker apps page talks to the Docker
+engine directly, like Dockge and Portainer do. That means running Tandem **on the TrueNAS box**
+with `/var/run/docker.sock` mounted (and `user: "0"`, because the socket belongs to root).
+Access to that socket is root on the host. Tandem limits what can be done through it: only
+list, details, logs, stats, start, stop, restart and remove are exposed. There is no way to
+create a container or run a command in one through Tandem, and environment variable values
+are never sent to the browser (names only). Container logs are shown as they are, so treat
+anyone who can open Tandem as someone who can read them.
+
 ## How it talks to the servers
 
 - Proxmox: the REST API (`/api2/json`) with an API token.
@@ -103,7 +119,7 @@ What Tandem does do:
 ## Not yet
 
 Creating VMs/containers, restoring backups, consoles, disk/network edits, installing updates,
-installing apps, TrueNAS VMs/containers, users and permissions, pool creation and disk
+installing apps, editing compose files and updating container images, TrueNAS VMs/containers, users and permissions, pool creation and disk
 replacement, certificates, network settings. Use the native UI for those for now.
 
 ## Development

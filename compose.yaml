@@ -18,6 +18,15 @@ services:
       TRUENAS_URL: ${TRUENAS_URL:-}
       TRUENAS_API_KEY: ${TRUENAS_API_KEY:-}
       TRUENAS_USERNAME: ${TRUENAS_USERNAME:-}
+      DOCKER_HOST: ${DOCKER_HOST:-}
+    # Docker apps page: lets Tandem see and control EVERY container on this
+    # server (not only TrueNAS catalog apps). Run Tandem on the TrueNAS box and
+    # uncomment the next four lines. The socket is root-level access to the
+    # host, so read the Security section of the README first.
+    # user: "0"
+    # volumes:
+    #   - /var/run/docker.sock:/var/run/docker.sock
+    #   # or, safer, point DOCKER_HOST at a docker-socket-proxy instead
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

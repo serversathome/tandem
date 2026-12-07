@@ -7,18 +7,21 @@ import { config } from './config.js';
 import { makeProxmox } from './proxmox.js';
 import { makeTrueNAS } from './truenas.js';
 import { makeMock } from './mock.js';
+import { dockerTarget, makeDocker } from './docker.js';
 
 const VERSION = '0.1.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
-const problems = { proxmox: null, truenas: null };
+const problems = { proxmox: null, truenas: null, docker: null };
 let pve = null;
 let tn = null;
+let docker = null;
 
 if (config.demo) {
   const mock = makeMock();
   pve = mock.pve;
   tn = mock.tn;
+  docker = mock.docker;
 } else {
   if (config.proxmox.url && config.proxmox.token) {
     try {
@@ -37,6 +40,14 @@ if (config.demo) {
     }
   } else if (config.truenas.url || config.truenas.apiKey) {
     problems.truenas = 'Set both TRUENAS_URL and TRUENAS_API_KEY.';
+  }
+  if (config.docker.enabled) {
+    try {
+      const target = dockerTarget(config.docker.host);
+      if (target) docker = makeDocker(target);
+    } catch (e) {
+      problems.docker = 'DOCKER_HOST is not valid: ' + e.message;
+    }
   }
 }
 
@@ -166,6 +177,22 @@ async function handleCall(req, res) {
         throw e;
       }
     }
+    if (body.target === 'docker') {
+      if (!docker) return send(res, 503, { error: problems.docker || 'Docker is not connected. Mount /var/run/docker.sock into the Tandem container.' });
+      const op = String(body.op || '');
+      if (!Object.prototype.hasOwnProperty.call(docker.ops, op)) return send(res, 400, { error: 'Unknown Docker operation' });
+      const args = body.args && typeof body.args === 'object' ? body.args : {};
+      if (docker.readOps.has(op)) return send(res, 200, { data: await docker.ops[op](args) });
+      if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      try {
+        const data = await docker.ops[op](args);
+        audit(req, 'docker', `${op} ${args.id || ''}`.trim(), 'ok');
+        return send(res, 200, { data });
+      } catch (e) {
+        audit(req, 'docker', `${op} ${args.id || ''}`.trim(), 'failed: ' + e.message);
+        throw e;
+      }
+    }
     return send(res, 400, { error: 'Unknown target' });
   } catch (e) {
     return send(res, e.status && e.status >= 400 && e.status < 500 ? e.status : 502, { error: e.message || 'Request failed' });
@@ -209,6 +236,7 @@ const server = http.createServer((req, res) => {
       demo: config.demo,
       readOnly: config.readOnly,
       proxmox: { configured: !!pve, problem: problems.proxmox, url: config.demo ? 'https://pve.demo:8006' : config.proxmox.url },
+      docker: { configured: !!docker, problem: problems.docker },
       truenas: { configured: !!tn, problem: problems.truenas, url: config.demo ? 'https://nas.demo' : config.truenas.url },
     });
   }
@@ -223,6 +251,7 @@ server.listen(config.port, () => {
   if (!config.demo) {
     console.log(`  Proxmox: ${pve ? config.proxmox.url : problems.proxmox || 'not configured'}`);
     console.log(`  TrueNAS: ${tn ? config.truenas.url : problems.truenas || 'not configured'}`);
+    console.log(`  Docker:  ${docker ? config.docker.host || '/var/run/docker.sock' : problems.docker || 'not connected (no socket mounted)'}`);
   }
 });
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));

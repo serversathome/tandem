@@ -23,6 +23,7 @@ export const config = {
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
+  docker: { host: (env.DOCKER_HOST || '').trim(), enabled: bool(env.DOCKER_ENABLED, true) },
   proxmox: {
     url: url(env.PROXMOX_URL),
     token: secret('PROXMOX_API_TOKEN'),

@@ -700,7 +700,7 @@ export function Node() {
         {s && (
           <>
             <div className="panel-grid">
-              <div className="panel">
+              <div className="panel wide">
                 <div className="rings" style={{ padding: 0 }}>
                   <Ring label="Processor" value={(s.cpu || 0) * 100} sub={s.cpuinfo ? `${s.cpuinfo.cpus} threads` : ''} size={118} />
                   <Ring label="Memory" value={pct(s.memory.used, s.memory.total)} sub={`${bytes(s.memory.used)} / ${bytes(s.memory.total)}`} size={118} />

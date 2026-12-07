@@ -213,3 +213,24 @@ export function DriveBays({ groups }) {
     </div>
   );
 }
+
+/* ---------- Sparkline: a tiny trend for table rows ---------- */
+export function Spark({ values, color = 'var(--accent)', width = 96, height = 26, max }) {
+  const id = useId().replace(/:/g, '');
+  const v = (values || []).filter((x) => x != null && isFinite(x));
+  if (v.length < 2) return <svg width={width} height={height} aria-hidden="true" />;
+  const top = (max != null ? max : Math.max(...v, 1e-9)) * 1.1;
+  const pts = v.map((y, i) => `${((i / (v.length - 1)) * width).toFixed(1)},${(height - 2 - (Math.min(y, top) / top) * (height - 4)).toFixed(1)}`);
+  return (
+    <svg width={width} height={height} aria-hidden="true" style={{ display: 'block' }}>
+      <defs>
+        <linearGradient id={`s${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity="0.4" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`M${pts.join(' L')} L${width},${height} L0,${height} Z`} fill={`url(#s${id})`} />
+      <path d={`M${pts.join(' L')}`} fill="none" stroke={color} strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}

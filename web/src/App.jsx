@@ -6,6 +6,7 @@ import { StatusCtx } from './ctx.js';
 import Overview from './pages/Overview.jsx';
 import * as P from './pages/pve.jsx';
 import * as T from './pages/tn.jsx';
+import { DockerApps } from './pages/docker.jsx';
 
 const PVE_NAV = [
   ['/pve/guests', 'Virtual machines & containers'],
@@ -19,7 +20,7 @@ const TN_NAV = [
   ['/tn/datasets', 'Datasets & snapshots'],
   ['/tn/shares', 'Shares'],
   ['/tn/protection', 'Data protection'],
-  ['/tn/apps', 'Apps'],
+  ['/tn/apps', 'Catalog apps'],
   ['/tn/services', 'Services'],
   ['/tn/alerts', 'Alerts'],
   ['/tn/system', 'System & updates'],
@@ -45,10 +46,12 @@ function resolve(route) {
     if (b === 'shares') return <T.Shares />;
     if (b === 'protection') return <T.Protection />;
     if (b === 'apps') return <T.Apps />;
+    if (b === 'docker') return <DockerApps scope="tn" />;
     if (b === 'services') return <T.Services />;
     if (b === 'alerts') return <T.Alerts />;
     if (b === 'system') return <T.System />;
   }
+  if (a === 'docker') return <DockerApps scope="" />;
   return (
     <div className="empty">
       <strong>Page not found</strong>
@@ -118,7 +121,9 @@ export default function App() {
 
   const hasPve = status.proxmox.configured;
   const hasTn = status.truenas.configured;
-  const blocked = (route.startsWith('/pve') && !hasPve) || (route.startsWith('/tn') && !hasTn);
+  const hasDocker = status.docker && status.docker.configured;
+  const tnNav = hasDocker ? [...TN_NAV.slice(0, 4), ['/tn/docker', 'Docker apps'], ...TN_NAV.slice(4)] : TN_NAV;
+  const blocked = (route.startsWith('/pve') && !hasPve) || (route.startsWith('/tn') && !hasTn && !(route === '/tn/docker' && hasDocker));
 
   return (
     <StatusCtx.Provider value={status}>
@@ -138,7 +143,8 @@ export default function App() {
               </a>
             </nav>
             {hasPve && <NavGroup cls="pve" title="Proxmox" items={PVE_NAV} route={route} />}
-            {hasTn && <NavGroup cls="tn" title="TrueNAS" items={TN_NAV} route={route} />}
+            {hasTn && <NavGroup cls="tn" title="TrueNAS" items={tnNav} route={route} />}
+            {!hasTn && hasDocker && <NavGroup cls="tn" title="Docker" items={[['/docker', 'Docker apps']]} route={route} />}
             <div className="rail-foot">
               <ThemeToggle />
               <span className="muted small">v{status.version}</span>
@@ -156,6 +162,7 @@ export default function App() {
               </div>
             )}
             {status.proxmox.problem && <div className="banner bad"><strong>Proxmox:</strong> {status.proxmox.problem}</div>}
+            {status.docker && status.docker.problem && <div className="banner bad"><strong>Docker:</strong> {status.docker.problem}</div>}
             {status.truenas.problem && <div className="banner bad"><strong>TrueNAS:</strong> {status.truenas.problem}</div>}
             {blocked ? (
               <div className="empty">
