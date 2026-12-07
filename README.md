@@ -23,7 +23,8 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 
 **TrueNAS** (25.04 and newer, including 27)
 - Pools with health, usage, disk groups, scrub now; disks with temperatures
-- Datasets: create, delete, snapshot. Snapshots: list, roll back, delete
+- Datasets: create, delete, snapshot, and browse the plain folders inside each one, with
+  datasets and folders clearly told apart. Snapshots: list, roll back, delete
 - SMB and NFS shares: create, switch on/off, remove
 - Data protection: snapshot schedules, replication, cloud sync, scrubs (status, run now, on/off)
 - **Apps: one page for catalog apps and every other container on the server.** Grouped by compose

@@ -617,3 +617,59 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); }
 
 .nav-group.tn .nav-head .swatch { background: var(--warm) !important; color: var(--warm); }
 :root[data-palette='health'] .nav-group.tn .nav-head .swatch { background: var(--tn) !important; color: var(--tn); }
+
+
+/* ---------- No horizontal scrolling, ever ----------
+   Tables never scroll sideways. On wide screens cells wrap; on narrower
+   screens each row turns into a small stacked card. */
+html, body { overflow-x: clip; }
+.table-wrap { overflow: visible; }
+table.t { table-layout: auto; }
+table.t td { overflow-wrap: anywhere; min-width: 0; }
+table.t td.mono, table.t td .sub { overflow-wrap: anywhere; word-break: break-word; }
+.switch { overflow: visible; vertical-align: middle; }
+.switch input { inset: 0; width: auto; height: auto; }
+.main, .panel, .host, .facts { min-width: 0; }
+.chart-legend, .stack-legend { min-width: 0; }
+
+@media (max-width: 1080px) {
+  table.t, table.t tbody, table.t tr, table.t td { display: block; width: auto; }
+  table.t thead { display: none; }
+  table.t tr { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  table.t tbody tr:last-child { border-bottom: 0; }
+  table.t td, table.t td.r { border: 0; padding: 3px 0; text-align: left; }
+  table.t td[data-label]:not([data-label=''])::before {
+    content: attr(data-label); display: inline-block; min-width: 110px; margin-right: 10px;
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); vertical-align: top;
+  }
+  table.t td.name { font-size: 16px; padding-bottom: 6px; }
+  table.t td.name[data-label]::before { display: none; }
+  table.t td .meter { display: inline-block; width: min(260px, 60%); vertical-align: middle; }
+  table.t td .sub { display: inline; margin-left: 8px; }
+  table.t td.name .sub { display: block; margin-left: 0; }
+  table.t td .row-actions { justify-content: flex-start; margin-top: 6px; }
+  table.t tr.click:hover td:first-child, table.t tr.click:hover td:last-child { box-shadow: none; }
+  .stack-head, .section-head, .page-head, .toolbar { flex-wrap: wrap; }
+  input.search { max-width: 100%; }
+}
+
+
+/* ---------- Datasets vs folders ---------- */
+.kind-legend { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: -6px 0 16px; font-size: 13.5px; color: var(--ink-2); }
+.kind-legend span { display: inline-flex; align-items: center; gap: 8px; }
+.kind-icon { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; flex: none; }
+.kind-icon.ds { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); }
+.kind-icon.dir { color: var(--muted); border: 1px dashed var(--rule-strong); }
+.tree-cell { display: inline-flex; align-items: center; gap: 9px; }
+.twist { all: unset; cursor: pointer; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--muted); transition: transform 0.15s; }
+.twist:hover { background: var(--hover); color: var(--ink); }
+.twist.open { transform: rotate(90deg); }
+.twist:focus-visible { outline: 2px solid var(--focus); }
+.twist-gap { display: inline-block; width: 20px; }
+table.t tr.row-dir td.name { font-weight: 500; color: var(--ink-2); }
+table.t tr.row-dir td, table.t tr.row-note td { padding-top: 7px; padding-bottom: 7px; border-bottom-style: dashed; }
+table.t tr.row-dataset td.name { font-weight: 700; }
+.tag.kind-ds { border-color: var(--accent); color: var(--accent); }
+.tag.kind-dir { border-style: dashed; color: var(--muted); }
+.tabs, .seg { flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 1080px) { .tree-cell { padding-left: 0 !important; } .rings { gap: 10px; } }

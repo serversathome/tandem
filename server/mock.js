@@ -403,6 +403,14 @@ export function makeMock() {
     'pool.scrub.update': (id, data) => Object.assign(byId(scrubs, id, 'Scrub task'), data),
     'disk.query': () => disks.map(({ temp, ...d }) => d),
     'disk.temperatures': () => Object.fromEntries(disks.map((d) => [d.name, d.temp])),
+    'filesystem.listdir': (path) => {
+      const plain = { '/mnt/tank/media/movies': ['4K', 'Kids', 'Documentaries'], '/mnt/tank/media/tv': ['Comedy', 'Drama'], '/mnt/tank/photos': ['2023', '2024', '2025', '2026', 'Scans'], '/mnt/tank/photos/2026': ['01 January', '02 February', 'Holiday'], '/mnt/tank/documents': ['Taxes', 'House', 'Manuals'], '/mnt/tank/documents/Taxes': ['2024', '2025'], '/mnt/fast/apps': ['plex', 'immich', 'nextcloud'], '/mnt/tank': ['lost+found-old'] };
+      const kids = datasets.filter((d) => d.mountpoint && d.mountpoint.startsWith(path + '/') && d.mountpoint.slice(path.length + 1).indexOf('/') < 0);
+      return [
+        ...kids.map((d) => ({ name: d.mountpoint.split('/').pop(), path: d.mountpoint, type: 'DIRECTORY', is_mountpoint: true, is_ctldir: false })),
+        ...(plain[path] || []).map((n) => ({ name: n, path: `${path}/${n}`, type: 'DIRECTORY', is_mountpoint: false, is_ctldir: false })),
+      ];
+    },
     'pool.dataset.query': () => datasets,
     'pool.dataset.create': (data) => {
       if (datasets.some((d) => d.id === data.name)) throw fail(`[EEXIST] pool_dataset_create.name: Path ${data.name} already exists`);

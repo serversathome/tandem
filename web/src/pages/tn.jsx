@@ -215,8 +215,76 @@ export function Datasets() {
     st.reload();
   };
 
+  // Plain folders are loaded only when their parent is opened.
+  const [open, setOpen] = useState(() => new Set());
+  const [dirs, setDirs] = useState({});
+  const toggle = async (path) => {
+    const opening = !open.has(path);
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+    if (!opening) return;
+    if (!dirs[path]) {
+      try {
+        const list = await tn('filesystem.listdir', path, [['type', '=', 'DIRECTORY']], { order_by: ['name'], limit: 500 });
+        setDirs((d) => ({ ...d, [path]: list.filter((e) => !e.is_mountpoint && !e.is_ctldir) }));
+      } catch (e) {
+        ui.toast(`Could not read ${path}: ${e.message}`, 'bad');
+        setDirs((d) => ({ ...d, [path]: [] }));
+      }
+    }
+  };
+  const tree = [];
+  const addDirs = (path, depth) => {
+    if (!open.has(path)) return;
+    const list = dirs[path];
+    if (!list) return tree.push({ kind: 'note', key: `${path}/…`, depth, text: 'Looking inside…' });
+    if (!list.length) return tree.push({ kind: 'note', key: `${path}/-`, depth, text: 'No plain folders in here' });
+    for (const e of list) {
+      tree.push({ kind: 'dir', key: e.path, path: e.path, name: e.name, depth });
+      addDirs(e.path, depth + 1);
+    }
+  };
+  for (const d of rows) {
+    const depth = d.id.split('/').length - 1;
+    const mount = parsed(d.mountpoint);
+    tree.push({ kind: 'dataset', key: d.id, d, depth, mount });
+    if (mount) addDirs(mount, depth + 1);
+  }
+  const Chevron = ({ path }) => (
+    <button
+      type="button"
+      className={`twist ${open.has(path) ? 'open' : ''}`}
+      aria-label={open.has(path) ? 'Hide folders' : 'Show folders'}
+      aria-expanded={open.has(path)}
+      onClick={(e) => {
+        e.stopPropagation();
+        toggle(path);
+      }}
+    >
+      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </button>
+  );
+  const DatasetIcon = () => (
+    <span className="kind-icon ds" aria-hidden="true">
+      <svg viewBox="0 0 20 20" width="16" height="16"><path d="M10 2.5l7 3.5-7 3.5L3 6z" fill="currentColor" /><path d="M3 10l7 3.5 7-3.5M3 14l7 3.5 7-3.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" /></svg>
+    </span>
+  );
+  const FolderIcon = () => (
+    <span className="kind-icon dir" aria-hidden="true">
+      <svg viewBox="0 0 20 20" width="16" height="16"><path d="M2.5 5.5a1.5 1.5 0 011.5-1.5h3.6l1.8 2H16a1.5 1.5 0 011.5 1.5v7A1.5 1.5 0 0116 16H4a1.5 1.5 0 01-1.5-1.5z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+    </span>
+  );
+
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Datasets & snapshots" lede="Datasets organise what is stored in a pool. Choose one to see its snapshots, the save points you can roll back to.">
+    <Page scope="tn" eyebrow="TrueNAS" title="Datasets & snapshots" lede="Datasets organise what is stored in a pool. Open one with the arrow to see the ordinary folders inside it, or choose it to see its snapshots.">
+      <div className="kind-legend">
+        <span><DatasetIcon /> <b>Dataset</b> has its own snapshots, space limits, compression and sharing.</span>
+        <span><FolderIcon /> <b>Folder</b> is an ordinary directory inside a dataset. It shares that dataset's snapshots and space.</span>
+      </div>
       <div className="toolbar">
         <span className="muted small">{rows.length} datasets</span>
         <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -225,30 +293,48 @@ export function Datasets() {
       </div>
       <Loading state={st}>
         <Table
-          rows={rows}
-          rowKey={(d) => d.id}
-          onRow={(d) => (window.location.hash = `/tn/snapshots/${d.id}`)}
+          rows={tree}
+          rowKey={(r) => r.key}
+          rowClass={(r) => `row-${r.kind}`}
+          onRow={(r) => (r.kind === 'dataset' ? (window.location.hash = `/tn/snapshots/${r.d.id}`) : r.kind === 'dir' ? toggle(r.path) : null)}
           empty="No datasets"
           cols={[
             {
-              key: 'name', head: 'Dataset', cls: 'name',
-              cell: (d) => {
-                const depth = d.id.split('/').length - 1;
-                return (<><span className="tree-indent" style={{ width: depth * 18 }} />{depth === 0 ? d.id : d.id.split('/').pop()}{d.type === 'VOLUME' && <> <span className="tag">Volume</span></>}</>);
-              },
+              key: 'name', head: 'Name', cls: 'name',
+              cell: (r) => (
+                <span className="tree-cell" style={{ paddingLeft: r.depth * 22 }}>
+                  {r.kind === 'note' ? (
+                    <span className="muted small" style={{ marginLeft: 26, fontWeight: 400 }}>{r.text}</span>
+                  ) : r.kind === 'dataset' ? (
+                    <>
+                      {r.mount ? <Chevron path={r.mount} /> : <span className="twist-gap" />}
+                      <DatasetIcon />
+                      <span>{r.depth === 0 ? r.d.id : r.d.id.split('/').pop()}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Chevron path={r.path} />
+                      <FolderIcon />
+                      <span>{r.name}</span>
+                    </>
+                  )}
+                </span>
+              ),
             },
-            { key: 'used', head: 'Used', cls: 'num', right: true, cell: (d) => bytes(parsed(d.used)) },
-            { key: 'avail', head: 'Free', cls: 'num', right: true, cell: (d) => bytes(parsed(d.available)) },
-            { key: 'comp', head: 'Compression', cell: (d) => String(parsed(d.compression) || '-').toLowerCase() },
+            { key: 'kind', head: 'Kind', cell: (r) => (r.kind === 'dataset' ? <span className="tag kind-ds">{r.depth === 0 ? 'Pool' : r.d.type === 'VOLUME' ? 'Volume' : 'Dataset'}</span> : r.kind === 'dir' ? <span className="tag kind-dir">Folder</span> : null) },
+            { key: 'used', head: 'Used', cls: 'num', right: true, cell: (r) => (r.kind === 'dataset' ? bytes(parsed(r.d.used)) : r.kind === 'dir' ? <span className="muted" title="A folder's size is part of its dataset">part of dataset</span> : null) },
+            { key: 'avail', head: 'Free', cls: 'num', right: true, cell: (r) => (r.kind === 'dataset' ? bytes(parsed(r.d.available)) : null) },
+            { key: 'comp', head: 'Compression', cell: (r) => (r.kind === 'dataset' ? String(parsed(r.d.compression) || '-').toLowerCase() : null) },
             {
               key: 'act', head: '', right: true,
-              cell: (d) => (
-                <div className="row-actions">
-                  <Btn sm onClick={() => snapshot(d)}>Snapshot</Btn>
-                  {d.type !== 'VOLUME' && <Btn sm onClick={() => create(d)}>Add inside</Btn>}
-                  {d.id.includes('/') && <Btn sm kind="danger" onClick={() => remove(d)}>Delete</Btn>}
-                </div>
-              ),
+              cell: (r) =>
+                r.kind === 'dataset' ? (
+                  <div className="row-actions">
+                    <Btn sm onClick={() => snapshot(r.d)}>Snapshot</Btn>
+                    {r.d.type !== 'VOLUME' && <Btn sm onClick={() => create(r.d)}>Add dataset inside</Btn>}
+                    {r.d.id.includes('/') && <Btn sm kind="danger" onClick={() => remove(r.d)}>Delete</Btn>}
+                  </div>
+                ) : null,
             },
           ]}
         />

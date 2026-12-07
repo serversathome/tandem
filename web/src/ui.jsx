@@ -46,7 +46,7 @@ export function Loading({ state, children }) {
 /* ---------- Data display ---------- */
 
 // cols: [{ key, head, cell(row), right, width }]
-export function Table({ cols, rows, rowKey, onRow, empty, emptyHint }) {
+export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass }) {
   if (!rows || rows.length === 0) {
     return (
       <div className="empty">
@@ -69,9 +69,9 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint }) {
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={rowKey ? rowKey(r) : i} className={onRow ? 'click' : ''} onClick={onRow ? () => onRow(r) : undefined}>
+            <tr key={rowKey ? rowKey(r) : i} className={`${onRow ? 'click' : ''} ${rowClass ? rowClass(r) : ''}`} onClick={onRow ? () => onRow(r) : undefined}>
               {cols.map((c) => (
-                <td key={c.key} className={`${c.right ? 'r' : ''} ${c.cls || ''}`}>
+                <td key={c.key} className={`${c.right ? 'r' : ''} ${c.cls || ''}`} data-label={typeof c.head === 'string' ? c.head : ''}>
                   {c.cell ? c.cell(r) : r[c.key]}
                 </td>
               ))}
