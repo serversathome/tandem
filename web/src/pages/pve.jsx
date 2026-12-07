@@ -14,6 +14,22 @@ const KIND = { qemu: 'Virtual machine', lxc: 'Container' };
 const KIND_SHORT = { qemu: 'VM', lxc: 'Container' };
 const OS_WORDS = { l26: 'Linux', l24: 'Linux (old 2.4 kernel)', win11: 'Windows 11 / Server 2022+', win10: 'Windows 10 / Server 2016+', win8: 'Windows 8 / Server 2012', win7: 'Windows 7', other: 'Other', solaris: 'Solaris' };
 
+const VmIcon = () => (
+  <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10" rx="1.8" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="M7 17h6M10 13.5V17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+);
+const CtIcon = () => (
+  <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M10 2.5l6.5 3.6v7.8L10 17.5l-6.5-3.6V6.1z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /><path d="M3.8 6.3L10 9.8l6.2-3.5M10 9.8v7.4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>
+);
+// One badge that says, at a glance, virtual machine or LXC container.
+export function KindBadge({ type, label = true }) {
+  return (
+    <span className={`gkind ${type === 'qemu' ? 'vm' : 'ct'}`} title={type === 'qemu' ? 'Virtual machine: a complete computer in software' : 'LXC container: a lightweight Linux system that shares the host kernel'}>
+      <span className="gkind-icon">{type === 'qemu' ? <VmIcon /> : <CtIcon />}</span>
+      {label && <span>{type === 'qemu' ? 'VM' : 'LXC'}</span>}
+    </span>
+  );
+}
+
 /* ---------- helpers ---------- */
 
 // Most Proxmox actions return a task id (UPID). Wait for it to finish and
@@ -225,11 +241,13 @@ export function Guests() {
   const ui = useUI();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
+  const [kind, setKind] = useState('all');
   const st = useLive(() => pve.get('/cluster/resources', { type: 'vm' }), [], 6000);
   const all = (st.data || []).filter((g) => !g.template).sort((a, b) => a.vmid - b.vmid);
   const rows = all.filter(
     (g) =>
       (filter === 'all' || (filter === 'running' ? g.status === 'running' : g.status !== 'running')) &&
+      (kind === 'all' || g.type === kind) &&
       (!q || `${g.name} ${g.vmid}`.toLowerCase().includes(q.toLowerCase()))
   );
   const running = all.filter((g) => g.status === 'running').length;
@@ -255,6 +273,17 @@ export function Guests() {
             </button>
           ))}
         </div>
+        <div className="seg" role="group" aria-label="Kind">
+          {[
+            ['all', 'Both kinds'],
+            ['qemu', `Virtual machines ${all.filter((g) => g.type === 'qemu').length}`],
+            ['lxc', `LXC containers ${all.filter((g) => g.type === 'lxc').length}`],
+          ].map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
         <Search value={q} onChange={setQ} placeholder="Search by name or ID" />
       </div>
       <Loading state={st}>
@@ -275,7 +304,8 @@ export function Guests() {
           }}
           empty="No virtual machines or containers match"
           cols={[
-            { key: 'name', head: 'Name', cls: 'name', cell: (g) => (<>{g.name || '(unnamed)'}<span className="sub">ID {g.vmid} · {KIND_SHORT[g.type]}{g.node ? ` · ${g.node}` : ''}</span></>) },
+            { key: 'kind', head: 'Kind', width: 96, cell: (g) => <KindBadge type={g.type} /> },
+            { key: 'name', head: 'Name', cls: 'name', cell: (g) => (<>{g.name || '(unnamed)'}<span className="sub">ID {g.vmid}{g.node ? ` · on ${g.node}` : ''}</span></>) },
             { key: 'status', head: 'Status', cell: (g) => <Status tone={guestTone(g)}>{guestWord(g)}</Status> },
             { key: 'cpu', head: 'Processor', width: 140, cell: (g) => (g.status === 'running' ? <Meter compact metric="cpu" value={(g.cpu || 0) * 100} text={`${((g.cpu || 0) * 100).toFixed(0)}% of ${g.maxcpu}`} /> : <span className="muted">-</span>) },
             { key: 'mem', head: 'Memory', width: 170, cell: (g) => (g.status === 'running' ? <Meter compact metric="mem" value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} /> : <span className="muted num">{bytes(g.maxmem)}</span>) },
@@ -392,7 +422,7 @@ export function Guest({ node, kind, vmid }) {
     <Page
       scope="pve"
       crumb={<a href="#/pve/guests">Virtual machines & containers</a>}
-      eyebrow={`${KIND[kind]} · ID ${vmid}`}
+      eyebrow={<span className="eyebrow-kind"><KindBadge type={kind} label={false} /> {kind === 'qemu' ? 'Virtual machine' : 'LXC container'} · ID {vmid}</span>}
       title={name}
       actions={
         g &&
@@ -438,35 +468,42 @@ export function Guest({ node, kind, vmid }) {
 
 function GuestSummary({ g, cfg, base }) {
   const running = g.status === 'running';
+  const facts = [
+    ['Processor cores', cfg.cores || g.cpus],
+    ['Memory', bytes(g.maxmem)],
+    g.type === 'lxc' ? ['Swap', cfg.swap != null ? `${cfg.swap} MB` : null] : null,
+    ['Disk size', g.maxdisk ? bytes(g.maxdisk) : null],
+    ['Starts with the host', Number(cfg.onboot) ? 'Yes' : 'No'],
+    ['Runs', OS_WORDS[cfg.ostype] || cfg.ostype],
+    ['Host', g.node],
+    ['Tags', cfg.tags],
+    ['Notes', cfg.description],
+  ].filter((x) => x && x[1] != null && x[1] !== '');
   return (
     <>
-      <div className="panel panel-split" style={{ marginBottom: 16 }}>
-        <div>
+      <div className="panel guest-top" style={{ marginBottom: 16 }}>
+        <div className="guest-state">
+          <KindBadge type={g.type} />
           <Status tone={guestTone(g)}>{guestWord(g)}</Status>
-          <div className="muted small" style={{ marginTop: 4 }}>{running ? `for ${duration(g.uptime)}` : 'Not using any processor or memory'}</div>
+          <div className="muted small">{running ? `for ${duration(g.uptime)}` : 'Not using any processor or memory'}</div>
         </div>
-        {running ? (
-          <div className="rings" style={{ padding: 0, justifyContent: 'flex-end' }}>
-            <Ring label="Processor" value={(g.cpu || 0) * 100} sub={`${g.cpus} cores`} size={118} />
-            <Ring label="Memory" value={pct(g.mem, g.maxmem)} sub={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} size={118} />
-            {g.type === 'lxc' && g.maxdisk ? <Ring label="Disk" value={pct(g.disk, g.maxdisk)} sub={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} size={118} /> : null}
+        {running && (
+          <div className="rings" style={{ padding: 0, gap: 14 }}>
+            <Ring label="Processor" value={(g.cpu || 0) * 100} sub={`${g.cpus} cores`} size={112} />
+            <Ring label="Memory" value={pct(g.mem, g.maxmem)} sub={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} size={112} />
+            {g.type === 'lxc' && g.maxdisk ? <Ring label="Disk" value={pct(g.disk, g.maxdisk)} sub={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} size={112} /> : null}
           </div>
-        ) : <div />}
+        )}
+        <dl className="guest-facts">
+          {facts.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
       {running && <GuestCharts base={base} />}
-      <Facts
-        items={[
-          ['Processor cores', cfg.cores || g.cpus],
-          ['Memory', bytes(g.maxmem)],
-          g.type === 'lxc' ? ['Swap', cfg.swap != null ? `${cfg.swap} MB` : null] : null,
-          ['Disk size', g.maxdisk ? bytes(g.maxdisk) : null],
-          ['Starts when the host boots', Number(cfg.onboot) ? 'Yes' : 'No'],
-          ['Operating system type', OS_WORDS[cfg.ostype] || cfg.ostype],
-          ['Host', g.node],
-          ['Tags', cfg.tags],
-          ['Notes', cfg.description],
-        ]}
-      />
     </>
   );
 }

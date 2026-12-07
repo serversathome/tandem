@@ -744,3 +744,36 @@ table.t tr.row-file td.name { font-weight: 400; color: var(--ink-2); }
 .term-box { height: min(60vh, 560px); padding: 10px 8px 6px 12px; background: #0e0d0c; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); overflow: hidden; }
 .term-box .xterm, .term-box .xterm-viewport { height: 100% !important; }
 dialog.dlg.wide { width: min(1040px, calc(100vw - 32px)); }
+
+/* Sidebar, simplified: the rail itself is not a card. Only the two platform
+   panels are, so nothing is boxed inside another box. */
+.rail { background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 0; margin: 0; padding: 22px 6px 16px 18px; top: 0; height: 100vh; }
+.rail > .nav a.on { background: var(--glass); }
+.rail .nav-group { margin-top: 16px; padding: 12px 8px 8px; -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.rail .nav-group .nav a.on, :root[data-palette] .rail .nav-group .nav a.on { border-color: transparent; }
+.brand { padding-left: 8px; }
+.rail-foot { padding: 16px 4px 0; }
+@media (max-width: 860px) { .rail { height: auto; padding: 14px 12px 6px; } }
+
+
+/* ---------- Official logos, VM vs LXC, compact guest header ---------- */
+.plat-badge { background: #f6f2ec; box-shadow: 0 0 0 1px color-mix(in srgb, var(--g) 55%, transparent), 0 0 14px color-mix(in srgb, var(--g) 40%, transparent); }
+.plat-badge img { display: block; object-fit: contain; }
+.gkind { display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; white-space: nowrap; }
+.gkind-icon { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; flex: none; }
+.gkind-icon svg { display: block; }
+/* VM: solid square badge. LXC: outlined, rounded hexagon-ish badge. Different colour AND different shape. */
+.gkind.vm { color: light-dark(#6250d6, #a08bff); }
+.gkind.vm .gkind-icon { background: light-dark(#6250d6, #a08bff); color: light-dark(#ffffff, #14101f); }
+.gkind.ct { color: light-dark(#0e9f8a, #2fd0b5); }
+.gkind.ct .gkind-icon { background: transparent; border: 1.6px solid currentColor; border-radius: 50%; }
+.eyebrow-kind { display: inline-flex; align-items: center; gap: 8px; }
+.eyebrow-kind .gkind-icon { width: 22px; height: 22px; border-radius: 7px; }
+.eyebrow-kind .gkind.ct .gkind-icon { border-radius: 50%; }
+.eyebrow-kind .gkind-icon svg { width: 12px; height: 12px; }
+.guest-top { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 20px 34px; align-items: center; padding: 18px 24px; }
+.guest-state { display: grid; gap: 6px; justify-items: start; }
+.guest-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 22px; align-content: center; }
+.guest-facts dt { font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.guest-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 1080px) { .guest-top { grid-template-columns: minmax(0, 1fr); } .guest-top .rings { justify-content: flex-start; } }

@@ -141,6 +141,12 @@ Restoring backups, built-in consoles (Tandem links to the Proxmox console), disk
 for it, only its upgrade console), installing apps, editing compose files and updating container images, TrueNAS VMs/containers, users and permissions, pool creation and disk
 replacement, certificates, network settings. Use the native UI for those for now.
 
+## Trademarks
+
+Proxmox and TrueNAS, and their logos, are trademarks of Proxmox Server Solutions GmbH and
+iXsystems, Inc. Tandem is an independent project, not affiliated with or endorsed by either.
+The logos appear only to show which product a section of the interface controls.
+
 ## Development
 
 `server/` is a small dependency-light Node service (only `ws`). `web/` is React + Vite with

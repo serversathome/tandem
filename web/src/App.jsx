@@ -110,13 +110,10 @@ function PalettePick() {
   );
 }
 
+// Official product marks, copied from each product's own web interface.
 const PLATFORM_ICON = {
-  pve: (
-    <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect x="3" y="3" width="9" height="9" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" /><rect x="8" y="8" width="9" height="9" rx="2" fill="currentColor" /></svg>
-  ),
-  tn: (
-    <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><ellipse cx="10" cy="5.5" rx="6.5" ry="2.6" fill="currentColor" /><path d="M3.5 5.5v9c0 1.4 2.9 2.6 6.5 2.6s6.5-1.2 6.5-2.6v-9M3.5 10c0 1.4 2.9 2.6 6.5 2.6s6.5-1.2 6.5-2.6" fill="none" stroke="currentColor" strokeWidth="1.7" /></svg>
-  ),
+  pve: <img src="/brand/proxmox.png" alt="" width="20" height="20" />,
+  tn: <img src="/brand/truenas.svg" alt="" width="21" height="17" />,
 };
 const hostOf = (url) => {
   try {
