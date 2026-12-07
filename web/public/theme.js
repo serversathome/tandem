@@ -6,5 +6,5 @@
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var qp = new URLSearchParams(location.search).get('palette');
   if (qp) localStorage.setItem('tandem-palette', qp);
-  document.documentElement.dataset.palette = localStorage.getItem('tandem-palette') || 'signal';
+  document.documentElement.dataset.palette = localStorage.getItem('tandem-palette') || 'health';
 })();

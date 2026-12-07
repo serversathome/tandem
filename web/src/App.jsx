@@ -86,13 +86,13 @@ function ThemeToggle() {
 }
 
 const PALETTES = [
+  ['health', 'Colours: by health level'],
   ['signal', 'Colours: by measurement'],
   ['platform', 'Colours: by platform'],
-  ['health', 'Colours: by health level'],
   ['ember', 'Colours: ember only'],
 ];
 function PalettePick() {
-  const [pal, setPal] = useState(() => localStorage.getItem('tandem-palette') || 'signal');
+  const [pal, setPal] = useState(() => localStorage.getItem('tandem-palette') || 'health');
   useEffect(() => {
     document.documentElement.dataset.palette = pal;
     localStorage.setItem('tandem-palette', pal);
@@ -112,7 +112,7 @@ function NavGroup({ cls, title, items, route }) {
   return (
     <div className={`nav-group ${cls}`}>
       <div className="nav-head">
-        <span className="swatch" style={{ background: cls === 'tn' ? 'var(--warm)' : 'var(--accent)' }} />
+        <span className="swatch" style={{ background: 'var(--accent)' }} />
         {title}
       </div>
       <nav className="nav">

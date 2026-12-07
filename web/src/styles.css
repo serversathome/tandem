@@ -583,3 +583,37 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); }
 .palette-pick { font: inherit; font-size: 12px; padding: 5px 8px; border-radius: 999px; border: 1px solid var(--glass-border); background: var(--glass-soft); color: var(--ink-2); max-width: 100%; }
 .palette-pick option { color: #191512; background: #fff; }
 .rail-foot { flex-wrap: wrap; }
+
+
+/* ---- "health" palette, platform tints ----
+   Gauges and bars stay coloured by level. Everything else on a page wears
+   its platform's own brand colours, taken from the vendors' websites:
+   Proxmox  #E57000 primary, #FF9100 secondary, #DC5600 dark, #FFC500 highlight
+   TrueNAS  #0095D5 primary, #31BEEC light, #198AC8 dark, #71BF44 green accent */
+:root[data-palette='health'] {
+  --pve: #e57000; --pve-2: #ff9100;
+  --tn: #0095d5; --tn-2: #31beec;
+}
+:root[data-palette='health'] .pve-scope, :root[data-palette='health'] .nav-group.pve {
+  --accent: #e57000; --accent-2: #ff9100; --on-accent: #170e02; --focus: #ff9100; --warm: #ff9100;
+  --m-cpu: #e57000; --m-mem: #ff9100; --m-disk: #e57000;
+  --m-net-in: #e57000; --m-net-out: #ffc500; --m-io-r: #ff9100; --m-io-w: #dc5600;
+}
+:root[data-palette='health'] .tn-scope, :root[data-palette='health'] .nav-group.tn {
+  --accent: #0095d5; --accent-2: #31beec; --on-accent: #ffffff; --focus: #31beec; --warm: #31beec;
+  --m-cpu: #0095d5; --m-mem: #31beec; --m-disk: #0095d5;
+  --m-net-in: #31beec; --m-net-out: #71bf44; --m-io-r: #0095d5; --m-io-w: #31beec;
+}
+:root[data-palette='health'] .eyebrow.tn { color: var(--tn-2); }
+:root[data-palette='health'] .eyebrow.pve { color: var(--pve-2); }
+:root[data-palette='health'] .nav-group.tn a.on { box-shadow: inset 3px 0 0 var(--tn); }
+:root[data-palette='health'] .nav-group.pve a.on { box-shadow: inset 3px 0 0 var(--pve); }
+:root[data-palette='health'] .host.tn-scope::before { background: linear-gradient(90deg, var(--tn), var(--tn-2), transparent); }
+:root[data-palette='health'] .host.pve-scope::before { background: linear-gradient(90deg, var(--pve), var(--pve-2), transparent); }
+:root[data-palette='health'] .host.tn-scope, :root[data-palette='health'] .tn-scope .panel:first-child { background-image: linear-gradient(160deg, color-mix(in srgb, #0095d5 9%, transparent), transparent 55%); }
+:root[data-palette='health'] .host.pve-scope, :root[data-palette='health'] .pve-scope .panel:first-child { background-image: linear-gradient(160deg, color-mix(in srgb, #e57000 9%, transparent), transparent 55%); }
+:root[data-palette='health'] .brand-rings i { border-color: #e57000; box-shadow: 0 0 10px rgba(229, 112, 0, 0.5); }
+:root[data-palette='health'] .brand-rings i + i { border-color: #0095d5; box-shadow: 0 0 10px rgba(0, 149, 213, 0.5); }
+
+.nav-group.tn .nav-head .swatch { background: var(--warm) !important; color: var(--warm); }
+:root[data-palette='health'] .nav-group.tn .nav-head .swatch { background: var(--tn) !important; color: var(--tn); }
