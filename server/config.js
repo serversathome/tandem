@@ -1,0 +1,37 @@
+import fs from 'node:fs';
+
+const env = process.env;
+
+function bool(v, dflt) {
+  if (v == null || v === '') return dflt;
+  return /^(1|true|yes|on)$/i.test(v.trim());
+}
+
+// Every secret can also be given as NAME_FILE (Docker secrets).
+function secret(name) {
+  if (env[name + '_FILE']) return fs.readFileSync(env[name + '_FILE'], 'utf8').trim();
+  return (env[name] || '').trim();
+}
+
+const url = (v) => (v || '').trim().replace(/\/+$/, '');
+
+export const config = {
+  port: Number(env.PORT) || 8080,
+  demo: bool(env.DEMO_MODE, false),
+  readOnly: bool(env.READ_ONLY, false),
+  allowedHosts: (env.ALLOWED_HOSTS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
+  proxmox: {
+    url: url(env.PROXMOX_URL),
+    token: secret('PROXMOX_API_TOKEN'),
+    verifyTls: bool(env.PROXMOX_VERIFY_TLS, false),
+  },
+  truenas: {
+    url: url(env.TRUENAS_URL),
+    apiKey: secret('TRUENAS_API_KEY'),
+    username: (env.TRUENAS_USERNAME || '').trim(),
+    verifyTls: bool(env.TRUENAS_VERIFY_TLS, false),
+  },
+};

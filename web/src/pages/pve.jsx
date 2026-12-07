@@ -1,0 +1,688 @@
+import React, { useState } from 'react';
+import { pve } from '../api.js';
+import { useLive } from '../hooks.js';
+import { ago, bytes, duration, pct, when } from '../format.js';
+import { Btn, Facts, Loading, Meter, Page, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
+
+const enc = encodeURIComponent;
+const KIND = { qemu: 'Virtual machine', lxc: 'Container' };
+const KIND_SHORT = { qemu: 'VM', lxc: 'Container' };
+const OS_WORDS = { l26: 'Linux', l24: 'Linux (old 2.4 kernel)', win11: 'Windows 11 / Server 2022+', win10: 'Windows 10 / Server 2016+', win8: 'Windows 8 / Server 2012', win7: 'Windows 7', other: 'Other', solaris: 'Solaris' };
+
+/* ---------- helpers ---------- */
+
+// Most Proxmox actions return a task id (UPID). Wait for it to finish and
+// turn a failed task into an error.
+export async function waitTask(node, upid, timeoutMs = 120000) {
+  if (typeof upid !== 'string' || !upid.startsWith('UPID:')) return;
+  const start = Date.now();
+  for (;;) {
+    const s = await pve.get(`/nodes/${node}/tasks/${enc(upid)}/status`);
+    if (s.status === 'stopped') {
+      if (s.exitstatus && s.exitstatus !== 'OK' && !/^WARNINGS/.test(s.exitstatus)) throw new Error(s.exitstatus);
+      return;
+    }
+    if (Date.now() - start > timeoutMs) return; // still running; leave it to the Activity page
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+}
+
+function guestTone(g) {
+  if (g.status === 'running') return 'good';
+  if (g.status === 'paused' || g.status === 'suspended') return 'warn';
+  return 'off';
+}
+const guestWord = (g) => ({ running: 'Running', stopped: 'Stopped', paused: 'Paused' }[g.status] || g.status);
+
+function useNodes() {
+  return useLive(() => pve.get('/nodes'), [], 0);
+}
+
+function NodePicker({ nodes, value, onChange }) {
+  if (!nodes || nodes.length < 2) return null;
+  return (
+    <div className="seg" role="group" aria-label="Host">
+      {nodes.map((n) => (
+        <button key={n.node} type="button" aria-pressed={value === n.node} onClick={() => onChange(n.node)}>
+          {n.node}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function usePickedNode() {
+  const nodes = useNodes();
+  const [picked, setPicked] = useState(null);
+  const list = nodes.data || [];
+  const node = picked || (list[0] && list[0].node) || null;
+  return { nodes: list, node, setPicked, state: nodes };
+}
+
+function powerActions(ui, g, reload) {
+  const base = `/nodes/${g.node}/${g.type}/${g.vmid}/status`;
+  const name = g.name || `${KIND_SHORT[g.type]} ${g.vmid}`;
+  const go = (verb, done, body) => async () => {
+    await ui.act(async () => {
+      const upid = await pve.post(`${base}/${verb}`, body);
+      await waitTask(g.node, upid);
+    }, `${name} ${done}`);
+    reload();
+  };
+  return {
+    start: go('start', 'started'),
+    shutdown: go('shutdown', 'shut down'),
+    reboot: go('reboot', 'restarted'),
+    stop: async () => {
+      const ok = await ui.confirm({
+        title: `Force stop ${name}?`,
+        body: 'This is like pulling the power cord. Anything not saved inside it is lost. Use Shut down when you can.',
+        action: 'Force stop',
+        danger: true,
+      });
+      if (ok) await go('stop', 'force stopped')();
+    },
+  };
+}
+
+/* ---------- Guests list ---------- */
+
+export function Guests() {
+  const ui = useUI();
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState('all');
+  const st = useLive(() => pve.get('/cluster/resources', { type: 'vm' }), [], 6000);
+  const all = (st.data || []).filter((g) => !g.template).sort((a, b) => a.vmid - b.vmid);
+  const rows = all.filter(
+    (g) =>
+      (filter === 'all' || (filter === 'running' ? g.status === 'running' : g.status !== 'running')) &&
+      (!q || `${g.name} ${g.vmid}`.toLowerCase().includes(q.toLowerCase()))
+  );
+  const running = all.filter((g) => g.status === 'running').length;
+
+  return (
+    <Page
+      scope="pve"
+      eyebrow="Proxmox"
+      title="Virtual machines & containers"
+      lede="Everything Proxmox runs for you. A virtual machine is a whole computer in software; a container is a lighter, faster box that shares the host's kernel."
+    >
+      <div className="toolbar">
+        <div className="seg" role="group" aria-label="Filter">
+          {[
+            ['all', `All ${all.length}`],
+            ['running', `Running ${running}`],
+            ['stopped', `Stopped ${all.length - running}`],
+          ].map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <input className="search" type="search" placeholder="Search by name or ID" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+      </div>
+      <Loading state={st}>
+        <Table
+          rows={rows}
+          rowKey={(g) => g.id}
+          onRow={(g) => (window.location.hash = `/pve/guest/${g.node}/${g.type}/${g.vmid}`)}
+          empty="No virtual machines or containers match"
+          cols={[
+            { key: 'name', head: 'Name', cls: 'name', cell: (g) => (<>{g.name || '(unnamed)'}<span className="sub">ID {g.vmid} · {KIND_SHORT[g.type]}{g.node ? ` · ${g.node}` : ''}</span></>) },
+            { key: 'status', head: 'Status', cell: (g) => <Status tone={guestTone(g)}>{guestWord(g)}</Status> },
+            { key: 'cpu', head: 'Processor', width: 140, cell: (g) => (g.status === 'running' ? <Meter compact value={(g.cpu || 0) * 100} text={`${((g.cpu || 0) * 100).toFixed(0)}% of ${g.maxcpu}`} /> : <span className="muted">-</span>) },
+            { key: 'mem', head: 'Memory', width: 170, cell: (g) => (g.status === 'running' ? <Meter compact value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} /> : <span className="muted num">{bytes(g.maxmem)}</span>) },
+            { key: 'up', head: 'Running for', cls: 'num', cell: (g) => (g.status === 'running' ? duration(g.uptime) : '-') },
+            {
+              key: 'act', head: '', right: true,
+              cell: (g) => {
+                const a = powerActions(ui, g, st.reload);
+                return (
+                  <div className="row-actions">
+                    {g.status === 'running' ? (
+                      <>
+                        <Btn sm onClick={a.reboot}>Restart</Btn>
+                        <Btn sm onClick={a.shutdown}>Shut down</Btn>
+                      </>
+                    ) : (
+                      <Btn sm kind="primary" onClick={a.start}>Start</Btn>
+                    )}
+                  </div>
+                );
+              },
+            },
+          ]}
+        />
+      </Loading>
+    </Page>
+  );
+}
+
+/* ---------- Guest detail ---------- */
+
+export function Guest({ node, kind, vmid }) {
+  const ui = useUI();
+  const [tab, setTab] = useState('summary');
+  const base = `/nodes/${node}/${kind}/${vmid}`;
+  const st = useLive(async () => {
+    const [cur, cfg] = await Promise.all([pve.get(`${base}/status/current`), pve.get(`${base}/config`)]);
+    return { cur, cfg };
+  }, [base], 5000);
+  const cur = st.data && st.data.cur;
+  const cfg = st.data && st.data.cfg;
+  const g = cur ? { ...cur, node, type: kind, vmid, name: cur.name || (cfg && (cfg.name || cfg.hostname)) } : null;
+  const name = g ? g.name || `${KIND_SHORT[kind]} ${vmid}` : `${KIND_SHORT[kind]} ${vmid}`;
+  const a = g ? powerActions(ui, g, st.reload) : null;
+
+  const remove = async () => {
+    const ok = await ui.confirm({
+      title: `Delete ${name}?`,
+      body: `This permanently deletes the ${KIND[kind].toLowerCase()} and all of its disks. Backups of it are kept.`,
+      warning: 'There is no undo. If you are not sure, take a backup first.',
+      typed: String(vmid),
+      action: 'Delete forever',
+      danger: true,
+    });
+    if (!ok) return;
+    const done = await ui.act(async () => {
+      const upid = await pve.del(base, { purge: 1 });
+      await waitTask(node, upid);
+    }, `${name} deleted`);
+    if (done) window.location.hash = '/pve/guests';
+  };
+
+  return (
+    <Page
+      scope="pve"
+      crumb={<a href="#/pve/guests">Virtual machines & containers</a>}
+      eyebrow={`${KIND[kind]} · ID ${vmid}`}
+      title={name}
+      actions={
+        g &&
+        (g.status === 'running' ? (
+          <>
+            <Btn onClick={a.reboot}>Restart</Btn>
+            <Btn onClick={a.shutdown}>Shut down</Btn>
+            <Btn kind="danger" onClick={a.stop}>Force stop</Btn>
+          </>
+        ) : (
+          <>
+            <Btn kind="primary" onClick={a.start}>Start</Btn>
+            <Btn kind="danger" onClick={remove}>Delete</Btn>
+          </>
+        ))
+      }
+    >
+      <Loading state={st}>
+        {g && (
+          <>
+            <Tabs
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                ['summary', 'Summary'],
+                ['snapshots', 'Snapshots'],
+                ['backups', 'Backups'],
+                ['settings', 'Settings'],
+              ]}
+            />
+            {tab === 'summary' && <GuestSummary g={g} cfg={cfg} />}
+            {tab === 'snapshots' && <GuestSnapshots g={g} base={base} />}
+            {tab === 'backups' && <GuestBackups g={g} />}
+            {tab === 'settings' && <GuestSettings g={g} cfg={cfg} base={base} reload={st.reload} />}
+          </>
+        )}
+      </Loading>
+    </Page>
+  );
+}
+
+function GuestSummary({ g, cfg }) {
+  const running = g.status === 'running';
+  const disk = g.type === 'lxc' && g.maxdisk ? <Meter label="Disk" value={pct(g.disk, g.maxdisk)} text={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} /> : null;
+  return (
+    <>
+      <div className="host-meters" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+        <div><Status tone={guestTone(g)}>{guestWord(g)}</Status><div className="muted small" style={{ marginTop: 4 }}>{running ? `for ${duration(g.uptime)}` : 'Not using any processor or memory'}</div></div>
+        {running && <Meter label="Processor" value={(g.cpu || 0) * 100} text={`${((g.cpu || 0) * 100).toFixed(0)}% of ${g.cpus} cores`} />}
+        {running && <Meter label="Memory" value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} />}
+        {running && disk}
+      </div>
+      <Facts
+        items={[
+          ['Processor cores', cfg.cores || g.cpus],
+          ['Memory', bytes(g.maxmem)],
+          g.type === 'lxc' ? ['Swap', cfg.swap != null ? `${cfg.swap} MB` : null] : null,
+          ['Disk size', g.maxdisk ? bytes(g.maxdisk) : null],
+          ['Starts when the host boots', Number(cfg.onboot) ? 'Yes' : 'No'],
+          ['Operating system type', OS_WORDS[cfg.ostype] || cfg.ostype],
+          ['Host', g.node],
+          ['Tags', cfg.tags],
+          ['Notes', cfg.description],
+        ]}
+      />
+    </>
+  );
+}
+
+function GuestSnapshots({ g, base }) {
+  const ui = useUI();
+  const st = useLive(() => pve.get(`${base}/snapshot`), [base], 10000);
+  const rows = (st.data || []).filter((s) => s.name !== 'current').sort((a, b) => (b.snaptime || 0) - (a.snaptime || 0));
+  const name = g.name || g.vmid;
+
+  const create = async () => {
+    const fields = [
+      { name: 'snapname', label: 'Snapshot name', required: true, value: `before-change-${new Date().toISOString().slice(0, 10)}`, help: 'Letters, numbers, dashes and underscores. Must start with a letter.' },
+      { name: 'description', label: 'Note (optional)', placeholder: 'Why you took it' },
+    ];
+    if (g.type === 'qemu' && g.status === 'running') fields.push({ name: 'vmstate', type: 'checkbox', label: 'Include memory', help: 'Also saves what is running right now, so a rollback resumes exactly here. Slower and larger.' });
+    const v = await ui.ask({ title: `Take a snapshot of ${name}`, body: 'A snapshot is a save point. You can roll back to it later if a change goes wrong.', fields, action: 'Take snapshot' });
+    if (!v) return;
+    const body = { snapname: v.snapname.trim() };
+    if (v.description) body.description = v.description;
+    if (v.vmstate) body.vmstate = 1;
+    await ui.act(async () => waitTask(g.node, await pve.post(`${base}/snapshot`, body)), 'Snapshot taken');
+    st.reload();
+  };
+  const rollback = async (s) => {
+    const ok = await ui.confirm({
+      title: `Roll back to "${s.name}"?`,
+      body: `${name} goes back to exactly how it was on ${when(s.snaptime)}.`,
+      warning: 'Everything changed inside it since then is lost.',
+      action: 'Roll back',
+      danger: true,
+    });
+    if (!ok) return;
+    await ui.act(async () => waitTask(g.node, await pve.post(`${base}/snapshot/${enc(s.name)}/rollback`)), `Rolled back to ${s.name}`);
+    st.reload();
+  };
+  const remove = async (s) => {
+    const ok = await ui.confirm({ title: `Delete snapshot "${s.name}"?`, body: 'Only the save point is removed. The machine itself is not touched.', action: 'Delete snapshot', danger: true });
+    if (!ok) return;
+    await ui.act(async () => waitTask(g.node, await pve.del(`${base}/snapshot/${enc(s.name)}`)), 'Snapshot deleted');
+    st.reload();
+  };
+
+  return (
+    <Section title="Snapshots" hint="Save points stored next to the disk. Fast to take and to roll back, but they are not backups: if the storage dies, they go with it." actions={<Btn kind="primary" onClick={create}>Take snapshot</Btn>}>
+      <Loading state={st}>
+        <Table
+          rows={rows}
+          rowKey={(s) => s.name}
+          empty="No snapshots yet"
+          emptyHint="Take one before you change something risky."
+          cols={[
+            { key: 'name', head: 'Name', cls: 'name', cell: (s) => (<>{s.name}{s.description && <span className="sub">{s.description}</span>}</>) },
+            { key: 'time', head: 'Taken', cell: (s) => when(s.snaptime) },
+            { key: 'ram', head: 'Memory', cell: (s) => (s.vmstate ? 'Included' : '-') },
+            { key: 'act', head: '', right: true, cell: (s) => (<div className="row-actions"><Btn sm onClick={() => rollback(s)}>Roll back</Btn><Btn sm kind="danger" onClick={() => remove(s)}>Delete</Btn></div>) },
+          ]}
+        />
+      </Loading>
+    </Section>
+  );
+}
+
+async function backupStores(node) {
+  const res = await pve.get('/cluster/resources', { type: 'storage' });
+  return res.filter((s) => s.node === node && String(s.content || '').split(',').includes('backup') && s.status === 'available');
+}
+
+function GuestBackups({ g }) {
+  const ui = useUI();
+  const st = useLive(async () => {
+    const stores = await backupStores(g.node);
+    const lists = await Promise.all(
+      stores.map((s) => pve.get(`/nodes/${g.node}/storage/${s.storage}/content`, { content: 'backup', vmid: g.vmid }).then((l) => l.map((x) => ({ ...x, storage: s.storage })), () => []))
+    );
+    return { stores, backups: lists.flat().sort((a, b) => (b.ctime || 0) - (a.ctime || 0)) };
+  }, [g.node, g.vmid], 20000);
+  const name = g.name || g.vmid;
+
+  const backup = async () => {
+    const stores = (st.data && st.data.stores) || [];
+    if (!stores.length) return ui.toast('No storage on this host accepts backups. Add one in Proxmox first.', 'bad');
+    const v = await ui.ask({
+      title: `Back up ${name} now`,
+      body: 'Makes a full copy you can restore from, stored away from the machine itself.',
+      fields: [
+        { name: 'storage', label: 'Save the backup to', type: 'select', value: stores[0].storage, options: stores.map((s) => [s.storage, `${s.storage} (${bytes(s.maxdisk - s.disk)} free)`]) },
+        { name: 'mode', label: 'How', type: 'select', value: 'snapshot', options: [['snapshot', 'Keep it running (recommended)'], ['suspend', 'Pause briefly for a more consistent copy'], ['stop', 'Shut it down, back up, start again (most consistent)']] },
+      ],
+      action: 'Start backup',
+    });
+    if (!v) return;
+    await ui.act(() => pve.post(`/nodes/${g.node}/vzdump`, { vmid: String(g.vmid), storage: v.storage, mode: v.mode, compress: 'zstd' }), 'Backup started. Follow it under Activity.');
+  };
+
+  return (
+    <Section title="Backups" hint="Full copies kept on backup storage. Restoring one is done from Proxmox itself for now." actions={<Btn kind="primary" onClick={backup}>Back up now</Btn>}>
+      <Loading state={st}>
+        <Table
+          rows={st.data && st.data.backups}
+          rowKey={(b) => b.volid}
+          empty="No backups of this one yet"
+          cols={[
+            { key: 'ctime', head: 'Taken', cls: 'name', cell: (b) => (<>{when(b.ctime)}<span className="sub">{ago(b.ctime)}</span></>) },
+            { key: 'storage', head: 'Stored on' },
+            { key: 'size', head: 'Size', cls: 'num', right: true, cell: (b) => bytes(b.size) },
+            { key: 'notes', head: 'Note', cell: (b) => b.notes || <span className="muted">-</span> },
+            { key: 'ver', head: 'Verified', cell: (b) => (b.verification ? <Status tone={b.verification.state === 'ok' ? 'good' : 'bad'}>{b.verification.state === 'ok' ? 'Passed' : 'Failed'}</Status> : <span className="muted">-</span>) },
+          ]}
+        />
+      </Loading>
+    </Section>
+  );
+}
+
+function GuestSettings({ g, cfg, base, reload }) {
+  const ui = useUI();
+  const isCt = g.type === 'lxc';
+  const edit = async () => {
+    const fields = [
+      { name: 'name', label: isCt ? 'Hostname' : 'Name', value: (isCt ? cfg.hostname : cfg.name) || '', required: true },
+      { name: 'cores', label: 'Processor cores', type: 'number', min: 1, value: cfg.cores || 1, required: true },
+      { name: 'memory', label: 'Memory (MB)', type: 'number', min: 16, value: parseInt(cfg.memory, 10) || 512, required: true, help: '1024 MB is 1 GB.' },
+    ];
+    if (isCt) fields.push({ name: 'swap', label: 'Swap (MB)', type: 'number', min: 0, value: cfg.swap ?? 0 });
+    fields.push({ name: 'onboot', type: 'checkbox', label: 'Start automatically when the host boots', value: !!Number(cfg.onboot) });
+    const v = await ui.ask({ title: `Settings for ${g.name || g.vmid}`, body: isCt ? 'Container changes apply straight away.' : 'Core and memory changes on a running virtual machine apply after its next full shutdown and start.', fields });
+    if (!v) return;
+    const body = { cores: Number(v.cores), onboot: v.onboot ? 1 : 0 };
+    if (isCt) {
+      body.hostname = v.name.trim();
+      body.memory = Number(v.memory);
+      body.swap = Number(v.swap || 0);
+    } else {
+      body.name = v.name.trim();
+      body.memory = String(v.memory);
+    }
+    await ui.act(() => pve.put(`${base}/config`, body), 'Settings saved');
+    reload();
+  };
+  const nets = Object.entries(cfg).filter(([k]) => /^net\d+$/.test(k));
+  const disks = Object.entries(cfg).filter(([k, v]) => /^(rootfs|mp\d+|scsi\d+|virtio\d+|sata\d+|ide\d+|efidisk\d+)$/.test(k) && !/media=cdrom/.test(String(v)));
+  return (
+    <>
+      <Section title="Basics" actions={<Btn kind="primary" onClick={edit}>Edit</Btn>}>
+        <Facts
+          items={[
+            [isCt ? 'Hostname' : 'Name', isCt ? cfg.hostname : cfg.name],
+            ['Processor cores', cfg.cores],
+            ['Memory', cfg.memory ? `${parseInt(cfg.memory, 10)} MB` : null],
+            isCt ? ['Swap', cfg.swap != null ? `${cfg.swap} MB` : null] : null,
+            ['Starts when the host boots', Number(cfg.onboot) ? 'Yes' : 'No'],
+          ]}
+        />
+      </Section>
+      <Section title="Disks" hint="Shown for reference. Resizing and adding disks is not in Tandem yet.">
+        <Table rows={disks} rowKey={(d) => d[0]} empty="No disks" cols={[{ key: 'k', head: 'Slot', cls: 'name', cell: (d) => d[0] }, { key: 'v', head: 'Definition', cls: 'mono', cell: (d) => String(d[1]) }]} />
+      </Section>
+      <Section title="Network" hint="Shown for reference.">
+        <Table rows={nets} rowKey={(d) => d[0]} empty="No network cards" cols={[{ key: 'k', head: 'Card', cls: 'name', cell: (d) => d[0] }, { key: 'v', head: 'Definition', cls: 'mono', cell: (d) => String(d[1]) }]} />
+      </Section>
+    </>
+  );
+}
+
+/* ---------- Storage ---------- */
+
+const CONTENT_WORDS = { images: 'VM disks', rootdir: 'Container disks', iso: 'Install images (ISO)', vztmpl: 'Container templates', backup: 'Backups', snippets: 'Snippets', import: 'Imports' };
+
+export function Storage() {
+  const st = useLive(() => pve.get('/cluster/resources', { type: 'storage' }), [], 15000);
+  const rows = (st.data || []).sort((a, b) => a.storage.localeCompare(b.storage));
+  return (
+    <Page scope="pve" eyebrow="Proxmox" title="Storage" lede="The places Proxmox keeps virtual disks, install images and backups. Choose one to see what is on it.">
+      <Loading state={st}>
+        <Table
+          rows={rows}
+          rowKey={(s) => s.id}
+          onRow={(s) => (window.location.hash = `/pve/storage/${s.node}/${s.storage}`)}
+          empty="No storage found"
+          cols={[
+            { key: 'storage', head: 'Name', cls: 'name', cell: (s) => (<>{s.storage}<span className="sub">{s.plugintype}{s.shared ? ' · shared' : ''} · {s.node}</span></>) },
+            { key: 'status', head: 'Status', cell: (s) => <Status tone={s.status === 'available' ? 'good' : 'bad'}>{s.status === 'available' ? 'Available' : 'Unavailable'}</Status> },
+            { key: 'content', head: 'Holds', cell: (s) => String(s.content || '').split(',').filter(Boolean).map((c) => CONTENT_WORDS[c] || c).join(', ') },
+            { key: 'use', head: 'Used', width: 240, cell: (s) => (s.maxdisk ? <Meter compact value={pct(s.disk, s.maxdisk)} text={`${bytes(s.disk)} / ${bytes(s.maxdisk)}`} /> : <span className="muted">-</span>) },
+          ]}
+        />
+      </Loading>
+    </Page>
+  );
+}
+
+export function StorageContent({ node, storage }) {
+  const ui = useUI();
+  const [type, setType] = useState('all');
+  const st = useLive(() => pve.get(`/nodes/${node}/storage/${storage}/content`), [node, storage], 30000);
+  const all = (st.data || []).sort((a, b) => (b.ctime || 0) - (a.ctime || 0));
+  const types = [...new Set(all.map((x) => x.content))];
+  const rows = all.filter((x) => type === 'all' || x.content === type);
+  const remove = async (v) => {
+    const short = v.volid.split('/').pop();
+    const ok = await ui.confirm({ title: 'Delete this file?', body: short, warning: v.content === 'images' || v.content === 'rootdir' ? 'This is a disk that may belong to a virtual machine or container.' : 'There is no undo.', typed: v.content === 'backup' || v.content === 'images' || v.content === 'rootdir' ? 'delete' : undefined, action: 'Delete', danger: true });
+    if (!ok) return;
+    await ui.act(async () => waitTask(node, await pve.del(`/nodes/${node}/storage/${storage}/content/${enc(v.volid)}`)), 'Deleted');
+    st.reload();
+  };
+  return (
+    <Page scope="pve" crumb={<a href="#/pve/storage">Storage</a>} eyebrow={`Storage on ${node}`} title={storage}>
+      <div className="toolbar">
+        <div className="seg" role="group" aria-label="Type">
+          {['all', ...types].map((t) => (
+            <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)}>
+              {t === 'all' ? `Everything ${all.length}` : CONTENT_WORDS[t] || t}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Loading state={st}>
+        <Table
+          rows={rows}
+          rowKey={(v) => v.volid}
+          empty="Nothing stored here"
+          cols={[
+            { key: 'volid', head: 'File', cls: 'name', cell: (v) => (<>{v.volid.split(/[:/]/).pop()}<span className="sub">{CONTENT_WORDS[v.content] || v.content}{v.vmid ? ` · ID ${v.vmid}` : ''}{v.notes ? ` · ${v.notes}` : ''}</span></>) },
+            { key: 'format', head: 'Format' },
+            { key: 'ctime', head: 'Created', cell: (v) => (v.ctime ? when(v.ctime) : '-') },
+            { key: 'size', head: 'Size', cls: 'num', right: true, cell: (v) => bytes(v.size) },
+            { key: 'act', head: '', right: true, cell: (v) => (v.content === 'images' || v.content === 'rootdir' ? null : <Btn sm kind="danger" onClick={() => remove(v)}>Delete</Btn>) },
+          ]}
+        />
+      </Loading>
+    </Page>
+  );
+}
+
+/* ---------- Backups ---------- */
+
+export function Backups() {
+  const ui = useUI();
+  const { node, nodes, setPicked } = usePickedNode();
+  const jobs = useLive(() => pve.get('/cluster/backup'), [], 30000);
+  const recent = useLive(() => (node ? pve.get(`/nodes/${node}/tasks`, { typefilter: 'vzdump', limit: 15, source: 'all' }) : Promise.resolve([])), [node], 15000);
+  const toggle = async (j, on) => {
+    await ui.act(() => pve.put(`/cluster/backup/${enc(j.id)}`, { enabled: on ? 1 : 0 }), on ? 'Schedule switched on' : 'Schedule switched off');
+    jobs.reload();
+  };
+  return (
+    <Page scope="pve" eyebrow="Proxmox" title="Backups" lede="Scheduled backups copy your virtual machines and containers to backup storage, so you can get them back after a mistake or a dead disk." actions={<NodePicker nodes={nodes} value={node} onChange={setPicked} />}>
+      <Section title="Schedules" hint="To back up one machine right now, open it and use its Backups tab.">
+        <Loading state={jobs}>
+          <Table
+            rows={jobs.data}
+            rowKey={(j) => j.id}
+            empty="No backup schedule"
+            emptyHint="Nothing is being backed up automatically. Create a schedule in Proxmox under Datacenter, Backup."
+            cols={[
+              { key: 'what', head: 'Backs up', cls: 'name', cell: (j) => (<>{Number(j.all) ? 'Everything' : j.vmid ? `IDs ${j.vmid}` : j.pool ? `Pool ${j.pool}` : '-'}{j.exclude && <span className="sub">except {j.exclude}</span>}{j.comment && <span className="sub">{j.comment}</span>}</>) },
+              { key: 'schedule', head: 'When', cell: (j) => (<>{j.schedule}<span className="sub">{j['next-run'] ? `next ${when(j['next-run'])}` : ''}</span></>) },
+              { key: 'storage', head: 'To' },
+              { key: 'mode', head: 'How', cell: (j) => ({ snapshot: 'While running', suspend: 'Brief pause', stop: 'Stop and start' }[j.mode] || j.mode) },
+              { key: 'keep', head: 'Keeps', cell: (j) => j['prune-backups'] || <span className="muted">storage default</span> },
+              { key: 'on', head: 'On', right: true, cell: (j) => <Switch label="Schedule enabled" checked={j.enabled == null || Number(j.enabled) === 1} onChange={(v) => toggle(j, v)} /> },
+            ]}
+          />
+        </Loading>
+      </Section>
+      <Section title="Recent backup runs">
+        <Loading state={recent}>
+          <TaskTable node={node} rows={recent.data} empty="No backup has run recently" />
+        </Loading>
+      </Section>
+    </Page>
+  );
+}
+
+/* ---------- Tasks ---------- */
+
+const TASK_WORDS = {
+  vzdump: 'Backup', qmstart: 'Start VM', qmstop: 'Stop VM', qmshutdown: 'Shut down VM', qmreboot: 'Restart VM', qmsnapshot: 'Snapshot VM', qmrollback: 'Roll back VM', qmdelsnapshot: 'Delete VM snapshot', qmdestroy: 'Delete VM', qmcreate: 'Create VM', qmrestore: 'Restore VM',
+  vzstart: 'Start container', vzstop: 'Stop container', vzshutdown: 'Shut down container', vzreboot: 'Restart container', vzsnapshot: 'Snapshot container', vzrollback: 'Roll back container', vzdelsnapshot: 'Delete container snapshot', vzdestroy: 'Delete container', vzcreate: 'Create container', vzrestore: 'Restore container',
+  aptupdate: 'Check for updates', startall: 'Start all at boot', stopall: 'Stop all', vncproxy: 'Console opened', termproxy: 'Console opened', vncshell: 'Shell opened', srvrestart: 'Restart service', imgdel: 'Delete file', download: 'Download', garbage_collection: 'Garbage collection',
+};
+
+function taskTone(t) {
+  if (!t.endtime) return 'warn';
+  return t.status === 'OK' || /^WARNINGS/.test(t.status || '') ? 'good' : 'bad';
+}
+
+function TaskLog({ node, upid }) {
+  const st = useLive(() => pve.get(`/nodes/${node}/tasks/${enc(upid)}/log`, { limit: 2000 }), [upid], 3000);
+  return <Loading state={st}><pre className="log">{(st.data || []).map((l) => l.t).join('\n') || 'No output.'}</pre></Loading>;
+}
+
+function TaskTable({ node, rows, empty }) {
+  const ui = useUI();
+  return (
+    <Table
+      rows={rows}
+      rowKey={(t) => t.upid}
+      onRow={(t) => ui.view({ title: `${TASK_WORDS[t.type] || t.type}${t.id ? ` · ${t.id}` : ''}`, content: <TaskLog node={t.node || node} upid={t.upid} /> })}
+      empty={empty || 'Nothing has happened yet'}
+      cols={[
+        { key: 'type', head: 'What', cls: 'name', cell: (t) => (<>{TASK_WORDS[t.type] || t.type}{t.id && <span className="sub">ID {t.id}</span>}</>) },
+        { key: 'status', head: 'Result', cell: (t) => <Status tone={taskTone(t)}>{!t.endtime ? 'Running' : taskTone(t) === 'good' ? 'Done' : 'Failed'}</Status> },
+        { key: 'detail', head: 'Detail', cell: (t) => (t.endtime && taskTone(t) === 'bad' ? t.status : <span className="muted">-</span>) },
+        { key: 'user', head: 'By', cell: (t) => t.user },
+        { key: 'start', head: 'Started', cell: (t) => when(t.starttime) },
+        { key: 'dur', head: 'Took', cls: 'num', right: true, cell: (t) => (t.endtime ? duration(t.endtime - t.starttime) : '…') },
+      ]}
+    />
+  );
+}
+
+export function Tasks() {
+  const { node, nodes, setPicked } = usePickedNode();
+  const [onlyErr, setOnlyErr] = useState(false);
+  const st = useLive(() => (node ? pve.get(`/nodes/${node}/tasks`, { limit: 100, source: 'all', ...(onlyErr ? { errors: 1 } : {}) }) : Promise.resolve([])), [node, onlyErr], 5000);
+  return (
+    <Page scope="pve" eyebrow="Proxmox" title="Activity" lede="Everything Proxmox has been asked to do, newest first. Choose a line to read its full log." actions={<NodePicker nodes={nodes} value={node} onChange={setPicked} />}>
+      <div className="toolbar">
+        <div className="seg" role="group" aria-label="Filter">
+          <button type="button" aria-pressed={!onlyErr} onClick={() => setOnlyErr(false)}>Everything</button>
+          <button type="button" aria-pressed={onlyErr} onClick={() => setOnlyErr(true)}>Failures only</button>
+        </div>
+      </div>
+      <Loading state={st}>
+        <TaskTable node={node} rows={st.data} />
+      </Loading>
+    </Page>
+  );
+}
+
+/* ---------- Node ---------- */
+
+export function Node() {
+  const ui = useUI();
+  const { node, nodes, setPicked } = usePickedNode();
+  const st = useLive(() => (node ? pve.get(`/nodes/${node}/status`) : Promise.resolve(null)), [node], 6000);
+  const upd = useLive(() => (node ? pve.get(`/nodes/${node}/apt/update`) : Promise.resolve([])), [node], 0);
+  const svc = useLive(() => (node ? pve.get(`/nodes/${node}/services`) : Promise.resolve([])), [node], 20000);
+  const s = st.data;
+
+  const check = async () => {
+    await ui.act(async () => waitTask(node, await pve.post(`/nodes/${node}/apt/update`)), 'Update list refreshed');
+    upd.reload();
+  };
+  const power = async (command) => {
+    const word = command === 'reboot' ? 'Restart' : 'Shut down';
+    const ok = await ui.confirm({
+      title: `${word} the Proxmox host ${node}?`,
+      body: 'Every virtual machine and container on it is shut down first.',
+      warning: command === 'shutdown' ? 'You will need physical access (or remote management) to switch it back on.' : 'Everything on this host is unavailable until it is back, usually a few minutes.',
+      typed: node,
+      action: word,
+      danger: true,
+    });
+    if (ok) await ui.act(() => pve.post(`/nodes/${node}/status`, { command }), `${word} requested`);
+  };
+  const restartSvc = async (x) => {
+    const ok = await ui.confirm({ title: `Restart ${x.name}?`, body: x.desc, action: 'Restart service' });
+    if (!ok) return;
+    await ui.act(async () => waitTask(node, await pve.post(`/nodes/${node}/services/${x.service}/restart`)), `${x.name} restarted`);
+    svc.reload();
+  };
+
+  return (
+    <Page
+      scope="pve"
+      eyebrow="Proxmox"
+      title="Host & updates"
+      lede="The physical machine Proxmox runs on."
+      actions={<><NodePicker nodes={nodes} value={node} onChange={setPicked} /><Btn onClick={() => power('reboot')}>Restart host</Btn><Btn kind="danger" onClick={() => power('shutdown')}>Shut down host</Btn></>}
+    >
+      <Loading state={st}>
+        {s && (
+          <>
+            <div className="host-meters" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+              <Meter label="Processor" value={(s.cpu || 0) * 100} />
+              <Meter label="Memory" value={pct(s.memory.used, s.memory.total)} text={`${bytes(s.memory.used)} / ${bytes(s.memory.total)}`} />
+              <Meter label="System disk" value={pct(s.rootfs.used, s.rootfs.total)} text={`${bytes(s.rootfs.used)} / ${bytes(s.rootfs.total)}`} />
+            </div>
+            <Facts
+              items={[
+                ['Name', node],
+                ['Proxmox version', s.pveversion],
+                ['Kernel', s['current-kernel'] && s['current-kernel'].release],
+                ['Processor', s.cpuinfo && `${s.cpuinfo.model} (${s.cpuinfo.cpus} threads)`],
+                ['Running for', duration(s.uptime)],
+                ['Load', s.loadavg && s.loadavg.join('  ')],
+              ]}
+            />
+          </>
+        )}
+      </Loading>
+      <Section title="Updates" hint="Tandem shows what is waiting. Installing updates is done from the Proxmox shell (apt dist-upgrade) for now." actions={<Btn onClick={check}>Check for updates</Btn>}>
+        <Loading state={upd}>
+          <Table
+            rows={upd.data}
+            rowKey={(p) => p.Package}
+            empty="Up to date"
+            emptyHint="No updates are waiting, as of the last check."
+            cols={[
+              { key: 'Package', head: 'Package', cls: 'name', cell: (p) => (<>{p.Package}<span className="sub">{p.Title}</span></>) },
+              { key: 'OldVersion', head: 'Installed', cls: 'mono' },
+              { key: 'Version', head: 'Available', cls: 'mono' },
+            ]}
+          />
+        </Loading>
+      </Section>
+      <Section title="Services" hint="The background programs that make Proxmox work. You should rarely need to touch these.">
+        <Loading state={svc}>
+          <Table
+            rows={(svc.data || []).filter((x) => x['unit-state'] !== 'not-found' && x['unit-state'] !== 'masked')}
+            rowKey={(x) => x.service}
+            cols={[
+              { key: 'name', head: 'Service', cls: 'name', cell: (x) => (<>{x.name}<span className="sub">{x.desc}</span></>) },
+              { key: 'state', head: 'Status', cell: (x) => <Status tone={x.state === 'running' ? 'good' : x['unit-state'] === 'disabled' ? 'off' : 'bad'}>{x.state === 'running' ? 'Running' : x['unit-state'] === 'disabled' ? 'Off' : 'Stopped'}</Status> },
+              { key: 'act', head: '', right: true, cell: (x) => (x.state === 'running' ? <Btn sm onClick={() => restartSvc(x)}>Restart</Btn> : null) },
+            ]}
+          />
+        </Loading>
+      </Section>
+    </Page>
+  );
+}

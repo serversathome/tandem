@@ -1,0 +1,460 @@
+// Demo mode: an in-memory fake Proxmox and TrueNAS, shaped like the real API
+// answers. Actions change this fake state only.
+
+const GB = 1024 ** 3;
+const TB = 1024 ** 4;
+const now = () => Math.floor(Date.now() / 1000);
+const ms = (secAgo) => ({ $date: Date.now() - secAgo * 1000 });
+const wobble = (base, spread) => Math.max(0.005, base + (Math.random() - 0.5) * spread);
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+
+export function makeMock() {
+  const boot = now() - 19 * 86400;
+  const NODE = 'pve';
+
+  /* ---------------- Proxmox ---------------- */
+  const guest = (type, vmid, name, status, cores, memGb, diskGb, cpu, memUse, extra = {}) => ({
+    type, vmid, name, status, cores, maxmem: memGb * GB, maxdisk: diskGb * GB, cpuBase: cpu, memUse, onboot: status === 'running' ? 1 : 0,
+    started: boot + 120 + vmid, snapshots: [], ...extra,
+  });
+  const guests = [
+    guest('qemu', 100, 'home-assistant', 'running', 2, 4, 32, 0.06, 0.52, { ostype: 'l26', snapshots: [{ name: 'before-2026-12-update', description: 'Before the December core update', snaptime: now() - 5 * 86400, vmstate: 0 }] }),
+    guest('qemu', 101, 'windows-11', 'stopped', 4, 8, 120, 0, 0, { ostype: 'win11' }),
+    guest('qemu', 102, 'docker-host', 'running', 4, 8, 64, 0.18, 0.71, { ostype: 'l26', description: 'Runs the media stack' }),
+    guest('lxc', 110, 'pihole', 'running', 1, 0.5, 8, 0.01, 0.31, { ostype: 'debian' }),
+    guest('lxc', 111, 'nginx-proxy', 'running', 1, 1, 8, 0.02, 0.24, { ostype: 'debian', snapshots: [{ name: 'working-config', description: '', snaptime: now() - 21 * 86400 }] }),
+    guest('lxc', 112, 'jellyfin', 'running', 4, 4, 16, 0.22, 0.63, { ostype: 'ubuntu' }),
+    guest('lxc', 113, 'paperless', 'running', 2, 2, 20, 0.03, 0.47, { ostype: 'debian' }),
+    guest('lxc', 114, 'test-box', 'stopped', 1, 1, 8, 0, 0, { ostype: 'ubuntu' }),
+  ];
+  const storages = [
+    { storage: 'local', plugintype: 'dir', content: 'iso,vztmpl,backup', disk: 31 * GB, maxdisk: 94 * GB, shared: 0 },
+    { storage: 'local-lvm', plugintype: 'lvmthin', content: 'images,rootdir', disk: 212 * GB, maxdisk: 320 * GB, shared: 0 },
+    { storage: 'nas-vmdisks', plugintype: 'nfs', content: 'images,rootdir', disk: 0.12 * TB, maxdisk: 0.9 * TB, shared: 1 },
+    { storage: 'nas-backups', plugintype: 'nfs', content: 'backup', disk: 1.9 * TB, maxdisk: 2.2 * TB, shared: 1 },
+  ];
+  const content = {
+    local: [
+      { volid: 'local:iso/ubuntu-26.04-live-server-amd64.iso', content: 'iso', format: 'iso', size: 3.1 * GB, ctime: now() - 90 * 86400 },
+      { volid: 'local:iso/debian-13.2.0-amd64-netinst.iso', content: 'iso', format: 'iso', size: 0.7 * GB, ctime: now() - 40 * 86400 },
+      { volid: 'local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst', content: 'vztmpl', format: 'tzst', size: 0.13 * GB, ctime: now() - 60 * 86400 },
+    ],
+    'local-lvm': guests.map((g) => ({ volid: `local-lvm:vm-${g.vmid}-disk-0`, content: g.type === 'qemu' ? 'images' : 'rootdir', format: 'raw', size: g.maxdisk, vmid: g.vmid })),
+    'nas-backups': [],
+    'nas-vmdisks': [],
+  };
+  for (const id of [102, 113]) {
+    const i = content['local-lvm'].findIndex((v) => v.vmid === id);
+    const [v] = content['local-lvm'].splice(i, 1);
+    content['nas-vmdisks'].push({ ...v, volid: v.volid.replace('local-lvm', 'nas-vmdisks') });
+  }
+  for (const g of guests) {
+    for (let d = 0; d < 3; d++) {
+      const t = new Date((now() - d * 86400) * 1000);
+      t.setHours(1, 0, 0, 0);
+      const stamp = t.toISOString().slice(0, 19).replace(/[-:]/g, '_').replace('T', '-');
+      content['nas-backups'].push({
+        volid: `nas-backups:backup/vzdump-${g.type}-${g.vmid}-${stamp}.${g.type === 'qemu' ? 'vma' : 'tar'}.zst`, content: 'backup', format: g.type === 'qemu' ? 'vma.zst' : 'tar.zst',
+        size: g.maxdisk * 0.22, ctime: Math.floor(t / 1000), vmid: g.vmid, notes: g.name,
+      });
+    }
+  }
+  const backupJobs = [{ id: 'backup-nightly', all: 1, schedule: '01:00', storage: 'nas-backups', mode: 'snapshot', compress: 'zstd', enabled: 1, 'prune-backups': 'keep-daily=7,keep-weekly=4', comment: 'Nightly, everything' }];
+  let updates = [
+    { Package: 'pve-manager', Title: 'Proxmox VE virtualization management suite', OldVersion: '9.3.1', Version: '9.3.2' },
+    { Package: 'proxmox-kernel-7.0', Title: 'Latest Proxmox kernel image', OldVersion: '7.0.14-30', Version: '7.0.14-32' },
+    { Package: 'openssl', Title: 'Secure Sockets Layer toolkit', OldVersion: '3.5.4-1', Version: '3.5.4-2' },
+  ];
+  const services = ['pveproxy:API proxy and web interface', 'pvedaemon:API daemon', 'pvestatd:Status collector', 'pvescheduler:Scheduler for backups and replication', 'pve-cluster:Configuration filesystem', 'cron:Scheduled commands', 'sshd:Remote shell', 'chrony:Time synchronisation', 'corosync:Cluster engine'].map((s) => {
+    const [name, desc] = s.split(':');
+    return { service: name, name, desc, state: name === 'corosync' ? 'dead' : 'running', 'unit-state': name === 'corosync' ? 'disabled' : 'enabled', 'active-state': name === 'corosync' ? 'inactive' : 'active' };
+  });
+
+  const tasks = [];
+  let pidSeq = 4000;
+  function addTask(type, id, { status = 'OK', dur = 2, startAgo = 0, user = 'root@pam!tandem', log } = {}) {
+    const starttime = now() - startAgo;
+    const hex = (n) => n.toString(16).toUpperCase().padStart(8, '0');
+    const pid = pidSeq++;
+    const upid = `UPID:${NODE}:${hex(pid)}:${hex(pid * 7)}:${hex(starttime)}:${type}:${id || ''}:${user}:`;
+    const t = { upid, node: NODE, type, id: id ? String(id) : '', user, starttime, endtime: starttime + dur, status, pid, log: log || [`starting ${type} ${id || ''}`.trim(), 'TASK ' + (status === 'OK' ? 'OK' : 'ERROR: ' + status)] };
+    tasks.unshift(t);
+    tasks.sort((a, b) => b.starttime - a.starttime);
+    return upid;
+  }
+  // some history
+  for (let d = 0; d < 4; d++) {
+    const t = new Date((now() - d * 86400) * 1000);
+    t.setHours(1, 0, 0, 0);
+    const ago = now() - Math.floor(t / 1000);
+    if (ago > 0) addTask('vzdump', '', { user: 'root@pam', dur: 1420 + d * 31, startAgo: ago, log: ['INFO: starting new backup job: vzdump --all 1 --storage nas-backups --mode snapshot', ...guests.map((g) => `INFO: Finished Backup of VM ${g.vmid} (00:0${1 + (g.vmid % 5)}:1${g.vmid % 9})`), 'INFO: Backup job finished successfully', 'TASK OK'] });
+  }
+  addTask('vzstart', 114, { status: 'startup for container \'114\' failed', startAgo: 7 * 3600, dur: 3, user: 'root@pam', log: ["run_buffer: 571 Script exited with status 2", "lxc_init: 845 Failed to run lxc.hook.pre-start for container \"114\"", "TASK ERROR: startup for container '114' failed"] });
+  addTask('aptupdate', '', { startAgo: 9 * 3600, dur: 6, user: 'root@pam' });
+  addTask('qmshutdown', 101, { startAgo: 2 * 86400, dur: 14, user: 'root@pam' });
+
+  const find = (type, vmid) => {
+    const g = guests.find((x) => x.type === type && String(x.vmid) === String(vmid));
+    if (!g) throw fail(`Configuration file 'nodes/${NODE}/${type}/${vmid}.conf' does not exist`, 500);
+    return g;
+  };
+  const live = (g) => {
+    const run = g.status === 'running';
+    return { vmid: g.vmid, name: g.name, status: g.status, cpus: g.cores, maxcpu: g.cores, cpu: run ? wobble(g.cpuBase, 0.04) : 0, mem: run ? g.maxmem * wobble(g.memUse, 0.02) : 0, maxmem: g.maxmem, disk: g.type === 'lxc' ? g.maxdisk * 0.41 : 0, maxdisk: g.maxdisk, uptime: run ? now() - g.started : 0 };
+  };
+  const nodeLive = () => {
+    const run = guests.filter((g) => g.status === 'running');
+    return { cpu: wobble(0.08 + run.reduce((a, g) => a + g.cpuBase * g.cores, 0) / 16, 0.03), maxcpu: 16, mem: 5 * GB + run.reduce((a, g) => a + g.maxmem * g.memUse, 0), maxmem: 64 * GB, uptime: now() - boot };
+  };
+
+  function pveRequest(method, path, body) {
+    body = body || {};
+    const seg = path.split('/').filter(Boolean).map(decodeURIComponent);
+    const key = `${method} /${seg.join('/')}`;
+    const n = nodeLive();
+
+    if (key === 'GET /version') return { version: '9.3.1', release: '9.3' };
+    if (key === 'GET /nodes') return [{ node: NODE, status: 'online', ...n }];
+    if (key === 'GET /cluster/resources') {
+      const all = [
+        { id: `node/${NODE}`, type: 'node', node: NODE, status: 'online', ...n },
+        ...guests.map((g) => ({ id: `${g.type}/${g.vmid}`, type: g.type, node: NODE, template: 0, ...live(g) })),
+        ...storages.map((s) => ({ id: `storage/${NODE}/${s.storage}`, type: 'storage', node: NODE, status: 'available', ...s })),
+      ];
+      if (body.type === 'vm') return all.filter((r) => r.type === 'qemu' || r.type === 'lxc');
+      if (body.type) return all.filter((r) => r.type === body.type);
+      return all;
+    }
+    if (key === 'GET /storage') {
+      return storages.map((s) => ({ storage: s.storage, type: s.plugintype, content: s.content, ...(s.plugintype === 'nfs' ? { server: '192.168.1.20', export: s.storage === 'nas-backups' ? '/mnt/tank/backups/proxmox' : '/mnt/fast/vm-nfs' } : {}) }));
+    }
+    if (key === 'GET /cluster/tasks') return tasks.slice(0, 60).map(({ log, ...t }) => t);
+    if (key === 'GET /cluster/backup') return backupJobs.map((j) => ({ ...j, 'next-run': Math.floor(new Date().setHours(25, 0, 0, 0) / 1000) }));
+    if (seg[0] === 'cluster' && seg[1] === 'backup' && seg[2] && method === 'PUT') {
+      const j = backupJobs.find((x) => x.id === seg[2]);
+      if (!j) throw fail('no such job', 404);
+      if (body.enabled != null) j.enabled = Number(body.enabled);
+      return null;
+    }
+    if (seg[0] !== 'nodes' || seg[1] !== NODE) throw fail(`demo: unknown path ${path}`, 501);
+    const rest = seg.slice(2);
+    const r = rest.join('/');
+
+    if (r === 'status' && method === 'GET') {
+      return { cpu: n.cpu, uptime: n.uptime, pveversion: 'pve-manager/9.3.1/4cbab754a7da645d', 'current-kernel': { release: '7.0.14-30-pve', sysname: 'Linux' }, loadavg: ['0.84', '0.71', '0.66'], memory: { used: n.mem, total: n.maxmem, free: n.maxmem - n.mem }, rootfs: { used: 31 * GB, total: 94 * GB }, cpuinfo: { model: 'AMD Ryzen 7 5700G', cpus: 16, cores: 8, sockets: 1 } };
+    }
+    if (r === 'status' && method === 'POST') return null;
+    if (r === 'tasks' && method === 'GET') {
+      let list = tasks;
+      if (body.typefilter) list = list.filter((t) => t.type === body.typefilter);
+      if (Number(body.errors)) list = list.filter((t) => t.status !== 'OK');
+      return list.slice(0, Number(body.limit) || 50).map(({ log, ...t }) => t);
+    }
+    if (rest[0] === 'tasks' && rest[2] === 'status') {
+      const t = tasks.find((x) => x.upid === rest[1]);
+      if (!t) throw fail('no such task', 404);
+      return { upid: t.upid, node: NODE, type: t.type, id: t.id, user: t.user, starttime: t.starttime, status: 'stopped', exitstatus: t.status };
+    }
+    if (rest[0] === 'tasks' && rest[2] === 'log') {
+      const t = tasks.find((x) => x.upid === rest[1]);
+      if (!t) throw fail('no such task', 404);
+      return t.log.map((line, i) => ({ n: i + 1, t: line }));
+    }
+    if (r === 'apt/update' && method === 'GET') return updates;
+    if (r === 'apt/update' && method === 'POST') return addTask('aptupdate', '', { dur: 4 });
+    if (r === 'services') return services;
+    if (rest[0] === 'services' && rest[2] === 'restart') return addTask('srvrestart', rest[1], { dur: 1 });
+    if (r === 'vzdump' && method === 'POST') {
+      const g = guests.find((x) => String(x.vmid) === String(body.vmid));
+      if (!g) throw fail('no such guest', 400);
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '_').replace('T', '-');
+      (content[body.storage] || content['nas-backups']).unshift({ volid: `${body.storage}:backup/vzdump-${g.type}-${g.vmid}-${stamp}.${g.type === 'qemu' ? 'vma' : 'tar'}.zst`, content: 'backup', format: 'zst', size: g.maxdisk * 0.22, ctime: now(), vmid: g.vmid, notes: g.name });
+      return addTask('vzdump', g.vmid, { dur: 95, log: [`INFO: starting new backup job: vzdump ${g.vmid} --storage ${body.storage} --mode ${body.mode}`, `INFO: Starting Backup of VM ${g.vmid} (${g.type})`, 'INFO: creating vzdump archive', `INFO: Finished Backup of VM ${g.vmid} (00:01:35)`, 'INFO: Backup job finished successfully', 'TASK OK'] });
+    }
+    if (rest[0] === 'storage' && rest[2] === 'content') {
+      const list = content[rest[1]];
+      if (!list) throw fail(`storage '${rest[1]}' does not exist`, 500);
+      if (method === 'GET' && rest.length === 3) return list.filter((v) => (!body.content || v.content === body.content) && (!body.vmid || String(v.vmid) === String(body.vmid)));
+      if (method === 'DELETE' && rest[3]) {
+        const i = list.findIndex((v) => v.volid === rest[3]);
+        if (i < 0) throw fail('no such volume', 404);
+        list.splice(i, 1);
+        return addTask('imgdel', '', { dur: 1 });
+      }
+    }
+    if (rest[0] === 'qemu' || rest[0] === 'lxc') {
+      const type = rest[0];
+      const g = find(type, rest[1]);
+      const sub = rest.slice(2).join('/');
+      const p = type === 'qemu' ? 'qm' : 'vz';
+      if (sub === '' && method === 'DELETE') {
+        if (g.status === 'running') throw fail(`unable to destroy ${type === 'qemu' ? 'VM' : 'CT'} ${g.vmid} - it is running`, 500);
+        guests.splice(guests.indexOf(g), 1);
+        return addTask(`${p}destroy`, g.vmid, { dur: 2 });
+      }
+      if (sub === 'status/current') return live(g);
+      if (sub === 'config' && method === 'GET') {
+        const common = { cores: g.cores, onboot: g.onboot, ostype: g.ostype, description: g.description, net0: type === 'qemu' ? `virtio=BC:24:11:${String(g.vmid).padStart(6, '0').match(/../g).join(':')},bridge=vmbr0` : `name=eth0,bridge=vmbr0,ip=dhcp,hwaddr=BC:24:11:${String(g.vmid).padStart(6, '0').match(/../g).join(':')}` };
+        return type === 'qemu'
+          ? { name: g.name, memory: String(g.maxmem / 1024 ** 2), scsi0: `local-lvm:vm-${g.vmid}-disk-0,size=${g.maxdisk / GB}G`, ...common }
+          : { hostname: g.name, memory: g.maxmem / 1024 ** 2, swap: 512, rootfs: `local-lvm:vm-${g.vmid}-disk-0,size=${g.maxdisk / GB}G`, ...common };
+      }
+      if (sub === 'config' && (method === 'PUT' || method === 'POST')) {
+        if (body.name) g.name = body.name;
+        if (body.hostname) g.name = body.hostname;
+        if (body.cores) g.cores = Number(body.cores);
+        if (body.memory) g.maxmem = Number(body.memory) * 1024 ** 2;
+        if (body.onboot != null) g.onboot = Number(body.onboot);
+        return null;
+      }
+      if (rest[2] === 'status' && method === 'POST') {
+        const verb = rest[3];
+        if (verb === 'start') {
+          if (g.status === 'running') throw fail(`${type === 'qemu' ? 'VM' : 'CT'} ${g.vmid} already running`, 500);
+          if (g.vmid === 114) return addTask('vzstart', 114, { status: "startup for container '114' failed", dur: 2, log: ['run_buffer: 571 Script exited with status 2', "TASK ERROR: startup for container '114' failed"] });
+          g.status = 'running';
+          g.started = now();
+          g.cpuBase = g.cpuBase || 0.04;
+          g.memUse = g.memUse || 0.35;
+          return addTask(`${p}start`, g.vmid);
+        }
+        if (verb === 'shutdown' || verb === 'stop') {
+          g.status = 'stopped';
+          return addTask(`${p}${verb}`, g.vmid);
+        }
+        if (verb === 'reboot') {
+          g.started = now();
+          return addTask(`${p}reboot`, g.vmid);
+        }
+      }
+      if (sub === 'snapshot' && method === 'GET') return [...g.snapshots, { name: 'current', description: 'You are here!' }];
+      if (sub === 'snapshot' && method === 'POST') {
+        if (!/^[a-z][a-z0-9_-]+$/i.test(body.snapname || '')) throw fail('Parameter verification failed: snapname: invalid format - invalid configuration ID', 400);
+        if (g.snapshots.some((s) => s.name === body.snapname)) throw fail('snapshot name already used', 500);
+        g.snapshots.push({ name: body.snapname, description: body.description || '', snaptime: now(), vmstate: body.vmstate ? 1 : 0 });
+        return addTask(`${p}snapshot`, g.vmid);
+      }
+      if (rest[2] === 'snapshot' && rest[3]) {
+        const i = g.snapshots.findIndex((s) => s.name === rest[3]);
+        if (i < 0) throw fail(`snapshot '${rest[3]}' does not exist`, 500);
+        if (rest[4] === 'rollback' && method === 'POST') return addTask(`${p}rollback`, g.vmid);
+        if (method === 'DELETE') {
+          g.snapshots.splice(i, 1);
+          return addTask(`${p}delsnapshot`, g.vmid);
+        }
+      }
+    }
+    throw fail(`demo: ${method} ${path} is not simulated`, 501);
+  }
+
+  /* ---------------- TrueNAS ---------------- */
+  const disk = (name, model, serial, size, type, pool, temp) => ({ identifier: `{serial}${serial}`, name, model, serial, size, type, pool, temp });
+  const disks = [
+    disk('sda', 'ST8000VN004-3CP101', 'WWZ1A2B3', 8 * TB, 'HDD', 'tank', 36),
+    disk('sdb', 'ST8000VN004-3CP101', 'WWZ1C4D5', 8 * TB, 'HDD', 'tank', 37),
+    disk('sdc', 'ST8000VN004-3CP101', 'WWZ1E6F7', 8 * TB, 'HDD', 'tank', 41),
+    disk('sdd', 'ST8000VN004-3CP101', 'WWZ1G8H9', 8 * TB, 'HDD', 'tank', 36),
+    disk('sde', 'Samsung SSD 870 EVO 1TB', 'S6PTNX0T501', 1 * TB, 'SSD', 'fast', 31),
+    disk('sdf', 'Samsung SSD 870 EVO 1TB', 'S6PTNX0T502', 1 * TB, 'SSD', 'fast', 30),
+    disk('sdg', 'WDC WD40EFAX-68JH4N1', 'WD-WX12D80', 4 * TB, 'HDD', null, 33),
+    disk('nvme0n1', 'CT250P3SSD8', '2309E6B1', 250 * GB, 'SSD', 'boot-pool', 39),
+  ];
+  const vdev = (type, names) => ({ type, name: `${type.toLowerCase()}-0`, guid: type + names.join(''), status: 'ONLINE', stats: { read_errors: 0, write_errors: 0, checksum_errors: 0 }, children: names.map((d) => ({ type: 'DISK', disk: d, name: d, status: 'ONLINE', children: [] })) });
+  const pools = [
+    { id: 1, name: 'tank', status: 'ONLINE', healthy: true, status_detail: null, size: 29 * TB, allocated: 24.1 * TB, free: 4.9 * TB, topology: { data: [vdev('RAIDZ1', ['sda', 'sdb', 'sdc', 'sdd'])], cache: [], log: [], spare: [], special: [], dedup: [] }, scan: { function: 'SCRUB', state: 'FINISHED', end_time: ms(3 * 86400), errors: 0, percentage: 100 } },
+    { id: 2, name: 'fast', status: 'ONLINE', healthy: true, status_detail: null, size: 0.9 * TB, allocated: 0.38 * TB, free: 0.52 * TB, topology: { data: [vdev('MIRROR', ['sde', 'sdf'])], cache: [], log: [], spare: [], special: [], dedup: [] }, scan: { function: 'SCRUB', state: 'FINISHED', end_time: ms(6 * 86400), errors: 0, percentage: 100 } },
+  ];
+  const ds = (id, used, avail, type = 'FILESYSTEM') => ({ id, name: id, pool: id.split('/')[0], type, used: { parsed: used }, available: { parsed: avail }, compression: { value: 'LZ4', parsed: 'lz4' }, readonly: { parsed: false }, mountpoint: type === 'FILESYSTEM' ? '/mnt/' + id : null });
+  let datasets = [
+    ds('tank', 24.1 * TB, 4.9 * TB), ds('tank/media', 17.2 * TB, 4.9 * TB), ds('tank/media/movies', 11.0 * TB, 4.9 * TB), ds('tank/media/tv', 6.2 * TB, 4.9 * TB),
+    ds('tank/photos', 2.4 * TB, 4.9 * TB), ds('tank/documents', 0.3 * TB, 4.9 * TB), ds('tank/backups', 4.2 * TB, 4.9 * TB), ds('tank/backups/proxmox', 1.9 * TB, 4.9 * TB),
+    ds('fast', 0.38 * TB, 0.52 * TB), ds('fast/apps', 0.21 * TB, 0.52 * TB), ds('fast/ix-apps', 0.05 * TB, 0.52 * TB), ds('fast/vm-disk', 0.12 * TB, 0.52 * TB, 'VOLUME'),
+  ];
+  let snaps = [];
+  let txg = 1000;
+  const addSnap = (dataset, name, secAgo, used = 0) => snaps.push({ id: `${dataset}@${name}`, name: `${dataset}@${name}`, snapshot_name: name, dataset, createtxg: String(txg++), properties: { creation: { parsed: ms(secAgo) }, used: { parsed: used } } });
+  for (const d of ['tank/photos', 'tank/documents']) for (let i = 13; i >= 0; i--) addSnap(d, `auto-${new Date(Date.now() - i * 86400000).toISOString().slice(0, 10)}_00-00`, i * 86400 + 3600, i * 0.2 * GB);
+  addSnap('tank/media', 'before-reorganise', 30 * 86400, 41 * GB);
+
+  let seq = 10;
+  const smb = [
+    { id: 1, name: 'media', path: '/mnt/tank/media', enabled: true, readonly: true, comment: 'Movies and TV' },
+    { id: 2, name: 'photos', path: '/mnt/tank/photos', enabled: true, readonly: false, comment: '' },
+    { id: 3, name: 'documents', path: '/mnt/tank/documents', enabled: false, readonly: false, comment: 'Switched off while travelling' },
+  ];
+  const nfs = [{ id: 1, path: '/mnt/tank/backups/proxmox', enabled: true, ro: false, networks: ['192.168.1.0/24'], hosts: [], comment: 'Proxmox backup storage' }];
+  const daily = (hour, minute = '0') => ({ minute: String(minute), hour: String(hour), dom: '*', month: '*', dow: '*' });
+  const snapTasks = [
+    { id: 1, dataset: 'tank/photos', recursive: false, lifetime_value: 2, lifetime_unit: 'WEEK', schedule: daily(0), enabled: true, state: { state: 'FINISHED' } },
+    { id: 2, dataset: 'tank/documents', recursive: true, lifetime_value: 3, lifetime_unit: 'MONTH', schedule: daily(0), enabled: true, state: { state: 'FINISHED' } },
+  ];
+  const repl = [
+    { id: 1, name: 'photos to backup disk', source_datasets: ['tank/photos'], target_dataset: 'backup/photos', transport: 'LOCAL', enabled: true, state: { state: 'FINISHED', datetime: ms(9 * 3600) } },
+    { id: 2, name: 'documents to offsite NAS', source_datasets: ['tank/documents'], target_dataset: 'vault/documents', transport: 'SSH', enabled: true, state: { state: 'ERROR', datetime: ms(8 * 3600), error: 'Connection to offsite-nas timed out' } },
+  ];
+  const cloud = [{ id: 1, description: 'Photos to Backblaze', path: '/mnt/tank/photos', direction: 'PUSH', credentials: { name: 'Backblaze B2' }, schedule: daily(3), enabled: true, job: { state: 'SUCCESS', time_finished: ms(6 * 3600) } }];
+  const scrubs = [
+    { id: 1, pool: 1, pool_name: 'tank', threshold: 35, schedule: { minute: '0', hour: '0', dom: '*', month: '*', dow: '7' }, enabled: true },
+    { id: 2, pool: 2, pool_name: 'fast', threshold: 35, schedule: { minute: '0', hour: '0', dom: '*', month: '*', dow: '7' }, enabled: true },
+  ];
+  const svc = ['cifs:RUNNING:1', 'nfs:RUNNING:1', 'ssh:STOPPED:0', 'iscsitarget:STOPPED:0', 'ftp:STOPPED:0', 'snmp:STOPPED:0', 'ups:RUNNING:1'].map((s, i) => {
+    const [service, state, enable] = s.split(':');
+    return { id: i + 1, service, state, enable: enable === '1' };
+  });
+  const alerts = [
+    { uuid: 'a1', level: 'WARNING', formatted: 'Space usage for pool "tank" is 83%. Optimal pool performance requires used space remain below 80%.', datetime: ms(4 * 86400), dismissed: false },
+    { uuid: 'a2', level: 'CRITICAL', formatted: 'Replication "documents to offsite NAS" failed: Connection to offsite-nas timed out.', datetime: ms(8 * 3600), dismissed: false },
+    { uuid: 'a3', level: 'INFO', formatted: 'A new TrueNAS version is available.', datetime: ms(2 * 86400), dismissed: true },
+  ];
+  const apps = [
+    { name: 'plex', state: 'RUNNING', version: '1.3.4', human_version: '1.41.2_1.3.4', upgrade_available: false, metadata: { title: 'Plex' } },
+    { name: 'immich', state: 'RUNNING', version: '2.1.0', human_version: 'v2.4.1_2.1.0', upgrade_available: true, metadata: { title: 'Immich' } },
+    { name: 'syncthing', state: 'STOPPED', version: '1.2.9', human_version: '1.29.0_1.2.9', upgrade_available: false, metadata: { title: 'Syncthing' } },
+  ];
+  const jobs = [];
+  let jobId = 500;
+  const addJob = (method, { state = 'SUCCESS', secAgo = 0, dur = 3, error = null, percent = null } = {}) => {
+    const j = { id: jobId++, method, state, error, progress: { percent, description: percent != null ? 'Working' : '' }, time_started: ms(secAgo), time_finished: state === 'RUNNING' ? null : ms(Math.max(0, secAgo - dur)) };
+    jobs.unshift(j);
+    return j;
+  };
+  addJob('pool.scrub.scrub', { secAgo: 3 * 86400 + 9000, dur: 9000 });
+  addJob('replication.run', { secAgo: 9 * 3600, dur: 140 });
+  addJob('replication.run', { secAgo: 8 * 3600, dur: 30, state: 'FAILED', error: 'Connection to offsite-nas timed out' });
+  addJob('cloudsync.sync', { secAgo: 6 * 3600 + 800, dur: 800 });
+
+  const byId = (list, id, what) => {
+    const x = list.find((i) => String(i.id) === String(id));
+    if (!x) throw fail(`${what} ${id} does not exist`);
+    return x;
+  };
+  const crud = (list, what) => ({
+    query: () => list,
+    create: (data) => {
+      const item = { id: seq++, enabled: true, comment: '', ...data };
+      list.push(item);
+      return item;
+    },
+    update: (id, data) => Object.assign(byId(list, id, what), data),
+    delete: (id) => {
+      list.splice(list.indexOf(byId(list, id, what)), 1);
+      return true;
+    },
+  });
+  const smbApi = crud(smb, 'SMB share');
+  const nfsApi = crud(nfs, 'NFS share');
+
+  const T = {
+    'system.info': () => ({ hostname: 'truenas', version: '25.10.8', system_manufacturer: 'Supermicro', system_product: 'X11SCL-F', model: 'Intel(R) Xeon(R) E-2236 CPU @ 3.40GHz', cores: 12, physical_cores: 6, physmem: 64 * GB, ecc_memory: true, uptime_seconds: now() - boot + 4000, timezone: 'America/New_York', loadavg: [wobble(1.1, 0.4), 0.9, 0.8] }),
+    'tandem.realtime': () => ({ cpu: { cpu: { usage: wobble(14, 8) } }, memory: { physical_memory_total: 64 * GB, physical_memory_available: 64 * GB * wobble(0.38, 0.02), arc_size: 28 * GB } }),
+    'interface.query': () => [{ name: 'eno1', aliases: [{ type: 'INET', address: '192.168.1.20', netmask: 24 }], state: { aliases: [{ type: 'INET', address: '192.168.1.20', netmask: 24 }] } }],
+    'pool.query': () => pools,
+    'pool.scrub.scrub': (name, action) => {
+      const p = pools.find((x) => x.name === name);
+      if (!p) throw fail(`Pool ${name} not found`);
+      if (action === 'START') {
+        p.scan = { function: 'SCRUB', state: 'SCANNING', percentage: 3, errors: 0 };
+        addJob('pool.scrub.scrub', { state: 'RUNNING', percent: 3 });
+      } else p.scan = { function: 'SCRUB', state: 'CANCELED', errors: 0 };
+      return { tandem_job_running: true };
+    },
+    'pool.scrub.query': () => scrubs,
+    'pool.scrub.update': (id, data) => Object.assign(byId(scrubs, id, 'Scrub task'), data),
+    'disk.query': () => disks.map(({ temp, ...d }) => d),
+    'disk.temperatures': () => Object.fromEntries(disks.map((d) => [d.name, d.temp])),
+    'pool.dataset.query': () => datasets,
+    'pool.dataset.create': (data) => {
+      if (datasets.some((d) => d.id === data.name)) throw fail(`[EEXIST] pool_dataset_create.name: Path ${data.name} already exists`);
+      const parent = datasets.find((d) => d.id === data.name.split('/').slice(0, -1).join('/'));
+      if (!parent) throw fail('Parent dataset does not exist');
+      const d = ds(data.name, 96 * 1024, parent.available.parsed);
+      datasets.push(d);
+      return d;
+    },
+    'pool.dataset.delete': (id) => {
+      datasets = datasets.filter((d) => d.id !== id && !d.id.startsWith(id + '/'));
+      snaps = snaps.filter((s) => s.dataset !== id && !s.dataset.startsWith(id + '/'));
+      return true;
+    },
+    'pool.snapshot.query': (filters = []) => {
+      const f = filters.find((x) => x[0] === 'dataset');
+      return snaps.filter((s) => !f || s.dataset === f[2]).sort((a, b) => Number(b.createtxg) - Number(a.createtxg));
+    },
+    'pool.snapshot.create': (data) => {
+      if (!/^[\w.:-]+$/.test(data.name || '')) throw fail('Snapshot name contains characters that are not allowed');
+      if (snaps.some((s) => s.id === `${data.dataset}@${data.name}`)) throw fail('[EEXIST] snapshot already exists');
+      addSnap(data.dataset, data.name, 0);
+      return snaps[snaps.length - 1];
+    },
+    'pool.snapshot.delete': (id) => {
+      snaps = snaps.filter((s) => s.id !== id);
+      return true;
+    },
+    'pool.snapshot.rollback': (id) => {
+      const s = byId(snaps, id, 'Snapshot');
+      snaps = snaps.filter((x) => x.dataset !== s.dataset || Number(x.createtxg) <= Number(s.createtxg));
+      return null;
+    },
+    'sharing.smb.query': smbApi.query, 'sharing.smb.create': smbApi.create, 'sharing.smb.update': smbApi.update, 'sharing.smb.delete': smbApi.delete,
+    'sharing.nfs.query': nfsApi.query, 'sharing.nfs.create': nfsApi.create, 'sharing.nfs.update': nfsApi.update, 'sharing.nfs.delete': nfsApi.delete,
+    'pool.snapshottask.query': () => snapTasks,
+    'pool.snapshottask.update': (id, data) => Object.assign(byId(snapTasks, id, 'Snapshot task'), data),
+    'pool.snapshottask.run': (id) => {
+      const t = byId(snapTasks, id, 'Snapshot task');
+      addSnap(t.dataset, `auto-${new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-')}`, 0);
+      return null;
+    },
+    'replication.query': () => repl,
+    'replication.update': (id, data) => Object.assign(byId(repl, id, 'Replication'), data),
+    'replication.run': (id) => {
+      const t = byId(repl, id, 'Replication');
+      if (t.transport === 'SSH') {
+        addJob('replication.run', { state: 'FAILED', dur: 0, error: 'Connection to offsite-nas timed out' });
+        throw fail('Connection to offsite-nas timed out');
+      }
+      t.state = { state: 'FINISHED', datetime: ms(0) };
+      addJob('replication.run');
+      return null;
+    },
+    'cloudsync.query': () => cloud,
+    'cloudsync.update': (id, data) => Object.assign(byId(cloud, id, 'Cloud sync'), data),
+    'cloudsync.sync': (id) => {
+      byId(cloud, id, 'Cloud sync').job = { state: 'RUNNING' };
+      addJob('cloudsync.sync', { state: 'RUNNING', percent: 12 });
+      return { tandem_job_running: true };
+    },
+    'service.query': () => svc,
+    'service.control': (verb, name) => {
+      const s = svc.find((x) => x.service === name);
+      if (!s) throw fail(`Service ${name} not found`);
+      s.state = verb === 'STOP' ? 'STOPPED' : 'RUNNING';
+      return true;
+    },
+    'service.update': (id, data) => {
+      Object.assign(byId(svc, id, 'Service'), data);
+      return Number(id);
+    },
+    'alert.list': () => alerts,
+    'alert.dismiss': (uuid) => void (alerts.find((a) => a.uuid === uuid).dismissed = true),
+    'alert.restore': (uuid) => void (alerts.find((a) => a.uuid === uuid).dismissed = false),
+    'app.query': () => apps,
+    'app.start': (name) => void (apps.find((a) => a.name === name).state = 'RUNNING'),
+    'app.stop': (name) => void (apps.find((a) => a.name === name).state = 'STOPPED'),
+    'update.status': () => ({ code: 'NORMAL', error: null, status: { current_version: { train: 'TrueNAS-SCALE-Goldeye', profile: 'GENERAL', matches_profile: true }, new_version: { version: '27.0.0' } }, update_download_progress: null }),
+    'core.get_jobs': (filters, options = {}) => jobs.slice(0, options.limit || 50),
+    'system.reboot': () => ({ tandem_job_running: true }),
+    'system.shutdown': () => ({ tandem_job_running: true }),
+  };
+
+  const delay = (v) => new Promise((r) => setTimeout(() => r(v), 60 + Math.random() * 120));
+  return {
+    pve: { request: async (method, path, body) => delay(pveRequest(method, path, body)) },
+    tn: {
+      call: async (method, params = []) => {
+        if (!T[method]) throw fail(`demo: ${method} is not simulated`, 501);
+        const out = T[method](...params);
+        return delay(out === undefined ? null : out);
+      },
+    },
+  };
+}

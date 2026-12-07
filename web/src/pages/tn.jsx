@@ -1,0 +1,671 @@
+import React, { useContext, useState } from 'react';
+import { StatusCtx } from '../ctx.js';
+import { nasDependents } from '../links.js';
+import { tn } from '../api.js';
+import { useLive } from '../hooks.js';
+import { ago, bytes, duration, pct, toDate, when } from '../format.js';
+import { Btn, Facts, Loading, Meter, Page, Section, Status, Switch, Table, useUI } from '../ui.jsx';
+
+/* ---------- helpers ---------- */
+
+const parsed = (p) => (p && typeof p === 'object' ? (p.parsed != null ? p.parsed : p.value) : p);
+
+// Datasets TrueNAS manages for itself. Hidden so beginners do not break them.
+const INTERNAL = /(^|\/)(\.system|\.ix-virt|ix-apps|ix-applications)(\/|$)/;
+
+export function cronWords(s) {
+  if (!s) return '-';
+  const { minute = '*', hour = '*', dom = '*', month = '*', dow = '*' } = s;
+  const hm = /^\d+$/.test(hour) && /^\d+$/.test(minute) ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : null;
+  const DAYS = { 0: 'Sunday', 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday', sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' };
+  if (dom === '*' && month === '*') {
+    if (dow === '*' && hm) return `Every day at ${hm}`;
+    if (dow === '*' && hour === '*' && /^\d+$/.test(minute)) return `Every hour at :${String(minute).padStart(2, '0')}`;
+    if (hm && DAYS[String(dow).toLowerCase()]) return `Every ${DAYS[String(dow).toLowerCase()]} at ${hm}`;
+  }
+  if (month === '*' && dow === '*' && /^\d+$/.test(dom) && hm) return `Day ${dom} of every month at ${hm}`;
+  return `${minute} ${hour} ${dom} ${month} ${dow}`;
+}
+
+const JOB_TONE = { SUCCESS: 'good', FINISHED: 'good', RUNNING: 'warn', WAITING: 'warn', PENDING: 'off', HOLD: 'off', FAILED: 'bad', ERROR: 'bad', ABORTED: 'bad' };
+const JOB_WORD = { SUCCESS: 'Succeeded', FINISHED: 'Succeeded', RUNNING: 'Running', WAITING: 'Waiting', PENDING: 'Not run yet', HOLD: 'On hold', FAILED: 'Failed', ERROR: 'Failed', ABORTED: 'Stopped' };
+function JobState({ state }) {
+  if (!state) return <Status tone="off">Not run yet</Status>;
+  return <Status tone={JOB_TONE[state] || 'off'}>{JOB_WORD[state] || state}</Status>;
+}
+
+/* ---------- Pools & disks ---------- */
+
+function poolTone(p) {
+  if (p.status === 'ONLINE' && p.healthy) return 'good';
+  if (p.status === 'DEGRADED' || p.status === 'ONLINE') return 'warn';
+  return 'bad';
+}
+const POOL_WORD = { ONLINE: 'Healthy', DEGRADED: 'Degraded', FAULTED: 'Failed', OFFLINE: 'Offline', UNAVAIL: 'Unavailable', REMOVED: 'Removed' };
+const VDEV_WORD = { MIRROR: 'Mirror', RAIDZ1: 'RAIDZ1 (survives 1 disk failing)', RAIDZ2: 'RAIDZ2 (survives 2 disks failing)', RAIDZ3: 'RAIDZ3 (survives 3 disks failing)', STRIPE: 'Stripe (no protection)', DISK: 'Single disk (no protection)', DRAID1: 'dRAID1', DRAID2: 'dRAID2' };
+
+function scrubLine(scan) {
+  if (!scan || scan.function !== 'SCRUB') return 'Never checked';
+  if (scan.state === 'SCANNING') return `Checking now, ${Math.min(100, scan.percentage || 0).toFixed(0)}% done`;
+  if (scan.state === 'FINISHED') return `Last checked ${ago(scan.end_time)}, ${scan.errors || 0} errors`;
+  return `Check ${String(scan.state).toLowerCase()}`;
+}
+
+function leafDisks(vdev) {
+  if (!vdev) return [];
+  if (vdev.type === 'DISK' || !vdev.children || vdev.children.length === 0) return [vdev];
+  return vdev.children.flatMap(leafDisks);
+}
+
+export function Pools() {
+  const ui = useUI();
+  const pools = useLive(() => tn('pool.query'), [], 10000);
+  const disks = useLive(async () => {
+    const [list, temps] = await Promise.all([tn('disk.query', [], { extra: { pools: true } }), tn('disk.temperatures', []).catch(() => ({}))]);
+    return list.map((d) => ({ ...d, temp: temps ? temps[d.name] : null })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }, [], 30000);
+
+  const scrub = async (p) => {
+    const running = p.scan && p.scan.state === 'SCANNING';
+    const ok = await ui.confirm(
+      running
+        ? { title: `Stop the check on ${p.name}?`, body: 'You can start it again later. Nothing is harmed by stopping.', action: 'Stop check' }
+        : { title: `Check ${p.name} for errors now?`, body: 'A scrub reads every block in the pool and repairs anything damaged. It can take hours and makes the disks busy, so things may feel slower until it finishes.', action: 'Start check' }
+    );
+    if (!ok) return;
+    await ui.act(() => tn('pool.scrub.scrub', p.name, running ? 'STOP' : 'START'), running ? 'Check stopped' : 'Check started');
+    pools.reload();
+  };
+
+  return (
+    <Page scope="tn" eyebrow="TrueNAS" title="Pools & disks" lede="A pool is a group of disks working together as one big, protected space. Everything you store lives in a pool.">
+      <Loading state={pools}>
+        {(pools.data || []).map((p) => {
+          const vdevs = (p.topology && p.topology.data) || [];
+          return (
+            <Section
+              key={p.name}
+              title={p.name}
+              actions={<Btn onClick={() => scrub(p)}>{p.scan && p.scan.state === 'SCANNING' ? 'Stop check' : 'Check for errors'}</Btn>}
+            >
+              <div className="host-meters" style={{ gridTemplateColumns: 'minmax(160px, 1fr) minmax(220px, 2fr) minmax(200px, 2fr)' }}>
+                <div>
+                  <Status tone={poolTone(p)}>{p.status === 'ONLINE' && !p.healthy ? 'Needs attention' : POOL_WORD[p.status] || p.status}</Status>
+                  {p.status_detail && <div className="muted small" style={{ marginTop: 4 }}>{p.status_detail}</div>}
+                </div>
+                <Meter label="Space used" value={pct(p.allocated, p.size)} text={`${bytes(p.allocated)} / ${bytes(p.size)}`} />
+                <div>
+                  <div className="meter-top"><span className="lbl">Error check (scrub)</span></div>
+                  <div>{scrubLine(p.scan)}</div>
+                </div>
+              </div>
+              <Table
+                rows={vdevs}
+                rowKey={(v) => v.guid || v.name}
+                empty="No disk groups reported"
+                cols={[
+                  { key: 'type', head: 'Disk group', cls: 'name', cell: (v) => VDEV_WORD[v.type] || v.type },
+                  { key: 'disks', head: 'Disks', cell: (v) => leafDisks(v).map((d) => d.disk || d.name).join(', ') },
+                  { key: 'status', head: 'Status', cell: (v) => <Status tone={v.status === 'ONLINE' ? 'good' : v.status === 'DEGRADED' ? 'warn' : 'bad'}>{POOL_WORD[v.status] || v.status}</Status> },
+                  { key: 'err', head: 'Errors (read / write / checksum)', cls: 'num', cell: (v) => (v.stats ? `${v.stats.read_errors} / ${v.stats.write_errors} / ${v.stats.checksum_errors}` : '-') },
+                ]}
+              />
+            </Section>
+          );
+        })}
+        {pools.data && pools.data.length === 0 && <div className="empty"><strong>No pools yet</strong>Create one in TrueNAS under Storage.</div>}
+      </Loading>
+
+      <Section title="Disks" hint="Every drive TrueNAS can see. Temperatures above about 50 °C for long periods shorten a drive's life.">
+        <Loading state={disks}>
+          <Table
+            rows={disks.data}
+            rowKey={(d) => d.identifier || d.name}
+            empty="No disks found"
+            cols={[
+              { key: 'name', head: 'Disk', cls: 'name', cell: (d) => (<>{d.name}<span className="sub">{d.model || 'Unknown model'}</span></>) },
+              { key: 'serial', head: 'Serial', cls: 'mono' },
+              { key: 'type', head: 'Kind', cell: (d) => d.type || '-' },
+              { key: 'pool', head: 'Pool', cell: (d) => d.pool || <span className="muted">Not in a pool</span> },
+              { key: 'size', head: 'Size', cls: 'num', right: true, cell: (d) => bytes(d.size) },
+              { key: 'temp', head: 'Temp', cls: 'num', right: true, cell: (d) => (d.temp != null ? <span style={d.temp >= 50 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{d.temp} °C</span> : '-') },
+            ]}
+          />
+        </Loading>
+      </Section>
+    </Page>
+  );
+}
+
+/* ---------- Datasets ---------- */
+
+export function Datasets() {
+  const ui = useUI();
+  const [showInternal, setShowInternal] = useState(false);
+  const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, retrieve_children: false, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
+  const rows = (st.data || []).filter((d) => showInternal || !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
+
+  const create = async (parent) => {
+    const v = await ui.ask({
+      title: `New dataset inside ${parent.id}`,
+      body: 'A dataset is like a folder with superpowers: it can have its own snapshots, space limits and sharing.',
+      fields: [{ name: 'name', label: 'Name', required: true, placeholder: 'photos', help: 'No spaces or slashes.' }],
+      action: 'Create dataset',
+    });
+    if (!v) return;
+    const name = v.name.trim();
+    if (/[\s/@]/.test(name)) return ui.toast('The name cannot contain spaces, slashes or @.', 'bad');
+    await ui.act(() => tn('pool.dataset.create', { name: `${parent.id}/${name}` }), `Created ${parent.id}/${name}`);
+    st.reload();
+  };
+  const snapshot = async (d) => {
+    const v = await ui.ask({
+      title: `Take a snapshot of ${d.id}`,
+      body: 'A snapshot freezes how this dataset looks right now. It takes no extra space until things change.',
+      fields: [
+        { name: 'name', label: 'Snapshot name', required: true, value: `manual-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}` },
+        { name: 'recursive', type: 'checkbox', label: 'Include the datasets inside it', value: false },
+      ],
+      action: 'Take snapshot',
+    });
+    if (!v) return;
+    await ui.act(() => tn('pool.snapshot.create', { dataset: d.id, name: v.name.trim(), recursive: !!v.recursive }), 'Snapshot taken');
+  };
+  const remove = async (d) => {
+    const ok = await ui.confirm({
+      title: `Delete ${d.id}?`,
+      body: 'This deletes the dataset, everything stored in it, every dataset inside it, and all of their snapshots.',
+      warning: 'There is no undo and no recycle bin. Shares pointing at it stop working.',
+      typed: d.id,
+      action: 'Delete forever',
+      danger: true,
+    });
+    if (!ok) return;
+    await ui.act(() => tn('pool.dataset.delete', d.id, { recursive: true }), `${d.id} deleted`);
+    st.reload();
+  };
+
+  return (
+    <Page scope="tn" eyebrow="TrueNAS" title="Datasets & snapshots" lede="Datasets organise what is stored in a pool. Choose one to see its snapshots, the save points you can roll back to.">
+      <div className="toolbar">
+        <span className="muted small">{rows.length} datasets</span>
+        <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input type="checkbox" checked={showInternal} onChange={(e) => setShowInternal(e.target.checked)} /> Show datasets TrueNAS manages itself
+        </label>
+      </div>
+      <Loading state={st}>
+        <Table
+          rows={rows}
+          rowKey={(d) => d.id}
+          onRow={(d) => (window.location.hash = `/tn/snapshots/${d.id}`)}
+          empty="No datasets"
+          cols={[
+            {
+              key: 'name', head: 'Dataset', cls: 'name',
+              cell: (d) => {
+                const depth = d.id.split('/').length - 1;
+                return (<><span className="tree-indent" style={{ width: depth * 18 }} />{depth === 0 ? d.id : d.id.split('/').pop()}{d.type === 'VOLUME' && <> <span className="tag">Volume</span></>}</>);
+              },
+            },
+            { key: 'used', head: 'Used', cls: 'num', right: true, cell: (d) => bytes(parsed(d.used)) },
+            { key: 'avail', head: 'Free', cls: 'num', right: true, cell: (d) => bytes(parsed(d.available)) },
+            { key: 'comp', head: 'Compression', cell: (d) => String(parsed(d.compression) || '-').toLowerCase() },
+            {
+              key: 'act', head: '', right: true,
+              cell: (d) => (
+                <div className="row-actions">
+                  <Btn sm onClick={() => snapshot(d)}>Snapshot</Btn>
+                  {d.type !== 'VOLUME' && <Btn sm onClick={() => create(d)}>Add inside</Btn>}
+                  {d.id.includes('/') && <Btn sm kind="danger" onClick={() => remove(d)}>Delete</Btn>}
+                </div>
+              ),
+            },
+          ]}
+        />
+      </Loading>
+    </Page>
+  );
+}
+
+export function Snapshots({ dataset }) {
+  const ui = useUI();
+  const st = useLive(() => tn('pool.snapshot.query', [['dataset', '=', dataset]], { order_by: ['-createtxg'] }), [dataset], 20000);
+  const created = (s) => (s.properties && s.properties.creation ? parsed(s.properties.creation) : null);
+  const rollback = async (s) => {
+    const ok = await ui.confirm({
+      title: `Roll ${dataset} back to "${s.snapshot_name}"?`,
+      body: 'The dataset returns to exactly how it was when this snapshot was taken.',
+      warning: 'Everything changed since then is lost, and any newer snapshots of this dataset are destroyed.',
+      typed: s.snapshot_name,
+      action: 'Roll back',
+      danger: true,
+    });
+    if (!ok) return;
+    await ui.act(() => tn('pool.snapshot.rollback', s.id, { recursive: true }), 'Rolled back');
+    st.reload();
+  };
+  const remove = async (s) => {
+    const ok = await ui.confirm({ title: `Delete snapshot "${s.snapshot_name}"?`, body: 'Only the save point is removed. Your current files are not touched.', action: 'Delete snapshot', danger: true });
+    if (!ok) return;
+    await ui.act(() => tn('pool.snapshot.delete', s.id), 'Snapshot deleted');
+    st.reload();
+  };
+  const create = async () => {
+    const v = await ui.ask({ title: `Take a snapshot of ${dataset}`, fields: [{ name: 'name', label: 'Snapshot name', required: true, value: `manual-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}` }], action: 'Take snapshot' });
+    if (!v) return;
+    await ui.act(() => tn('pool.snapshot.create', { dataset, name: v.name.trim() }), 'Snapshot taken');
+    st.reload();
+  };
+  return (
+    <Page scope="tn" crumb={<a href="#/tn/datasets">Datasets & snapshots</a>} eyebrow="Snapshots of" title={dataset} actions={<Btn kind="primary" onClick={create}>Take snapshot</Btn>}>
+      <Loading state={st}>
+        <Table
+          rows={st.data}
+          rowKey={(s) => s.id}
+          empty="No snapshots of this dataset"
+          emptyHint="Take one by hand, or set up a schedule under Data protection in TrueNAS."
+          cols={[
+            { key: 'name', head: 'Snapshot', cls: 'name', cell: (s) => s.snapshot_name || s.name },
+            { key: 'created', head: 'Taken', cell: (s) => (created(s) ? (<>{when(created(s))}<span className="sub">{ago(created(s))}</span></>) : '-') },
+            { key: 'used', head: 'Space it holds', cls: 'num', right: true, cell: (s) => (s.properties && s.properties.used ? bytes(parsed(s.properties.used)) : '-') },
+            { key: 'act', head: '', right: true, cell: (s) => (<div className="row-actions"><Btn sm onClick={() => rollback(s)}>Roll back</Btn><Btn sm kind="danger" onClick={() => remove(s)}>Delete</Btn></div>) },
+          ]}
+        />
+      </Loading>
+    </Page>
+  );
+}
+
+/* ---------- Shares ---------- */
+
+export function Shares() {
+  const ui = useUI();
+  const smb = useLive(() => tn('sharing.smb.query'), [], 20000);
+  const nfs = useLive(() => tn('sharing.nfs.query'), [], 20000);
+
+  const toggle = async (kind, s, on) => {
+    await ui.act(() => tn(`sharing.${kind}.update`, s.id, { enabled: on }), on ? 'Share switched on' : 'Share switched off');
+    (kind === 'smb' ? smb : nfs).reload();
+  };
+  const remove = async (kind, s) => {
+    const ok = await ui.confirm({ title: `Stop sharing ${s.name || s.path}?`, body: 'The share is removed. The files themselves stay exactly where they are.', action: 'Remove share', danger: true });
+    if (!ok) return;
+    await ui.act(() => tn(`sharing.${kind}.delete`, s.id), 'Share removed');
+    (kind === 'smb' ? smb : nfs).reload();
+  };
+  const pickPath = async () => {
+    const ds = await tn('pool.dataset.query', [], { extra: { flat: true, retrieve_children: false, properties: ['mountpoint'] } });
+    return ds.filter((d) => d.type === 'FILESYSTEM' && !INTERNAL.test(d.id) && parsed(d.mountpoint)).map((d) => [parsed(d.mountpoint), d.id]);
+  };
+  const addSmb = async () => {
+    const paths = await pickPath().catch(() => []);
+    if (!paths.length) return ui.toast('Create a dataset first, then share it.', 'bad');
+    const v = await ui.ask({
+      title: 'Share a dataset with Windows and Mac',
+      body: 'SMB is the kind of share Windows, macOS and most phones understand.',
+      fields: [
+        { name: 'path', label: 'Dataset to share', type: 'select', value: paths[0][0], options: paths },
+        { name: 'name', label: 'Share name', required: true, placeholder: 'photos', help: 'What people see when they browse to the server.' },
+        { name: 'readonly', type: 'checkbox', label: 'Read-only (people can open files but not change them)', value: false },
+      ],
+      action: 'Create share',
+    });
+    if (!v) return;
+    await ui.act(() => tn('sharing.smb.create', { path: v.path, name: v.name.trim(), readonly: !!v.readonly }), 'Share created. Make sure the SMB service is running under Services.');
+    smb.reload();
+  };
+  const addNfs = async () => {
+    const paths = await pickPath().catch(() => []);
+    if (!paths.length) return ui.toast('Create a dataset first, then share it.', 'bad');
+    const v = await ui.ask({
+      title: 'Share a dataset with Linux machines',
+      body: 'NFS is the kind of share Linux servers and hypervisors like Proxmox use.',
+      fields: [
+        { name: 'path', label: 'Dataset to share', type: 'select', value: paths[0][0], options: paths },
+        { name: 'networks', label: 'Allowed network (optional)', placeholder: '192.168.1.0/24', help: 'Leave empty to allow any machine that can reach TrueNAS.' },
+        { name: 'ro', type: 'checkbox', label: 'Read-only', value: false },
+      ],
+      action: 'Create share',
+    });
+    if (!v) return;
+    const data = { path: v.path, ro: !!v.ro };
+    if (v.networks && v.networks.trim()) data.networks = [v.networks.trim()];
+    await ui.act(() => tn('sharing.nfs.create', data), 'Share created. Make sure the NFS service is running under Services.');
+    nfs.reload();
+  };
+
+  const actions = (kind) => ({ key: 'act', head: '', right: true, cell: (s) => (<div className="row-actions" style={{ alignItems: 'center' }}><Switch label="Share enabled" checked={s.enabled} onChange={(v) => toggle(kind, s, v)} /><Btn sm kind="danger" onClick={() => remove(kind, s)}>Remove</Btn></div>) });
+
+  return (
+    <Page scope="tn" eyebrow="TrueNAS" title="Shares" lede="Shares make a dataset reachable from other computers on your network.">
+      <Section title="Windows and Mac shares (SMB)" actions={<Btn kind="primary" onClick={addSmb}>Add SMB share</Btn>}>
+        <Loading state={smb}>
+          <Table
+            rows={smb.data}
+            rowKey={(s) => s.id}
+            empty="No SMB shares"
+            cols={[
+              { key: 'name', head: 'Name', cls: 'name', cell: (s) => (<>{s.name}{s.comment && <span className="sub">{s.comment}</span>}</>) },
+              { key: 'path', head: 'Folder', cls: 'mono' },
+              { key: 'ro', head: 'Access', cell: (s) => (s.readonly || s.ro ? 'Read-only' : 'Read and write') },
+              actions('smb'),
+            ]}
+          />
+        </Loading>
+      </Section>
+      <Section title="Linux shares (NFS)" actions={<Btn kind="primary" onClick={addNfs}>Add NFS share</Btn>}>
+        <Loading state={nfs}>
+          <Table
+            rows={nfs.data}
+            rowKey={(s) => s.id}
+            empty="No NFS shares"
+            cols={[
+              { key: 'path', head: 'Folder', cls: 'name mono', cell: (s) => (<>{s.path}{s.comment && <span className="sub">{s.comment}</span>}</>) },
+              { key: 'who', head: 'Allowed', cell: (s) => [...(s.networks || []), ...(s.hosts || [])].join(', ') || 'Any machine' },
+              { key: 'ro', head: 'Access', cell: (s) => (s.ro ? 'Read-only' : 'Read and write') },
+              actions('nfs'),
+            ]}
+          />
+        </Loading>
+      </Section>
+    </Page>
+  );
+}
+
+/* ---------- Data protection ---------- */
+
+export function Protection() {
+  const ui = useUI();
+  const snap = useLive(() => tn('pool.snapshottask.query'), [], 20000);
+  const repl = useLive(() => tn('replication.query'), [], 20000);
+  const cloud = useLive(() => tn('cloudsync.query'), [], 20000);
+  const scrub = useLive(() => tn('pool.scrub.query'), [], 60000);
+
+  const run = async (method, id, label, st, ...extra) => {
+    const ok = await ui.confirm({ title: `Run "${label}" now?`, body: 'It runs once, right away, in addition to its normal schedule.', action: 'Run now' });
+    if (!ok) return;
+    await ui.act(() => tn(method, id, ...extra), 'Started. Follow it under System, Recent jobs.');
+    setTimeout(st.reload, 1500);
+  };
+  const toggle = async (method, t, on, st) => {
+    await ui.act(() => tn(method, t.id, { enabled: on }), on ? 'Switched on' : 'Switched off');
+    st.reload();
+  };
+  const sw = (method, st) => ({ key: 'on', head: 'On', right: true, cell: (t) => <Switch label="Enabled" checked={t.enabled} onChange={(v) => toggle(method, t, v, st)} /> });
+
+  return (
+    <Page scope="tn" eyebrow="TrueNAS" title="Data protection" lede="The automatic jobs that keep your data safe: save points, copies to other disks, and copies to the cloud. A healthy setup has all three.">
+      <Section title="Snapshot schedules" hint="Automatic save points of a dataset, kept for a set time.">
+        <Loading state={snap}>
+          <Table
+            rows={snap.data}
+            rowKey={(t) => t.id}
+            empty="No snapshot schedules"
+            emptyHint="Nothing is being snapshotted automatically."
+            cols={[
+              { key: 'dataset', head: 'Dataset', cls: 'name', cell: (t) => (<>{t.dataset}{t.recursive && <span className="sub">and everything inside it</span>}</>) },
+              { key: 'schedule', head: 'When', cell: (t) => cronWords(t.schedule) },
+              { key: 'keep', head: 'Kept for', cell: (t) => `${t.lifetime_value} ${String(t.lifetime_unit).toLowerCase()}${t.lifetime_value === 1 ? '' : 's'}` },
+              { key: 'state', head: 'Last run', cell: (t) => <JobState state={t.state && t.state.state} /> },
+              { key: 'run', head: '', right: true, cell: (t) => <Btn sm onClick={() => run('pool.snapshottask.run', t.id, t.dataset, snap)}>Run now</Btn> },
+              sw('pool.snapshottask.update', snap),
+            ]}
+          />
+        </Loading>
+      </Section>
+
+      <Section title="Replication" hint="Copies snapshots to another pool or another TrueNAS, so a dead pool does not take your data with it.">
+        <Loading state={repl}>
+          <Table
+            rows={repl.data}
+            rowKey={(t) => t.id}
+            empty="No replication"
+            emptyHint="Your snapshots only exist on the pool they protect."
+            cols={[
+              { key: 'name', head: 'Name', cls: 'name', cell: (t) => (<>{t.name}<span className="sub">{(t.source_datasets || []).join(', ')} → {t.target_dataset}</span></>) },
+              { key: 'where', head: 'To', cell: (t) => (t.transport === 'LOCAL' ? 'This TrueNAS' : 'Another system') },
+              { key: 'state', head: 'Last run', cell: (t) => (<><JobState state={t.state && t.state.state} />{t.state && t.state.datetime && <span className="sub">{ago(t.state.datetime)}</span>}{t.state && t.state.error && <span className="sub" style={{ color: 'var(--bad)' }}>{t.state.error}</span>}</>) },
+              { key: 'run', head: '', right: true, cell: (t) => <Btn sm onClick={() => run('replication.run', t.id, t.name, repl)}>Run now</Btn> },
+              sw('replication.update', repl),
+            ]}
+          />
+        </Loading>
+      </Section>
+
+      <Section title="Cloud sync" hint="Copies a folder to or from a cloud provider. This is your off-site copy.">
+        <Loading state={cloud}>
+          <Table
+            rows={cloud.data}
+            rowKey={(t) => t.id}
+            empty="No cloud sync"
+            emptyHint="Nothing is copied off-site by TrueNAS."
+            cols={[
+              { key: 'desc', head: 'Name', cls: 'name', cell: (t) => (<>{t.description || `Task ${t.id}`}<span className="sub">{t.path}</span></>) },
+              { key: 'dir', head: 'Direction', cell: (t) => `${t.direction === 'PUSH' ? 'Upload to' : 'Download from'} ${(t.credentials && t.credentials.name) || 'cloud'}` },
+              { key: 'schedule', head: 'When', cell: (t) => cronWords(t.schedule) },
+              { key: 'state', head: 'Last run', cell: (t) => (<><JobState state={t.job && t.job.state} />{t.job && t.job.time_finished && <span className="sub">{ago(t.job.time_finished)}</span>}</>) },
+              { key: 'run', head: '', right: true, cell: (t) => <Btn sm onClick={() => run('cloudsync.sync', t.id, t.description || `Task ${t.id}`, cloud)}>Run now</Btn> },
+              sw('cloudsync.update', cloud),
+            ]}
+          />
+        </Loading>
+      </Section>
+
+      <Section title="Scheduled error checks (scrubs)" hint="Regularly reads every block of a pool to catch and repair silent damage.">
+        <Loading state={scrub}>
+          <Table
+            rows={scrub.data}
+            rowKey={(t) => t.id}
+            empty="No scheduled scrubs"
+            cols={[
+              { key: 'pool', head: 'Pool', cls: 'name', cell: (t) => t.pool_name },
+              { key: 'schedule', head: 'Checks whether one is due', cell: (t) => cronWords(t.schedule) },
+              { key: 'th', head: 'Runs at most every', cell: (t) => `${t.threshold} days` },
+              sw('pool.scrub.update', scrub),
+            ]}
+          />
+        </Loading>
+      </Section>
+    </Page>
+  );
+}
+
+/* ---------- Apps ---------- */
+
+const APP_TONE = { RUNNING: 'good', ACTIVE: 'good', DEPLOYING: 'warn', STOPPING: 'warn', STOPPED: 'off', CRASHED: 'bad' };
+
+export function Apps() {
+  const ui = useUI();
+  const st = useLive(() => tn('app.query'), [], 8000);
+  const power = async (a, start) => {
+    await ui.act(() => tn(start ? 'app.start' : 'app.stop', a.name), `${a.name} ${start ? 'starting' : 'stopping'}`);
+    setTimeout(st.reload, 1500);
+  };
+  return (
+    <Page scope="tn" eyebrow="TrueNAS" title="Apps" lede="Apps installed from the TrueNAS catalog. Installing new ones is done in TrueNAS for now; here you can see and control what you have.">
+      <Loading state={st}>
+        <Table
+          rows={st.data}
+          rowKey={(a) => a.name}
+          empty="No apps installed"
+          emptyHint="Apps you install from the TrueNAS catalog show up here. Containers you run yourself with Docker Compose are not TrueNAS apps and are not listed."
+          cols={[
+            { key: 'name', head: 'App', cls: 'name', cell: (a) => (<>{(a.metadata && a.metadata.title) || a.name}<span className="sub">{a.name}</span></>) },
+            { key: 'state', head: 'Status', cell: (a) => <Status tone={APP_TONE[a.state] || 'off'}>{String(a.state || '').charAt(0) + String(a.state || '').slice(1).toLowerCase()}</Status> },
+            { key: 'ver', head: 'Version', cls: 'mono', cell: (a) => a.human_version || a.version || '-' },
+            { key: 'upd', head: 'Update', cell: (a) => (a.upgrade_available ? <span className="tag">Update available</span> : <span className="muted">Up to date</span>) },
+            { key: 'act', head: '', right: true, cell: (a) => (a.state === 'STOPPED' || a.state === 'CRASHED' ? <Btn sm kind="primary" onClick={() => power(a, true)}>Start</Btn> : <Btn sm onClick={() => power(a, false)}>Stop</Btn>) },
+          ]}
+        />
+      </Loading>
+    </Page>
+  );
+}
+
+/* ---------- Services ---------- */
+
+const SERVICE_WORDS = {
+  cifs: ['SMB', 'File sharing for Windows, Mac and phones'],
+  nfs: ['NFS', 'File sharing for Linux machines'],
+  ssh: ['SSH', 'Remote command line access'],
+  iscsitarget: ['iSCSI', 'Block storage for other servers'],
+  ftp: ['FTP', 'Old-style file transfer'],
+  snmp: ['SNMP', 'Monitoring by network tools'],
+  ups: ['UPS', 'Talks to a battery backup'],
+  smartd: ['S.M.A.R.T.', 'Disk health monitoring'],
+  nvmet: ['NVMe-oF', 'NVMe storage for other servers'],
+};
+
+export function Services() {
+  const ui = useUI();
+  const st = useLive(() => tn('service.query'), [], 10000);
+  const rows = (st.data || []).sort((a, b) => a.service.localeCompare(b.service));
+  const name = (s) => (SERVICE_WORDS[s.service] ? SERVICE_WORDS[s.service][0] : s.service);
+  const power = async (s, start) => {
+    if (!start) {
+      const ok = await ui.confirm({ title: `Stop ${name(s)}?`, body: 'Anything using it is cut off until you start it again.', action: 'Stop service', danger: true });
+      if (!ok) return;
+    }
+    await ui.act(() => tn('service.control', start ? 'START' : 'STOP', s.service, {}), `${name(s)} ${start ? 'started' : 'stopped'}`);
+    st.reload();
+  };
+  const auto = async (s, on) => {
+    await ui.act(() => tn('service.update', s.id, { enable: on }), on ? `${name(s)} will start with TrueNAS` : `${name(s)} will not start with TrueNAS`);
+    st.reload();
+  };
+  return (
+    <Page scope="tn" eyebrow="TrueNAS" title="Services" lede="The ways TrueNAS talks to the rest of your network. Only run what you use.">
+      <Loading state={st}>
+        <Table
+          rows={rows}
+          rowKey={(s) => s.id}
+          cols={[
+            { key: 'service', head: 'Service', cls: 'name', cell: (s) => (<>{name(s)}<span className="sub">{SERVICE_WORDS[s.service] ? SERVICE_WORDS[s.service][1] : ''}</span></>) },
+            { key: 'state', head: 'Status', cell: (s) => <Status tone={s.state === 'RUNNING' ? 'good' : 'off'}>{s.state === 'RUNNING' ? 'Running' : 'Stopped'}</Status> },
+            { key: 'auto', head: 'Start with TrueNAS', cell: (s) => <Switch label="Start automatically" checked={s.enable} onChange={(v) => auto(s, v)} /> },
+            { key: 'act', head: '', right: true, cell: (s) => (s.state === 'RUNNING' ? <Btn sm onClick={() => power(s, false)}>Stop</Btn> : <Btn sm kind="primary" onClick={() => power(s, true)}>Start</Btn>) },
+          ]}
+        />
+      </Loading>
+    </Page>
+  );
+}
+
+/* ---------- Alerts ---------- */
+
+export const ALERT_TONE = { INFO: 'off', NOTICE: 'off', WARNING: 'warn', ERROR: 'bad', CRITICAL: 'bad', ALERT: 'bad', EMERGENCY: 'bad' };
+
+export function Alerts() {
+  const ui = useUI();
+  const st = useLive(() => tn('alert.list'), [], 15000);
+  const rows = (st.data || []).sort((a, b) => (toDate(b.datetime) || 0) - (toDate(a.datetime) || 0));
+  const active = rows.filter((a) => !a.dismissed);
+  const dismissed = rows.filter((a) => a.dismissed);
+  const set = async (a, dismiss) => {
+    await ui.act(() => tn(dismiss ? 'alert.dismiss' : 'alert.restore', a.uuid), dismiss ? 'Alert dismissed' : 'Alert restored');
+    st.reload();
+  };
+  const cols = (dismiss) => [
+    { key: 'level', head: 'Level', width: 120, cell: (a) => <Status tone={ALERT_TONE[a.level] || 'off'}>{String(a.level).charAt(0) + String(a.level).slice(1).toLowerCase()}</Status> },
+    { key: 'text', head: 'What TrueNAS says', cell: (a) => <span style={{ whiteSpace: 'pre-wrap' }}>{a.formatted}</span> },
+    { key: 'when', head: 'Since', cell: (a) => ago(a.datetime) },
+    { key: 'act', head: '', right: true, cell: (a) => <Btn sm onClick={() => set(a, dismiss)}>{dismiss ? 'Dismiss' : 'Restore'}</Btn> },
+  ];
+  return (
+    <Page scope="tn" eyebrow="TrueNAS" title="Alerts" lede="Things TrueNAS wants you to know about. Dismissing an alert hides it; it does not fix the cause.">
+      <Loading state={st}>
+        <Table rows={active} rowKey={(a) => a.uuid} empty="All clear" emptyHint="TrueNAS has nothing to report." cols={cols(true)} />
+        {dismissed.length > 0 && (
+          <Section title="Dismissed">
+            <Table rows={dismissed} rowKey={(a) => a.uuid} cols={cols(false)} />
+          </Section>
+        )}
+      </Loading>
+    </Page>
+  );
+}
+
+/* ---------- System ---------- */
+
+export function System() {
+  const ui = useUI();
+  const info = useLive(() => tn('system.info'), [], 15000);
+  const upd = useLive(() => tn('update.status').catch(() => null), [], 0);
+  const jobs = useLive(() => tn('core.get_jobs', [], { order_by: ['-id'], limit: 30 }), [], 5000);
+  const i = info.data;
+  const newV = upd.data && upd.data.status && upd.data.status.new_version;
+
+  const status = useContext(StatusCtx);
+  const power = async (method, word) => {
+    let hit = [];
+    if (status.proxmox.configured) {
+      const deps = await nasDependents(status.truenas.url).catch(() => []);
+      hit = [...new Set(deps.flatMap((d) => d.guests.filter((g) => g.running).map((g) => g.name)))];
+    }
+    const warnings = [];
+    if (hit.length) warnings.push(`These running Proxmox machines keep their disks on this TrueNAS and will freeze until it is back: ${hit.join(', ')}.`);
+    if (method === 'system.shutdown') warnings.push('You will need physical access (or remote management) to switch it back on.');
+    const ok = await ui.confirm({
+      title: `${word} TrueNAS${i ? ` (${i.hostname})` : ''}?`,
+      body: 'Shares, apps and anything stored here are unavailable while it is down.',
+      warning: warnings.join(' ') || undefined,
+      typed: i ? i.hostname : undefined,
+      action: word,
+      danger: true,
+    });
+    if (ok) await ui.act(() => tn(method, 'Requested from Tandem'), `${word} requested`);
+  };
+
+  return (
+    <Page
+      scope="tn"
+      eyebrow="TrueNAS"
+      title="System & updates"
+      lede="The TrueNAS machine itself."
+      actions={<><Btn onClick={() => power('system.reboot', 'Restart')}>Restart</Btn><Btn kind="danger" onClick={() => power('system.shutdown', 'Shut down')}>Shut down</Btn></>}
+    >
+      <Loading state={info}>
+        {i && (
+          <Facts
+            items={[
+              ['Name', i.hostname],
+              ['Version', i.version],
+              ['Hardware', [i.system_manufacturer, i.system_product].filter(Boolean).join(' ')],
+              ['Processor', i.model && `${i.model} (${i.cores} threads)`],
+              ['Memory', bytes(i.physmem)],
+              ['Error-correcting memory', i.ecc_memory == null ? null : i.ecc_memory ? 'Yes' : 'No'],
+              ['Running for', duration(i.uptime_seconds)],
+              ['Time zone', i.timezone],
+            ]}
+          />
+        )}
+      </Loading>
+      <Section title="Updates" hint="Tandem shows whether an update is waiting. Installing it is done in TrueNAS for now, because an update restarts the whole system." actions={<Btn onClick={upd.reload}>Check again</Btn>}>
+        <Loading state={upd}>
+          {upd.data == null ? (
+            <div className="empty"><strong>Could not check</strong>This TrueNAS version reports updates in a way Tandem does not understand yet.</div>
+          ) : newV ? (
+            <div className="empty"><strong>Version {newV.version || ''} is available</strong>Read the release notes, then install it from TrueNAS under System, Update.</div>
+          ) : (
+            <div className="empty"><strong>Up to date</strong>{upd.data.error ? String(upd.data.error) : 'No newer version on your update train.'}</div>
+          )}
+        </Loading>
+      </Section>
+      <Section title="Recent jobs" hint="Longer-running work TrueNAS has done or is doing, newest first.">
+        <Loading state={jobs}>
+          <Table
+            rows={jobs.data}
+            rowKey={(j) => j.id}
+            empty="No jobs yet"
+            cols={[
+              { key: 'method', head: 'Job', cls: 'name mono', cell: (j) => (<>{j.method}{j.progress && j.progress.description && j.state === 'RUNNING' && <span className="sub">{j.progress.description}</span>}{j.error && <span className="sub" style={{ color: 'var(--bad)' }}>{String(j.error).slice(0, 200)}</span>}</>) },
+              { key: 'state', head: 'Result', cell: (j) => (j.state === 'RUNNING' && j.progress && j.progress.percent != null ? <Meter compact value={j.progress.percent} /> : <JobState state={j.state} />) },
+              { key: 'start', head: 'Started', cell: (j) => when(j.time_started) },
+              { key: 'dur', head: 'Took', cls: 'num', right: true, cell: (j) => (j.time_finished && j.time_started ? duration((toDate(j.time_finished) - toDate(j.time_started)) / 1000) : '…') },
+            ]}
+          />
+        </Loading>
+      </Section>
+    </Page>
+  );
+}

@@ -1,0 +1,228 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { config } from './config.js';
+import { makeProxmox } from './proxmox.js';
+import { makeTrueNAS } from './truenas.js';
+import { makeMock } from './mock.js';
+
+const VERSION = '0.1.0';
+const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
+
+const problems = { proxmox: null, truenas: null };
+let pve = null;
+let tn = null;
+
+if (config.demo) {
+  const mock = makeMock();
+  pve = mock.pve;
+  tn = mock.tn;
+} else {
+  if (config.proxmox.url && config.proxmox.token) {
+    try {
+      pve = makeProxmox(config.proxmox);
+    } catch (e) {
+      problems.proxmox = e.message;
+    }
+  } else if (config.proxmox.url || config.proxmox.token) {
+    problems.proxmox = 'Set both PROXMOX_URL and PROXMOX_API_TOKEN.';
+  }
+  if (config.truenas.url && config.truenas.apiKey) {
+    try {
+      tn = makeTrueNAS(config.truenas);
+    } catch (e) {
+      problems.truenas = e.message;
+    }
+  } else if (config.truenas.url || config.truenas.apiKey) {
+    problems.truenas = 'Set both TRUENAS_URL and TRUENAS_API_KEY.';
+  }
+}
+
+// TrueNAS methods that only read. Used when READ_ONLY=true.
+const TN_READ = /(^tandem\.)|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions)$)|(_choices$)/;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+function send(res, status, body, headers = {}) {
+  const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    ...headers,
+  });
+  res.end(data);
+}
+
+// Tandem has no login, so the browser is the only gate. Two cheap guards:
+// 1. Host check: by default only IP addresses and localhost are accepted as
+//    the Host header. That stops DNS-rebinding attacks, which need a name.
+//    Reverse-proxy users list their hostname in ALLOWED_HOSTS.
+// 2. API calls need a custom header and a same-origin Origin, which a
+//    cross-site page cannot produce (stops CSRF from other websites).
+function hostName(req) {
+  const h = String(req.headers.host || '').toLowerCase();
+  if (h.startsWith('[')) return h.slice(1, h.indexOf(']'));
+  return h.replace(/:\d+$/, '');
+}
+function hostAllowed(req) {
+  const name = hostName(req);
+  if (!name) return false;
+  if (net.isIP(name) || name === 'localhost') return true;
+  return config.allowedHosts.includes('*') || config.allowedHosts.includes(name);
+}
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host.toLowerCase() === String(req.headers.host || '').toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 1024 * 1024) {
+        reject(new Error('Request too large'));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+// One line per attempted change, to stdout (docker logs). Parameters are
+// deliberately left out so secrets and passwords can never end up here.
+function audit(req, target, what, outcome) {
+  console.log(JSON.stringify({ t: new Date().toISOString(), audit: target, action: what, outcome, from: req.socket.remoteAddress }));
+}
+
+async function handleCall(req, res) {
+  if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
+    return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  }
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+  try {
+    if (body.target === 'pve') {
+      if (!pve) return send(res, 503, { error: problems.proxmox || 'Proxmox is not configured.' });
+      const method = String(body.method || 'GET').toUpperCase();
+      const p = String(body.path || '');
+      if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) return send(res, 400, { error: 'Bad method' });
+      if (!p.startsWith('/') || /[?#\s]/.test(p) || p.split('/').includes('..')) return send(res, 400, { error: 'Bad path' });
+      if (config.readOnly && method !== 'GET') return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      if (method === 'GET') return send(res, 200, { data: await pve.request(method, p, body.body || null) });
+      try {
+        const data = await pve.request(method, p, body.body || null);
+        audit(req, 'proxmox', `${method} ${p}`, 'ok');
+        return send(res, 200, { data });
+      } catch (e) {
+        audit(req, 'proxmox', `${method} ${p}`, 'failed: ' + e.message);
+        throw e;
+      }
+    }
+    if (body.target === 'tn') {
+      if (!tn) return send(res, 503, { error: problems.truenas || 'TrueNAS is not configured.' });
+      const method = String(body.method || '');
+      if (!/^[a-z0-9_.]+$/i.test(method)) return send(res, 400, { error: 'Bad method' });
+      if (/^auth\.|^api_key\./.test(method)) return send(res, 403, { error: 'That method is not available through Tandem.' });
+      if (config.readOnly && !TN_READ.test(method)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      const params = Array.isArray(body.params) ? body.params : [];
+      if (TN_READ.test(method)) return send(res, 200, { data: await tn.call(method, params) });
+      try {
+        const data = await tn.call(method, params);
+        audit(req, 'truenas', method, 'ok');
+        return send(res, 200, { data });
+      } catch (e) {
+        audit(req, 'truenas', method, 'failed: ' + e.message);
+        throw e;
+      }
+    }
+    return send(res, 400, { error: 'Unknown target' });
+  } catch (e) {
+    return send(res, e.status && e.status >= 400 && e.status < 500 ? e.status : 502, { error: e.message || 'Request failed' });
+  }
+}
+
+function serveStatic(req, res, pathname) {
+  let rel = decodeURIComponent(pathname);
+  if (rel.endsWith('/')) rel += 'index.html';
+  let file = path.join(DIST, rel);
+  if (!file.startsWith(DIST)) return send(res, 403, 'Forbidden');
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
+  fs.readFile(file, (err, data) => {
+    if (err) return send(res, 500, 'The web interface has not been built (web/dist is missing).');
+    const ext = path.extname(file);
+    send(res, 200, data, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'Content-Security-Policy':
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    });
+  });
+}
+
+const server = http.createServer((req, res) => {
+  const { pathname } = new URL(req.url, 'http://x');
+  if (pathname === '/api/health') return send(res, 200, { ok: true });
+  if (!hostAllowed(req)) {
+    return send(
+      res,
+      403,
+      `Tandem blocked this request because it arrived for the hostname "${hostName(req)}".\n\n` +
+        'Open Tandem by IP address, or add this hostname to the ALLOWED_HOSTS environment variable\n' +
+        '(comma separated) and restart the container. This check protects the root-level API keys\n' +
+        'Tandem holds from DNS-rebinding attacks.\n'
+    );
+  }
+  if (pathname === '/api/status' && req.method === 'GET') {
+    return send(res, 200, {
+      version: VERSION,
+      demo: config.demo,
+      readOnly: config.readOnly,
+      proxmox: { configured: !!pve, problem: problems.proxmox, url: config.demo ? 'https://pve.demo:8006' : config.proxmox.url },
+      truenas: { configured: !!tn, problem: problems.truenas, url: config.demo ? 'https://nas.demo' : config.truenas.url },
+    });
+  }
+  if (pathname === '/api/call' && req.method === 'POST') return handleCall(req, res);
+  if (pathname.startsWith('/api/')) return send(res, 404, { error: 'Not found' });
+  if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
+  serveStatic(req, res, pathname);
+});
+
+server.listen(config.port, () => {
+  console.log(`Tandem ${VERSION} listening on :${config.port}${config.demo ? ' (DEMO MODE, fake data)' : ''}${config.readOnly ? ' (read-only)' : ''}`);
+  if (!config.demo) {
+    console.log(`  Proxmox: ${pve ? config.proxmox.url : problems.proxmox || 'not configured'}`);
+    console.log(`  TrueNAS: ${tn ? config.truenas.url : problems.truenas || 'not configured'}`);
+  }
+});
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));

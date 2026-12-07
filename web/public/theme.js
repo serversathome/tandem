@@ -1,0 +1,7 @@
+(function () {
+  // ?theme=dark or ?theme=light in the address sets and remembers the theme.
+  var q = new URLSearchParams(location.search).get('theme');
+  if (q === 'light' || q === 'dark') localStorage.setItem('tandem-theme', q);
+  var t = localStorage.getItem('tandem-theme');
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+})();
