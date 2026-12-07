@@ -735,3 +735,12 @@ table.t tr.row-file td.name { font-weight: 400; color: var(--ink-2); }
   box-shadow: inset 3px 0 0 var(--g);
 }
 @media (max-width: 860px) { .rail .nav-group .nav-head { padding-bottom: 6px; } }
+
+/* ---------- Terminal ---------- */
+.term { margin-top: 10px; }
+.term-status { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+.term-status.open { color: var(--good); }
+.term-status.error { color: var(--bad); }
+.term-box { height: min(60vh, 560px); padding: 10px 8px 6px 12px; background: #0e0d0c; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); overflow: hidden; }
+.term-box .xterm, .term-box .xterm-viewport { height: 100% !important; }
+dialog.dlg.wide { width: min(1040px, calc(100vw - 32px)); }

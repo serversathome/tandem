@@ -80,6 +80,7 @@ Either server is optional; configure one and only its pages appear.
 | `DOCKER_HOST` | Where the Docker engine is. Empty = use `/var/run/docker.sock` if it is mounted. Also accepts `tcp://host:2375` (for a socket proxy) |
 | `DOCKER_ENABLED` | `false` = ignore Docker even if the socket is mounted |
 | `DEMO_MODE` | `true` = sample data only |
+| `ENABLE_SHELL` | `true` = allow terminals from the browser: TrueNAS host, any Docker container, Proxmox host and containers. Off by default; see Security |
 | `READ_ONLY` | `true` = every change is refused by the server, not just hidden |
 | `ALLOWED_HOSTS` | Hostnames Tandem may be reached by (comma separated). Needed behind a reverse proxy |
 | `PROXMOX_VERIFY_TLS`, `TRUENAS_VERIFY_TLS` | `true` = require a trusted certificate (default `false`, for self-signed) |
@@ -105,14 +106,25 @@ What Tandem does do:
 - `READ_ONLY=true` is enforced in the server. Scoped keys are respected too: give Tandem a
   `PVEAuditor` token or a TrueNAS read-only admin and it simply cannot change things.
 
+### Shells
+
+With `ENABLE_SHELL=true` Tandem can open a terminal in the browser on the TrueNAS host (as the
+user the API key belongs to), inside any running Docker container, and on the Proxmox host or
+in a Proxmox container. That is a root shell handed to **anyone who can open Tandem**, and
+Tandem has no login. Only turn it on behind real authentication. It is always off in
+read-only mode. Every shell that is opened is written to the audit log (not what is typed).
+
+Proxmox note: Proxmox does not always let API tokens open consoles. If the Proxmox shells are
+refused, use the "Screen in Proxmox" button instead.
+
 ### The Docker socket
 
 TrueNAS's own API only knows about catalog apps, so the Docker apps page talks to the Docker
 engine directly, like Dockge and Portainer do. That means running Tandem **on the TrueNAS box**
 with `/var/run/docker.sock` mounted (and `user: "0"`, because the socket belongs to root).
 Access to that socket is root on the host. Tandem limits what can be done through it: only
-list, details, logs, stats, start, stop, restart and remove are exposed. There is no way to
-create a container or run a command in one through Tandem, and environment variable values
+list, details, logs, stats, start, stop, restart and remove are exposed, plus a shell inside a
+container when `ENABLE_SHELL=true`. There is no way to create a container through Tandem, and environment variable values
 are never sent to the browser (names only). Container logs are shown as they are, so treat
 anyone who can open Tandem as someone who can read them.
 

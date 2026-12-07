@@ -6,6 +6,7 @@ import { ago, bytes, duration, pct, when } from '../format.js';
 import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
 
 import { AreaChart, Ring, SERIES, StackBar } from '../charts.jsx';
+import Term from '../Term.jsx';
 
 const enc = encodeURIComponent;
 const rate = (v) => `${bytes(v)}/s`;
@@ -397,7 +398,8 @@ export function Guest({ node, kind, vmid }) {
         g &&
         (g.status === 'running' ? (
           <>
-            <a className="btn" href={consoleUrl} target="_blank" rel="noreferrer noopener" title="Opens the screen of this machine in Proxmox (you sign in to Proxmox there)">Open console</a>
+            {status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `${kind === 'lxc' ? 'Shell' : 'Serial console'}: ${name}`, content: <><Term params={{ target: 'pve', kind, node, vmid }} />{kind === 'qemu' && <p className="muted small" style={{ marginTop: 8 }}>A virtual machine only answers here if it has a serial port set up. For its normal screen use "Screen in Proxmox".</p>}</> })}>{kind === 'lxc' ? 'Shell' : 'Serial console'}</Btn>}
+            <a className="btn" href={consoleUrl} target="_blank" rel="noreferrer noopener" title="Opens the screen of this machine in Proxmox (you sign in to Proxmox there)">Screen in Proxmox</a>
             <Btn onClick={a.reboot}>Restart</Btn>
             <Btn onClick={a.shutdown}>Shut down</Btn>
             <Btn kind="danger" onClick={a.stop}>Force stop</Btn>
@@ -875,7 +877,7 @@ export function Node() {
       eyebrow="Proxmox"
       title="Host & updates"
       lede="The physical machine Proxmox runs on."
-      actions={<><NodePicker nodes={nodes} value={node} onChange={setPicked} /><Btn onClick={() => power('reboot')}>Restart host</Btn><Btn kind="danger" onClick={() => power('shutdown')}>Shut down host</Btn></>}
+      actions={<><NodePicker nodes={nodes} value={node} onChange={setPicked} />{status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `Shell: ${node}`, content: <Term params={{ target: 'pve', kind: 'node', node }} /> })}>Open shell</Btn>}<Btn onClick={() => power('reboot')}>Restart host</Btn><Btn kind="danger" onClick={() => power('shutdown')}>Shut down host</Btn></>}
     >
       <Loading state={st}>
         {s && (

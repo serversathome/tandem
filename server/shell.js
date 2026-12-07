@@ -1,0 +1,240 @@
+import http from 'node:http';
+import https from 'node:https';
+import WebSocket, { WebSocketServer } from 'ws';
+
+// In-browser terminals. The browser opens a websocket to Tandem
+// (/api/shell?...), and Tandem bridges it to one of:
+//   - a TrueNAS host shell      (TrueNAS /websocket/shell)
+//   - a Docker container shell  (Docker exec over the engine socket)
+//   - a Proxmox host shell or container console (Proxmox termproxy)
+//
+// Browser -> Tandem: binary frames are keystrokes, text frames are JSON
+// control messages ({ type: 'resize', cols, rows }).
+// Tandem -> browser: binary frames are terminal output, text frames are JSON
+// ({ type: 'ready' | 'error' | 'closed', message }).
+//
+// A shell is the most powerful thing Tandem can hand out, so it is OFF unless
+// ENABLE_SHELL=true, and never available in read-only mode.
+
+const say = (ws, type, message) => {
+  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type, message }));
+};
+
+/* ---------- TrueNAS host shell ---------- */
+async function truenasShell(ws, { tn, config }) {
+  const token = await tn.call('auth.generate_token', [120, {}, true, true]);
+  const base = new URL(config.truenas.url);
+  const up = new WebSocket(`wss://${base.host}/websocket/shell`, { rejectUnauthorized: config.truenas.verifyTls, handshakeTimeout: 15000 });
+  let id = null;
+  up.on('open', () => up.send(JSON.stringify({ token })));
+  up.on('message', (data, isBinary) => {
+    if (!isBinary && id === null) {
+      let m = {};
+      try {
+        m = JSON.parse(data.toString());
+      } catch {}
+      if (m.msg === 'connected') {
+        id = m.id;
+        return say(ws, 'ready', 'TrueNAS shell');
+      }
+      say(ws, 'error', (m.error && m.error.reason) || 'TrueNAS refused the shell');
+      return up.close();
+    }
+    if (ws.readyState === WebSocket.OPEN) ws.send(data, { binary: true });
+  });
+  up.on('close', () => { say(ws, 'closed', 'The shell ended'); ws.close(); });
+  up.on('error', (e) => { say(ws, 'error', 'Cannot reach TrueNAS: ' + e.message); ws.close(); });
+  return {
+    write: (d) => up.readyState === WebSocket.OPEN && id !== null && up.send(d, { binary: true }),
+    resize: (cols, rows) => id !== null && tn.call('core.resize_shell', [id, cols, rows]).catch(() => {}),
+    close: () => up.close(),
+  };
+}
+
+/* ---------- Docker container shell ---------- */
+function dockerJson(target, method, path, body) {
+  return new Promise((resolve, reject) => {
+    const payload = body ? JSON.stringify(body) : null;
+    const req = http.request({ ...target, method, path, headers: { Host: 'docker', 'Content-Type': 'application/json', ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}) }, timeout: 15000 }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let j = null;
+        try {
+          j = JSON.parse(text);
+        } catch {}
+        if (res.statusCode >= 200 && res.statusCode < 300) return resolve(j);
+        reject(new Error((j && j.message) || `Docker answered ${res.statusCode}`));
+      });
+    });
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('Docker did not answer in time')));
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+async function dockerShell(ws, { target, id }) {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(id || '')) throw new Error('Bad container id');
+  const exec = await dockerJson(target, 'POST', `/containers/${encodeURIComponent(id)}/exec`, {
+    AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: true,
+    Env: ['TERM=xterm-256color'],
+    Cmd: ['/bin/sh', '-c', 'if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi'],
+  });
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify({ Detach: false, Tty: true });
+    const req = http.request({ ...target, method: 'POST', path: `/exec/${exec.Id}/start`, headers: { Host: 'docker', 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), Connection: 'Upgrade', Upgrade: 'tcp' } });
+    req.on('upgrade', (res, sock, head) => {
+      say(ws, 'ready', 'Container shell');
+      if (head && head.length) ws.send(head, { binary: true });
+      sock.on('data', (d) => ws.readyState === WebSocket.OPEN && ws.send(d, { binary: true }));
+      sock.on('close', () => { say(ws, 'closed', 'The shell ended'); ws.close(); });
+      sock.on('error', () => ws.close());
+      resolve({
+        write: (d) => sock.write(d),
+        resize: (cols, rows) => dockerJson(target, 'POST', `/exec/${exec.Id}/resize?h=${rows}&w=${cols}`).catch(() => {}),
+        close: () => sock.destroy(),
+      });
+    });
+    req.on('response', (res) => {
+      res.resume();
+      reject(new Error(`Docker would not start a shell (${res.statusCode}). The container may have no shell program.`));
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
+/* ---------- Proxmox host shell / container console ----------
+   Proxmox's terminal protocol (the one its own xterm.js console speaks):
+   after connecting, send "user:ticket\n"; the server answers "OK". Then
+   keystrokes go as "0:<bytes>:<data>", a resize as "1:<cols>:<rows>:", and a
+   keep-alive "2" every 30 s. Output arrives as plain data. */
+async function proxmoxShell(ws, { pve, config, node, kind, vmid }) {
+  if (!/^[a-zA-Z0-9-]+$/.test(node || '')) throw new Error('Bad node name');
+  if (kind !== 'node' && !/^\d+$/.test(String(vmid || ''))) throw new Error('Bad ID');
+  const basePath = kind === 'node' ? `/nodes/${node}` : `/nodes/${node}/${kind}/${vmid}`;
+  const t = await pve.request('POST', `${basePath}/termproxy`, {});
+  const base = new URL(config.proxmox.url);
+  const url = `wss://${base.host}/api2/json${basePath}/vncwebsocket?port=${encodeURIComponent(t.port)}&vncticket=${encodeURIComponent(t.ticket)}`;
+  const up = new WebSocket(url, ['binary'], { rejectUnauthorized: config.proxmox.verifyTls, handshakeTimeout: 15000, headers: { Authorization: 'PVEAPIToken=' + config.proxmox.token } });
+  let authed = false;
+  let ping = null;
+  up.on('open', () => {
+    up.send(`${t.user}:${t.ticket}\n`);
+    ping = setInterval(() => up.readyState === WebSocket.OPEN && up.send('2'), 30000);
+  });
+  up.on('message', (data) => {
+    let buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    if (!authed) {
+      if (buf.subarray(0, 2).toString() !== 'OK') {
+        say(ws, 'error', 'Proxmox refused the console login. API tokens are not always allowed to open consoles; see the README.');
+        return up.close();
+      }
+      authed = true;
+      say(ws, 'ready', kind === 'node' ? 'Proxmox host shell' : 'Console');
+      buf = buf.subarray(2);
+      if (!buf.length) return;
+    }
+    if (ws.readyState === WebSocket.OPEN) ws.send(buf, { binary: true });
+  });
+  up.on('close', () => { clearInterval(ping); say(ws, 'closed', 'The console ended'); ws.close(); });
+  up.on('error', (e) => { clearInterval(ping); say(ws, 'error', 'Proxmox would not open the console: ' + e.message); ws.close(); });
+  return {
+    write: (d) => authed && up.readyState === WebSocket.OPEN && up.send(Buffer.concat([Buffer.from(`0:${d.length}:`), d])),
+    resize: (cols, rows) => authed && up.readyState === WebSocket.OPEN && up.send(`1:${cols}:${rows}:`),
+    close: () => up.close(),
+  };
+}
+
+/* ---------- Demo shell ---------- */
+function demoShell(ws, what) {
+  say(ws, 'ready', what);
+  const prompt = `\r\n\x1b[38;5;208mdemo@${what.replace(/\s+/g, '-').toLowerCase()}\x1b[0m:~$ `;
+  let line = '';
+  ws.send(Buffer.from(`\x1b[2mThis is the demo. Nothing you type reaches a real machine.\x1b[0m${prompt}`), { binary: true });
+  const answers = { ls: 'bin  data  etc  home  var', whoami: 'demo', uptime: ' 19 days,  2:41,  load average: 0.84, 0.71, 0.66', help: 'Try: ls, whoami, uptime, date, exit' };
+  return {
+    write: (d) => {
+      for (const ch of d.toString('utf8')) {
+        if (ch === '\r') {
+          const cmd = line.trim();
+          line = '';
+          if (cmd === 'exit') { say(ws, 'closed', 'The shell ended'); return ws.close(); }
+          const out = cmd === '' ? '' : cmd === 'date' ? new Date().toString() : answers[cmd] || `${cmd.split(' ')[0]}: this is only a demo (try "help")`;
+          ws.send(Buffer.from((out ? `\r\n${out}` : '') + prompt), { binary: true });
+        } else if (ch === '\x7f') {
+          if (line) { line = line.slice(0, -1); ws.send(Buffer.from('\b \b'), { binary: true }); }
+        } else if (ch >= ' ') {
+          line += ch;
+          ws.send(Buffer.from(ch), { binary: true });
+        }
+      }
+    },
+    resize: () => {},
+    close: () => {},
+  };
+}
+
+export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed, audit }) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+  server.on('upgrade', (req, socket, head) => {
+    const u = new URL(req.url, 'http://x');
+    const refuse = (code, text) => { socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
+    if (u.pathname !== '/api/shell') return refuse(404, 'Not Found');
+    if (!hostAllowed(req)) return refuse(403, 'Forbidden');
+    // Browsers always send Origin on websockets; it must be this same site.
+    let originOk = false;
+    try {
+      originOk = new URL(req.headers.origin).host.toLowerCase() === String(req.headers.host || '').toLowerCase();
+    } catch {}
+    if (!originOk) return refuse(403, 'Forbidden');
+    if (!config.shell || config.readOnly) return refuse(403, 'Forbidden');
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const q = Object.fromEntries(u.searchParams);
+      const label = `${q.target}${q.id ? ' ' + q.id.slice(0, 12) : ''}${q.node ? ' ' + q.node : ''}${q.vmid ? ' ' + q.vmid : ''}`;
+      let session = null;
+      const pending = [];
+      ws.on('message', (data, isBinary) => {
+        if (!isBinary) {
+          try {
+            const m = JSON.parse(data.toString());
+            if (m.type === 'resize' && session) session.resize(Math.max(20, Math.min(400, m.cols | 0)), Math.max(5, Math.min(200, m.rows | 0)));
+          } catch {}
+          return;
+        }
+        if (session) session.write(data);
+        else if (pending.length < 64) pending.push(data);
+      });
+      ws.on('close', () => session && session.close());
+      (async () => {
+        if (config.demo) return demoShell(ws, q.target === 'docker' ? 'container' : q.target === 'tn' ? 'truenas' : 'proxmox');
+        if (q.target === 'tn') {
+          if (!tn) throw new Error('TrueNAS is not connected');
+          return truenasShell(ws, { tn, config });
+        }
+        if (q.target === 'docker') {
+          if (!dockerTarget) throw new Error('Docker is not connected');
+          return dockerShell(ws, { target: dockerTarget, id: q.id });
+        }
+        if (q.target === 'pve') {
+          if (!pve) throw new Error('Proxmox is not connected');
+          return proxmoxShell(ws, { pve, config, node: q.node, kind: q.kind === 'lxc' ? 'lxc' : q.kind === 'qemu' ? 'qemu' : 'node', vmid: q.vmid });
+        }
+        throw new Error('Unknown shell target');
+      })().then(
+        (s) => {
+          session = s;
+          audit(req, 'shell', `open ${label}`, 'ok');
+          for (const d of pending.splice(0)) s.write(d);
+        },
+        (e) => {
+          audit(req, 'shell', `open ${label}`, 'failed: ' + e.message);
+          say(ws, 'error', e.message);
+          ws.close();
+        }
+      );
+    });
+  });
+}

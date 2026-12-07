@@ -7,6 +7,7 @@ import { ago, bytes, duration, pct, toDate, when } from '../format.js';
 import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Switch, Table, useUI } from '../ui.jsx';
 
 import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
+import Term from '../Term.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
 
@@ -929,7 +930,7 @@ export function System() {
       eyebrow="TrueNAS"
       title="System & updates"
       lede="The TrueNAS machine itself."
-      actions={<><Btn onClick={() => power('system.reboot', 'Restart')}>Restart</Btn><Btn kind="danger" onClick={() => power('system.shutdown', 'Shut down')}>Shut down</Btn></>}
+      actions={<>{status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `Shell: ${i ? i.hostname : 'TrueNAS'}`, content: <Term params={{ target: 'tn' }} /> })}>Open shell</Btn>}<Btn onClick={() => power('system.reboot', 'Restart')}>Restart</Btn><Btn kind="danger" onClick={() => power('system.shutdown', 'Shut down')}>Shut down</Btn></>}
     >
       <div className="panel-grid">
         <div className="panel wide">

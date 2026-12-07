@@ -5,6 +5,7 @@ import { useLive } from '../hooks.js';
 import { ago, bytes, pct, when } from '../format.js';
 import { Btn, Facts, Loading, Page, Search, Status, Table, useUI } from '../ui.jsx';
 import { Ring, SERIES, Spark, StackBar } from '../charts.jsx';
+import Term from '../Term.jsx';
 
 const name = (c) => String((c.Names && c.Names[0]) || c.Id.slice(0, 12)).replace(/^\//, '');
 const project = (c) => (c.Labels && c.Labels['com.docker.compose.project']) || '';
@@ -80,6 +81,8 @@ function Details({ id }) {
 
 function StackCard({ title, plain, items, stats, reload, host, app, hasDocker }) {
   const ui = useUI();
+  const status = useContext(StatusCtx);
+  const shell = (c) => ui.view({ title: `Shell: ${name(c)}`, content: <Term params={{ target: 'docker', id: c.Id }} /> });
   const running = items.filter((c) => c.State === 'running');
   const bad = items.filter((c) => tone(c) === 'bad');
   const mem = running.reduce((a, c) => a + ((stats[c.Id] && stats[c.Id].mem) || 0), 0);
@@ -175,6 +178,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
             { label: 'Details', onClick: () => ui.view({ title: name(c), content: <Details id={c.Id} /> }) },
             { label: 'Logs', onClick: () => ui.view({ title: `Logs: ${name(c)}`, content: <Logs id={c.Id} /> }) },
             '-',
+            status.shell && c.State === 'running' && { label: 'Open a shell inside it', onClick: () => shell(c) },
             c.State !== 'running' && { label: 'Start', onClick: () => one(c, 'start', 'started') },
             c.State === 'running' && { label: 'Restart', onClick: () => one(c, 'restart', 'restarted') },
             c.State === 'running' && { label: 'Stop', onClick: () => one(c, 'stop', 'stopped') },
@@ -213,6 +217,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
             cell: (c) => (
               <div className="row-actions">
                 <Btn sm onClick={() => ui.view({ title: `Logs: ${name(c)}`, content: <Logs id={c.Id} /> })}>Logs</Btn>
+                {status.shell && c.State === 'running' && <Btn sm onClick={() => shell(c)}>Shell</Btn>}
                 {c.State === 'running' || c.State === 'restarting' ? (
                   <>
                     <Btn sm onClick={() => one(c, 'restart', 'restarted')}>Restart</Btn>

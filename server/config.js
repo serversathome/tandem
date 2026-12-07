@@ -19,6 +19,7 @@ export const config = {
   port: Number(env.PORT) || 8080,
   demo: bool(env.DEMO_MODE, false),
   readOnly: bool(env.READ_ONLY, false),
+  shell: bool(env.ENABLE_SHELL, false),
   allowedHosts: (env.ALLOWED_HOSTS || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())

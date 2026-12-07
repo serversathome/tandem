@@ -9,6 +9,7 @@ import { makeTrueNAS } from './truenas.js';
 import { makeMock } from './mock.js';
 import { dockerTarget, makeDocker } from './docker.js';
 import { makeVersionCheck } from './version.js';
+import { attachShell } from './shell.js';
 
 const VERSION = '0.1.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
@@ -18,6 +19,7 @@ const problems = { proxmox: null, truenas: null, docker: null };
 let pve = null;
 let tn = null;
 let docker = null;
+let dockerSock = null;
 
 if (config.demo) {
   const mock = makeMock();
@@ -46,7 +48,10 @@ if (config.demo) {
   if (config.docker.enabled) {
     try {
       const target = dockerTarget(config.docker.host);
-      if (target) docker = makeDocker(target);
+      if (target) {
+        docker = makeDocker(target);
+        dockerSock = target;
+      }
     } catch (e) {
       problems.docker = 'DOCKER_HOST is not valid: ' + e.message;
     }
@@ -166,7 +171,7 @@ async function handleCall(req, res) {
       if (!tn) return send(res, 503, { error: problems.truenas || 'TrueNAS is not configured.' });
       const method = String(body.method || '');
       if (!/^[a-z0-9_.]+$/i.test(method)) return send(res, 400, { error: 'Bad method' });
-      if (/^auth\.|^api_key\./.test(method)) return send(res, 403, { error: 'That method is not available through Tandem.' });
+      if (/^auth\.|^api_key\.|^core\.resize_shell/.test(method)) return send(res, 403, { error: 'That method is not available through Tandem.' });
       if (config.readOnly && !TN_READ.test(method)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
       const params = Array.isArray(body.params) ? body.params : [];
       if (TN_READ.test(method)) return send(res, 200, { data: await tn.call(method, params) });
@@ -214,7 +219,7 @@ function serveStatic(req, res, pathname) {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
       'Content-Security-Policy':
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        "default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     });
   });
 }
@@ -238,6 +243,7 @@ const server = http.createServer((req, res) => {
       update: versionCheck.state,
       demo: config.demo,
       readOnly: config.readOnly,
+      shell: (config.shell || config.demo) && !config.readOnly,
       proxmox: { configured: !!pve, problem: problems.proxmox, url: config.demo ? 'https://pve.demo:8006' : config.proxmox.url },
       docker: { configured: !!docker, problem: problems.docker },
       truenas: { configured: !!tn, problem: problems.truenas, url: config.demo ? 'https://nas.demo' : config.truenas.url },
@@ -249,8 +255,10 @@ const server = http.createServer((req, res) => {
   serveStatic(req, res, pathname);
 });
 
+attachShell(server, { config: { ...config, shell: config.shell || config.demo }, pve, tn, dockerTarget: dockerSock, hostAllowed, audit });
+
 server.listen(config.port, () => {
-  console.log(`Tandem ${VERSION} listening on :${config.port}${config.demo ? ' (DEMO MODE, fake data)' : ''}${config.readOnly ? ' (read-only)' : ''}`);
+  console.log(`Tandem ${VERSION} listening on :${config.port}${config.demo ? ' (DEMO MODE, fake data)' : ''}${config.readOnly ? ' (read-only)' : ''}${config.shell && !config.readOnly ? ' (shells ENABLED)' : ''}`);
   if (!config.demo) {
     console.log(`  Proxmox: ${pve ? config.proxmox.url : problems.proxmox || 'not configured'}`);
     console.log(`  TrueNAS: ${tn ? config.truenas.url : problems.truenas || 'not configured'}`);

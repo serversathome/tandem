@@ -12,6 +12,7 @@ services:
     environment:
       DEMO_MODE: ${DEMO_MODE:-false}
       READ_ONLY: ${READ_ONLY:-false}
+      ENABLE_SHELL: ${ENABLE_SHELL:-false}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
       PROXMOX_URL: ${PROXMOX_URL:-}
       PROXMOX_API_TOKEN: ${PROXMOX_API_TOKEN:-}
