@@ -85,6 +85,29 @@ function ThemeToggle() {
   );
 }
 
+const PALETTES = [
+  ['signal', 'Colours: by measurement'],
+  ['platform', 'Colours: by platform'],
+  ['health', 'Colours: by health level'],
+  ['ember', 'Colours: ember only'],
+];
+function PalettePick() {
+  const [pal, setPal] = useState(() => localStorage.getItem('tandem-palette') || 'signal');
+  useEffect(() => {
+    document.documentElement.dataset.palette = pal;
+    localStorage.setItem('tandem-palette', pal);
+  }, [pal]);
+  return (
+    <select className="palette-pick" value={pal} onChange={(e) => setPal(e.target.value)} aria-label="Colour palette">
+      {PALETTES.map(([id, label]) => (
+        <option key={id} value={id}>
+          {label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function NavGroup({ cls, title, items, route }) {
   return (
     <div className={`nav-group ${cls}`}>
@@ -145,6 +168,7 @@ export default function App() {
             {hasTn && <NavGroup cls="tn" title="TrueNAS" items={tnNav} route={route} />}
             {!hasTn && hasDocker && <NavGroup cls="tn" title="Docker" items={[['/docker', 'Apps']]} route={route} />}
             <div className="rail-foot">
+              <PalettePick />
               <ThemeToggle />
               <span className="muted small">v{status.version}</span>
             </div>

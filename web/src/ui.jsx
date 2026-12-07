@@ -83,11 +83,17 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint }) {
   );
 }
 
-export function Meter({ label, value, text, compact }) {
+const meterMetric = (label, metric) => {
+  if (metric) return metric;
+  const l = String(label || '').toLowerCase();
+  return /process|load/.test(l) ? 'cpu' : /memory/.test(l) ? 'mem' : /disk|space|storage/.test(l) ? 'disk' : '';
+};
+
+export function Meter({ label, value, text, compact, metric }) {
   const v = Math.max(0, Math.min(100, value || 0));
   const tone = v >= 92 ? 'bad' : v >= 80 ? 'warn' : '';
   return (
-    <div className={`meter ${tone} ${compact ? 'compact' : ''}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label || text}>
+    <div className={`meter ${tone} ${compact ? 'compact' : ''} m-${meterMetric(label, metric)} ${v >= 60 ? 'lvl-mid' : 'lvl-low'}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label || text}>
       <div className="meter-top">
         {label && <span className="lbl">{label}</span>}
         <span className="num">{text != null ? text : `${Math.round(v)}%`}</span>

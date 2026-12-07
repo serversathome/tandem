@@ -4,4 +4,7 @@
   if (q === 'light' || q === 'dark') localStorage.setItem('tandem-theme', q);
   var t = localStorage.getItem('tandem-theme');
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  var qp = new URLSearchParams(location.search).get('palette');
+  if (qp) localStorage.setItem('tandem-palette', qp);
+  document.documentElement.dataset.palette = localStorage.getItem('tandem-palette') || 'signal';
 })();

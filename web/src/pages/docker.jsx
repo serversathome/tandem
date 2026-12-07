@@ -178,7 +178,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
             cell: (c) => {
               const s = stats[c.Id];
               if (c.State !== 'running' || !s || s.cpu == null) return <span className="muted">-</span>;
-              return (<span className="spark-cell"><Spark values={s.hist.map((h) => h.cpu)} color="var(--accent)" /><b className="num">{s.cpu.toFixed(1)}%</b></span>);
+              return (<span className="spark-cell"><Spark values={s.hist.map((h) => h.cpu)} color="var(--m-cpu)" /><b className="num">{s.cpu.toFixed(1)}%</b></span>);
             },
           },
           {
@@ -186,7 +186,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
             cell: (c) => {
               const s = stats[c.Id];
               if (c.State !== 'running' || !s || s.mem == null) return <span className="muted">-</span>;
-              return (<span className="spark-cell"><Spark values={s.hist.map((h) => h.mem)} color="var(--series-7)" /><b className="num">{bytes(s.mem)}</b></span>);
+              return (<span className="spark-cell"><Spark values={s.hist.map((h) => h.mem)} color="var(--m-mem)" /><b className="num">{bytes(s.mem)}</b></span>);
             },
           },
           {
@@ -297,7 +297,7 @@ export function DockerApps({ scope = 'tn' }) {
                   {busiest.map((c) => (
                     <li key={c.Id}>
                       <span style={{ width: 150, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name(c)}</span>
-                      <span className="spark-cell grow" style={{ justifyContent: 'flex-end' }}><Spark values={stats[c.Id].hist.map((h) => h.cpu)} width={120} /><b className="num">{stats[c.Id].cpu.toFixed(1)}%</b></span>
+                      <span className="spark-cell grow" style={{ justifyContent: 'flex-end' }}><Spark values={stats[c.Id].hist.map((h) => h.cpu)} width={120} color="var(--m-cpu)" /><b className="num">{stats[c.Id].cpu.toFixed(1)}%</b></span>
                     </li>
                   ))}
                 </ul>

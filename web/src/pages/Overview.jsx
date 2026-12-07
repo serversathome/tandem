@@ -86,8 +86,8 @@ function ProxmoxHost() {
           <Ring label="Memory" value={pct(mem, maxmem)} sub={`${bytes(mem)} / ${bytes(maxmem)}`} />
           <Ring label="Storage" value={pct(storeUsed, storeTotal)} sub={`${bytes(storeUsed)} / ${bytes(storeTotal)}`} />
         </div>
-        <AreaChart title="Processor, last hour" times={rrd.map((x) => x.time * 1000)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--pve)', values: rrd.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} />
-        <AreaChart title="Network, last hour" times={rrd.map((x) => x.time * 1000)} format={rate} height={80} series={[{ name: 'In', color: 'var(--series-1)', values: rrd.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-2)', values: rrd.map((x) => x.netout) }]} />
+        <AreaChart title="Processor, last hour" times={rrd.map((x) => x.time * 1000)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: rrd.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} />
+        <AreaChart title="Network, last hour" times={rrd.map((x) => x.time * 1000)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: rrd.map((x) => x.netin) }, { name: 'Out', color: 'var(--m-net-out)', values: rrd.map((x) => x.netout) }]} />
         <div style={{ height: 14 }} />
         <div className="figures">
           <div className="figure"><b>{running.length}</b><span>running</span></div>
@@ -101,7 +101,7 @@ function ProxmoxHost() {
           {uniqueStores.map((s) => (
             <li key={s.id}>
               <span style={{ width: 130, fontWeight: 600 }}>{s.storage}</span>
-              <span className="grow"><Meter compact value={pct(s.disk, s.maxdisk)} text={`${bytes(s.disk)} / ${bytes(s.maxdisk)}`} /></span>
+              <span className="grow"><Meter compact metric="disk" value={pct(s.disk, s.maxdisk)} text={`${bytes(s.disk)} / ${bytes(s.maxdisk)}`} /></span>
             </li>
           ))}
         </ul>
@@ -161,8 +161,8 @@ function TrueNASHost() {
           {memAvail != null && <Ring label="Memory" value={pct(memTotal - memAvail, memTotal)} sub={`${bytes(memTotal - memAvail)} / ${bytes(memTotal)}`} />}
           <Ring label="Storage" value={pct(poolUsed, poolTotal)} sub={`${bytes(poolUsed)} / ${bytes(poolTotal)}`} />
         </div>
-        <AreaChart title="Processor, live" times={d.hist.map((x) => x.t)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--tn)', values: d.hist.map((x) => x.cpu) }]} />
-        <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--series-1)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--series-2)', values: d.hist.map((x) => x.tx) }]} />
+        <AreaChart title="Processor, live" times={d.hist.map((x) => x.t)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: d.hist.map((x) => x.cpu) }]} />
+        <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--m-net-out)', values: d.hist.map((x) => x.tx) }]} />
         <div style={{ height: 14 }} />
         <div className="figures">
           <div className="figure"><b>{d.pools.length}</b><span>pool{d.pools.length === 1 ? '' : 's'}</span></div>
@@ -176,7 +176,7 @@ function TrueNASHost() {
           {d.pools.map((p) => (
             <li key={p.name}>
               <span style={{ width: 130, fontWeight: 600 }}>{p.name}</span>
-              <span className="grow"><Meter compact value={pct(p.allocated, p.size)} text={`${bytes(p.allocated)} / ${bytes(p.size)}`} /></span>
+              <span className="grow"><Meter compact metric="disk" value={pct(p.allocated, p.size)} text={`${bytes(p.allocated)} / ${bytes(p.size)}`} /></span>
             </li>
           ))}
         </ul>

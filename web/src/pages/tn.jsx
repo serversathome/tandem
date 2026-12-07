@@ -666,9 +666,9 @@ export function System() {
             <Ring label="ZFS cache" value={pct(lastH.arc, lastH.memTotal)} sub={lastH.arc != null ? `${bytes(lastH.arc)} (given back when needed)` : ''} size={118} tone="scope" />
           </div>
         </div>
-        <div className="panel"><AreaChart title="Processor, live" times={ht} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--tn)', values: h.map((x) => x.cpu) }]} /></div>
-        <div className="panel"><AreaChart title="Network, live" times={ht} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: h.map((x) => x.rx) }, { name: 'Out', color: 'var(--series-2)', values: h.map((x) => x.tx) }]} /></div>
-        <div className="panel"><AreaChart title="Disk activity, live" times={ht} format={rate} series={[{ name: 'Read', color: 'var(--series-1)', values: h.map((x) => x.dr) }, { name: 'Write', color: 'var(--series-2)', values: h.map((x) => x.dw) }]} /></div>
+        <div className="panel"><AreaChart title="Processor, live" times={ht} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: h.map((x) => x.cpu) }]} /></div>
+        <div className="panel"><AreaChart title="Network, live" times={ht} format={rate} series={[{ name: 'In', color: 'var(--m-net-in)', values: h.map((x) => x.rx) }, { name: 'Out', color: 'var(--m-net-out)', values: h.map((x) => x.tx) }]} /></div>
+        <div className="panel"><AreaChart title="Disk activity, live" times={ht} format={rate} series={[{ name: 'Read', color: 'var(--m-io-r)', values: h.map((x) => x.dr) }, { name: 'Write', color: 'var(--m-io-w)', values: h.map((x) => x.dw) }]} /></div>
       </div>
       <Loading state={info}>
         {i && (

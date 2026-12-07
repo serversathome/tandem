@@ -3,10 +3,21 @@ import React, { useId, useRef, useState } from 'react';
 /* Hand-drawn SVG charts. No chart library, so they inherit the theme and
    stay tiny. Text is always in ink colours; colour only marks identity. */
 
+// Which kind of measurement a gauge shows, worked out from its label when not given.
+export function metricOf(label, metric) {
+  if (metric) return metric;
+  const l = String(label || '').toLowerCase();
+  if (/process|load|cpu/.test(l)) return 'cpu';
+  if (/memory|cache|swap/.test(l)) return 'mem';
+  if (/storage|disk|used|space/.test(l)) return 'disk';
+  return '';
+}
+export const levelOf = (v) => (v >= 60 ? 'lvl-mid' : 'lvl-low');
+
 export const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)'];
 
 /* ---------- Ring gauge ---------- */
-export function Ring({ value, label, text, sub, size = 132, tone }) {
+export function Ring({ value, label, text, sub, size = 132, tone, metric }) {
   const id = useId().replace(/:/g, '');
   const v = Math.max(0, Math.min(100, value || 0));
   const stroke = Math.round(size * 0.1);
@@ -14,7 +25,7 @@ export function Ring({ value, label, text, sub, size = 132, tone }) {
   const c = 2 * Math.PI * r;
   const auto = tone || (v >= 92 ? 'bad' : v >= 80 ? 'warn' : 'scope');
   return (
-    <div className={`ring ring-${auto}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label} title={`${label}: ${text != null ? text : Math.round(v) + '%'}${sub ? ` (${sub})` : ''}`}>
+    <div className={`ring ring-${auto} ring-${metricOf(label, metric)} ${levelOf(v)}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label} title={`${label}: ${text != null ? text : Math.round(v) + '%'}${sub ? ` (${sub})` : ''}`}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <defs>
           <linearGradient id={`g${id}`} x1="0" y1="0" x2="1" y2="1">

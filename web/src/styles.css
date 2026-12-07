@@ -517,3 +517,69 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); }
 
 .dlg-body { max-height: calc(100vh - 190px); overflow-y: auto; }
 .catalog-meta { display: inline-flex; gap: 6px; align-items: center; margin-left: 10px; vertical-align: middle; }
+
+
+/* ================= Colour palettes =================
+   What each metric looks like is a variable, so the whole app can be
+   re-coloured by switching data-palette on <html>. light-dark() picks the
+   right value for the active theme. */
+:root {
+  /* "ember": the single-accent brand look */
+  --m-cpu: var(--accent); --m-mem: var(--warm); --m-disk: var(--accent);
+  --m-net-in: var(--accent); --m-net-out: var(--warm); --m-io-r: var(--accent); --m-io-w: var(--warm);
+}
+
+/* "signal": every kind of measurement has its own colour, everywhere */
+:root[data-palette='signal'], :root[data-palette='health'] {
+  --m-cpu: light-dark(#2a78d6, #4c9bf5);
+  --m-mem: light-dark(#6250d6, #a08bff);
+  --m-disk: light-dark(#0e9f8a, #2fd0b5);
+  --m-net-in: light-dark(#1a8fc4, #38bdf8);
+  --m-net-out: light-dark(#d1467f, #f472b6);
+  --m-io-r: light-dark(#c98a00, #ffc96b);
+  --m-io-w: light-dark(#e8651a, #ff7e3c);
+  --series-1: light-dark(#2a78d6, #4c9bf5); --series-2: light-dark(#eb6834, #ff7e3c); --series-3: light-dark(#1baf7a, #2fd0b5);
+  --series-4: light-dark(#eda100, #ffc96b); --series-5: light-dark(#e87ba4, #f472b6); --series-6: light-dark(#008300, #7ec88c);
+  --series-7: light-dark(#6250d6, #a08bff);
+}
+
+/* "platform": Proxmox is orange, TrueNAS is blue, and everything on a
+   page wears its platform's colour */
+:root[data-palette='platform'] {
+  --pve: light-dark(#e8651a, #ff7e3c); --pve-2: light-dark(#ff9660, #ffae83);
+  --tn: light-dark(#1a8fc4, #38bdf8); --tn-2: light-dark(#5cc3ee, #8ad8fb);
+  --warm: light-dark(#1a8fc4, #38bdf8);
+  --m-net-in: light-dark(#0e9f8a, #2fd0b5); --m-net-out: light-dark(#6250d6, #a08bff);
+  --m-io-r: light-dark(#0e9f8a, #2fd0b5); --m-io-w: light-dark(#6250d6, #a08bff);
+  --series-1: light-dark(#2a78d6, #4c9bf5); --series-2: light-dark(#eb6834, #ff7e3c); --series-3: light-dark(#1baf7a, #2fd0b5);
+  --series-4: light-dark(#eda100, #ffc96b); --series-5: light-dark(#e87ba4, #f472b6); --series-6: light-dark(#008300, #7ec88c);
+  --series-7: light-dark(#6250d6, #a08bff);
+}
+:root[data-palette='platform'] .pve-scope { --m-cpu: var(--pve); --m-mem: var(--pve); --m-disk: var(--pve); }
+:root[data-palette='platform'] .tn-scope { --m-cpu: var(--tn); --m-mem: var(--tn); --m-disk: var(--tn); }
+:root[data-palette='platform'] .nav-group.tn a.on { box-shadow: inset 3px 0 0 var(--tn); }
+:root[data-palette='platform'] .host.tn-scope::before { background: linear-gradient(90deg, var(--tn), transparent); }
+
+/* metric colours on gauges, bars */
+.ring.ring-scope.ring-cpu .ring-a { stop-color: var(--m-cpu); }
+.ring.ring-scope.ring-cpu .ring-b { stop-color: color-mix(in srgb, var(--m-cpu) 65%, white); }
+.ring.ring-scope.ring-mem .ring-a { stop-color: var(--m-mem); }
+.ring.ring-scope.ring-mem .ring-b { stop-color: color-mix(in srgb, var(--m-mem) 65%, white); }
+.ring.ring-scope.ring-disk .ring-a { stop-color: var(--m-disk); }
+.ring.ring-scope.ring-disk .ring-b { stop-color: color-mix(in srgb, var(--m-disk) 65%, white); }
+.meter.m-cpu:not(.warn):not(.bad) .meter-bar i { background: linear-gradient(90deg, var(--m-cpu), color-mix(in srgb, var(--m-cpu) 65%, white)); box-shadow: 0 0 12px color-mix(in srgb, var(--m-cpu) 55%, transparent); }
+.meter.m-mem:not(.warn):not(.bad) .meter-bar i { background: linear-gradient(90deg, var(--m-mem), color-mix(in srgb, var(--m-mem) 65%, white)); box-shadow: 0 0 12px color-mix(in srgb, var(--m-mem) 55%, transparent); }
+.meter.m-disk:not(.warn):not(.bad) .meter-bar i { background: linear-gradient(90deg, var(--m-disk), color-mix(in srgb, var(--m-disk) 65%, white)); box-shadow: 0 0 12px color-mix(in srgb, var(--m-disk) 55%, transparent); }
+
+/* "health": gauges and bars are coloured by how full they are, like a
+   traffic light; graphs keep the per-metric colours of "signal" */
+:root[data-palette='health'] { --lvl-low: light-dark(#2e9150, #4fd18b); --lvl-mid: light-dark(#8a9a00, #d6dc54); --warn: light-dark(#d97a00, #ff9a3c); --bad: light-dark(#d0453a, #ff5d5d); }
+:root[data-palette='health'] .ring.ring-scope.lvl-low .ring-a, :root[data-palette='health'] .ring.ring-scope.lvl-low .ring-b { stop-color: var(--lvl-low); }
+:root[data-palette='health'] .ring.ring-scope.lvl-mid .ring-a, :root[data-palette='health'] .ring.ring-scope.lvl-mid .ring-b { stop-color: var(--lvl-mid); }
+:root[data-palette='health'] .meter.lvl-low:not(.warn):not(.bad) .meter-bar i { background: var(--lvl-low); box-shadow: 0 0 12px color-mix(in srgb, var(--lvl-low) 55%, transparent); }
+:root[data-palette='health'] .meter.lvl-mid:not(.warn):not(.bad) .meter-bar i { background: var(--lvl-mid); box-shadow: 0 0 12px color-mix(in srgb, var(--lvl-mid) 55%, transparent); }
+:root[data-palette='health'] .ring-warn .ring-a, :root[data-palette='health'] .ring-warn .ring-b { stop-color: var(--warn); }
+
+.palette-pick { font: inherit; font-size: 12px; padding: 5px 8px; border-radius: 999px; border: 1px solid var(--glass-border); background: var(--glass-soft); color: var(--ink-2); max-width: 100%; }
+.palette-pick option { color: #191512; background: #fff; }
+.rail-foot { flex-wrap: wrap; }
