@@ -107,6 +107,19 @@ export function makeMock() {
     return { cpu: wobble(0.08 + run.reduce((a, g) => a + g.cpuBase * g.cores, 0) / 16, 0.03), maxcpu: 16, mem: 5 * GB + run.reduce((a, g) => a + g.maxmem * g.memUse, 0), maxmem: 64 * GB, uptime: now() - boot };
   };
 
+  // Smooth fake history: a slow wave plus noise, stable between calls.
+  const wave = (t, base, amp, period, phase = 0) => Math.max(0, base + amp * Math.sin(t / period + phase) + amp * 0.35 * Math.sin(t / (period / 3.7) + phase * 2) + (Math.sin(t * 12.9898 + phase) * 43758.5453 % 1) * amp * 0.12);
+  const rrd = (seed, kind) => {
+    const out = [];
+    const end = Math.floor(now() / 60) * 60;
+    for (let i = 59; i >= 0; i--) {
+      const t = end - i * 60;
+      if (kind === 'node') out.push({ time: t, cpu: wave(t, 0.17, 0.07, 900, seed) , maxcpu: 16, memused: (17 + wave(t, 0, 1.2, 1500, seed)) * GB, memtotal: 64 * GB, netin: wave(t, 2.2e6, 1.6e6, 700, seed), netout: wave(t, 0.9e6, 0.7e6, 500, seed + 1), iowait: wave(t, 0.012, 0.01, 800, seed + 2) });
+      else out.push({ time: t, cpu: wave(t, seed.cpuBase, seed.cpuBase * 0.6, 800, seed.vmid), maxcpu: seed.cores, mem: seed.maxmem * (seed.memUse + wave(t, 0, 0.03, 1300, seed.vmid) - 0.015), maxmem: seed.maxmem, netin: wave(t, 3e5, 2.5e5, 600, seed.vmid), netout: wave(t, 1.2e5, 1e5, 450, seed.vmid + 3), diskread: wave(t, 2e5, 2e5, 900, seed.vmid + 5), diskwrite: wave(t, 4e5, 3e5, 700, seed.vmid + 7) });
+    }
+    return out;
+  };
+
   function pveRequest(method, path, body) {
     body = body || {};
     const seg = path.split('/').filter(Boolean).map(decodeURIComponent);
@@ -143,6 +156,7 @@ export function makeMock() {
     if (r === 'status' && method === 'GET') {
       return { cpu: n.cpu, uptime: n.uptime, pveversion: 'pve-manager/9.3.1/4cbab754a7da645d', 'current-kernel': { release: '7.0.14-30-pve', sysname: 'Linux' }, loadavg: ['0.84', '0.71', '0.66'], memory: { used: n.mem, total: n.maxmem, free: n.maxmem - n.mem }, rootfs: { used: 31 * GB, total: 94 * GB }, cpuinfo: { model: 'AMD Ryzen 7 5700G', cpus: 16, cores: 8, sockets: 1 } };
     }
+    if (r === 'rrddata') return rrd(1, 'node');
     if (r === 'status' && method === 'POST') return null;
     if (r === 'tasks' && method === 'GET') {
       let list = tasks;
@@ -192,6 +206,7 @@ export function makeMock() {
         guests.splice(guests.indexOf(g), 1);
         return addTask(`${p}destroy`, g.vmid, { dur: 2 });
       }
+      if (sub === 'rrddata') return g.status === 'running' ? rrd(g, 'guest') : [];
       if (sub === 'status/current') return live(g);
       if (sub === 'config' && method === 'GET') {
         const common = { cores: g.cores, onboot: g.onboot, ostype: g.ostype, description: g.description, net0: type === 'qemu' ? `virtio=BC:24:11:${String(g.vmid).padStart(6, '0').match(/../g).join(':')},bridge=vmbr0` : `name=eth0,bridge=vmbr0,ip=dhcp,hwaddr=BC:24:11:${String(g.vmid).padStart(6, '0').match(/../g).join(':')}` };
@@ -348,6 +363,15 @@ export function makeMock() {
     'system.info': () => ({ hostname: 'truenas', version: '25.10.8', system_manufacturer: 'Supermicro', system_product: 'X11SCL-F', model: 'Intel(R) Xeon(R) E-2236 CPU @ 3.40GHz', cores: 12, physical_cores: 6, physmem: 64 * GB, ecc_memory: true, uptime_seconds: now() - boot + 4000, timezone: 'America/New_York', loadavg: [wobble(1.1, 0.4), 0.9, 0.8] }),
     'tandem.realtime': () => ({ cpu: { cpu: { usage: wobble(14, 8) } }, memory: { physical_memory_total: 64 * GB, physical_memory_available: 64 * GB * wobble(0.38, 0.02), arc_size: 28 * GB } }),
     'interface.query': () => [{ name: 'eno1', aliases: [{ type: 'INET', address: '192.168.1.20', netmask: 24 }], state: { aliases: [{ type: 'INET', address: '192.168.1.20', netmask: 24 }] } }],
+    'tandem.history': () => {
+      const out = [];
+      const end = Date.now();
+      for (let i = 149; i >= 0; i--) {
+        const t = (end - i * 2000) / 1000;
+        out.push({ t: t * 1000, cpu: wave(t, 14, 9, 40, 2), mem: (39 + wave(t, 0, 0.8, 90, 4)) * GB, memTotal: 64 * GB, arc: 28 * GB, rx: wave(t, 4e6, 3.5e6, 30, 6), tx: wave(t, 9e6, 8e6, 45, 8), dr: wave(t, 2.5e7, 2e7, 35, 10), dw: wave(t, 8e6, 7e6, 25, 12) });
+      }
+      return out;
+    },
     'pool.query': () => pools,
     'pool.scrub.scrub': (name, action) => {
       const p = pools.find((x) => x.name === name);

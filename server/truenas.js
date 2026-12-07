@@ -33,6 +33,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
   let nextId = 1;
   const pending = new Map();
   let realtime = null;
+  const history = []; // rolling samples built from reporting.realtime events
 
   function raw(method, params = [], timeoutMs = 60000) {
     return new Promise((resolve, reject) => {
@@ -91,6 +92,23 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
           } else p.resolve(m.result);
         } else if (m.method === 'collection_update' && m.params && m.params.collection === 'reporting.realtime') {
           realtime = m.params.fields || null;
+          const f = realtime;
+          if (f) {
+            const sum = (obj, key) => Object.values(obj || {}).reduce((a, x) => a + (Number(x && x[key]) || 0), 0);
+            const mem = f.memory || {};
+            history.push({
+              t: Date.now(),
+              cpu: f.cpu && f.cpu.cpu ? f.cpu.cpu.usage : null,
+              mem: mem.physical_memory_total != null && mem.physical_memory_available != null ? mem.physical_memory_total - mem.physical_memory_available : null,
+              memTotal: mem.physical_memory_total || null,
+              arc: mem.arc_size != null ? mem.arc_size : null,
+              rx: sum(f.interfaces, 'received_bytes_rate'),
+              tx: sum(f.interfaces, 'sent_bytes_rate'),
+              dr: f.disks ? Number(f.disks.read_bytes) || 0 : null,
+              dw: f.disks ? Number(f.disks.write_bytes) || 0 : null,
+            });
+            if (history.length > 300) history.shift();
+          }
         }
       });
       s.on('close', () => {
@@ -111,10 +129,10 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
   }
 
   async function call(method, params = []) {
-    if (method === 'tandem.realtime') {
+    if (method === 'tandem.realtime' || method === 'tandem.history') {
       if (!ready) await connect();
       else await ready;
-      return realtime;
+      return method === 'tandem.history' ? history : realtime;
     }
     if (!ready) await connect();
     else await ready;

@@ -1,0 +1,215 @@
+import React, { useId, useRef, useState } from 'react';
+
+/* Hand-drawn SVG charts. No chart library, so they inherit the theme and
+   stay tiny. Text is always in ink colours; colour only marks identity. */
+
+export const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)'];
+
+/* ---------- Ring gauge ---------- */
+export function Ring({ value, label, text, sub, size = 132, tone }) {
+  const id = useId().replace(/:/g, '');
+  const v = Math.max(0, Math.min(100, value || 0));
+  const stroke = Math.round(size * 0.1);
+  const r = (size - stroke) / 2 - 4;
+  const c = 2 * Math.PI * r;
+  const auto = tone || (v >= 92 ? 'bad' : v >= 80 ? 'warn' : 'scope');
+  return (
+    <div className={`ring ring-${auto}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label} title={`${label}: ${text != null ? text : Math.round(v) + '%'}${sub ? ` (${sub})` : ''}`}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <defs>
+          <linearGradient id={`g${id}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" className="ring-a" />
+            <stop offset="1" className="ring-b" />
+          </linearGradient>
+          <filter id={`f${id}`} x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="3.5" />
+          </filter>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" className="ring-track" strokeWidth={stroke} />
+        <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#g${id})`} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${(c * v) / 100} ${c}`} filter={`url(#f${id})`} opacity="0.55" className="ring-arc" />
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#g${id})`} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${(c * v) / 100} ${c}`} className="ring-arc" />
+        </g>
+      </svg>
+      <div className="ring-center" style={{ height: size }}>
+        <b>{text != null ? text : `${Math.round(v)}%`}</b>
+        <span>{label}</span>
+      </div>
+      {sub && <div className="ring-sub num">{sub}</div>}
+    </div>
+  );
+}
+
+/* ---------- Area / line chart with hover ---------- */
+// series: [{ name, color, values: [number|null] }], times: [ms], format(v) -> string
+export function AreaChart({ title, series, times, format = (v) => String(v), max, height = 110, empty = 'Collecting data…' }) {
+  const id = useId().replace(/:/g, '');
+  const box = useRef(null);
+  const [hover, setHover] = useState(null);
+  const n = times ? times.length : 0;
+  const W = 600;
+  const H = height;
+  const pad = 6;
+  const all = series.flatMap((s) => s.values.filter((v) => v != null && isFinite(v)));
+  const top = max != null ? max : Math.max(1e-9, ...all) * 1.15;
+  const x = (i) => (n <= 1 ? 0 : (i / (n - 1)) * W);
+  const y = (v) => H - pad - (Math.max(0, Math.min(top, v)) / top) * (H - pad * 2);
+  const path = (vals) => {
+    let d = '';
+    let pen = false;
+    vals.forEach((v, i) => {
+      if (v == null || !isFinite(v)) {
+        pen = false;
+        return;
+      }
+      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)} `;
+      pen = true;
+    });
+    return d;
+  };
+  const area = (vals) => {
+    const idx = vals.map((v, i) => (v != null && isFinite(v) ? i : -1)).filter((i) => i >= 0);
+    if (idx.length < 2) return '';
+    return `${path(vals)}L${x(idx[idx.length - 1]).toFixed(1)},${H} L${x(idx[0]).toFixed(1)},${H} Z`;
+  };
+  const onMove = (e) => {
+    if (!box.current || n < 2) return;
+    const r = box.current.getBoundingClientRect();
+    const i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width) * (n - 1))));
+    setHover(i);
+  };
+  const last = (vals) => {
+    for (let i = vals.length - 1; i >= 0; i--) if (vals[i] != null && isFinite(vals[i])) return vals[i];
+    return null;
+  };
+  const shown = hover != null ? hover : null;
+  return (
+    <div className="chart">
+      <div className="chart-head">
+        <span className="chart-title">{title}</span>
+        <span className="chart-legend">
+          {series.map((s) => (
+            <span key={s.name} className="chart-key">
+              <i style={{ background: s.color }} />
+              {series.length > 1 && <span className="muted">{s.name}</span>}
+              <b className="num">{(shown != null ? s.values[shown] : last(s.values)) != null ? format(shown != null ? s.values[shown] : last(s.values)) : '-'}</b>
+            </span>
+          ))}
+        </span>
+      </div>
+      {n < 2 ? (
+        <div className="chart-empty" style={{ height }}>{empty}</div>
+      ) : (
+        <div className="chart-plot" ref={box} style={{ height }} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" width="100%" height={height} aria-hidden="true">
+            <defs>
+              {series.map((s, k) => (
+                <linearGradient key={k} id={`a${id}${k}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor={s.color} stopOpacity="0.38" />
+                  <stop offset="1" stopColor={s.color} stopOpacity="0" />
+                </linearGradient>
+              ))}
+            </defs>
+            {[0.25, 0.5, 0.75].map((g) => (
+              <line key={g} x1="0" x2={W} y1={pad + g * (H - pad * 2)} y2={pad + g * (H - pad * 2)} className="chart-grid" vectorEffect="non-scaling-stroke" />
+            ))}
+            {series.map((s, k) => (
+              <g key={s.name}>
+                <path d={area(s.values)} fill={`url(#a${id}${k})`} />
+                <path d={path(s.values)} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              </g>
+            ))}
+          </svg>
+          {shown != null && (
+            <>
+              <div className="chart-cursor" style={{ left: `${(shown / (n - 1)) * 100}%` }} />
+              {series.map((s) =>
+                s.values[shown] != null ? <div key={s.name} className="chart-dot" style={{ left: `${(shown / (n - 1)) * 100}%`, top: y(s.values[shown]), background: s.color }} /> : null
+              )}
+              <div className="chart-tip" style={(shown / (n - 1)) > 0.6 ? { right: `${100 - (shown / (n - 1)) * 100}%`, marginRight: 10 } : { left: `${(shown / (n - 1)) * 100}%`, marginLeft: 10 }}>
+                {new Date(times[shown]).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: times[n - 1] - times[0] < 20 * 60000 ? '2-digit' : undefined })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      <div className="chart-axis">
+        <span>{n > 1 ? new Date(times[0]).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+        <span className="muted">peak {all.length ? format(Math.max(...all)) : '-'}</span>
+        <span>{n > 1 ? 'now' : ''}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Segmented bar: what a whole is made of ---------- */
+// segments: [{ label, value, color }]; total is the full width (free space shows as track).
+export function StackBar({ segments, total, format = (v) => String(v), freeLabel = 'Free' }) {
+  const [hover, setHover] = useState(null);
+  const used = segments.reduce((a, s) => a + s.value, 0);
+  const whole = Math.max(total || used, used, 1e-9);
+  return (
+    <div className="stack">
+      <div className="stack-bar" role="img" aria-label={segments.map((s) => `${s.label} ${format(s.value)}`).join(', ')}>
+        {segments.map((s, i) => (
+          <i
+            key={s.label}
+            title={`${s.label}: ${format(s.value)} (${((s.value / whole) * 100).toFixed(1)}%)`}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+            style={{ width: `${(s.value / whole) * 100}%`, background: s.color, opacity: hover == null || hover === i ? 1 : 0.4 }}
+          />
+        ))}
+      </div>
+      <div className="stack-legend">
+        {segments.map((s, i) => (
+          <span key={s.label} className="chart-key" style={{ opacity: hover == null || hover === i ? 1 : 0.5 }} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+            <i style={{ background: s.color }} />
+            <span>{s.label}</span>
+            <b className="num">{format(s.value)}</b>
+          </span>
+        ))}
+        {total > used && (
+          <span className="chart-key">
+            <i className="stack-free" />
+            <span>{freeLabel}</span>
+            <b className="num">{format(total - used)}</b>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Drive bays: one tile per disk in a pool ---------- */
+// groups: [{ title, status, disks: [{ name, model, size, temp, status }] }]
+export function DriveBays({ groups }) {
+  return (
+    <div className="bays">
+      {groups.map((g, gi) => (
+        <div className="bay-group" key={gi}>
+          <div className="bay-title">{g.title}</div>
+          <div className="bay-row">
+            {g.disks.map((d) => {
+              const tone = d.status && d.status !== 'ONLINE' ? 'bad' : d.temp != null && d.temp >= 50 ? 'warn' : 'good';
+              const heat = d.temp != null ? Math.max(0, Math.min(100, ((d.temp - 20) / 40) * 100)) : null;
+              return (
+                <div className={`bay bay-${tone}`} key={d.name} title={`${d.name}${d.model ? ` · ${d.model}` : ''}${d.temp != null ? ` · ${d.temp} °C` : ''} · ${d.status === 'ONLINE' || !d.status ? 'healthy' : String(d.status).toLowerCase()}`}>
+                  <div className="bay-top">
+                    <span className="bay-led" />
+                    <span className="bay-name">{d.name}</span>
+                  </div>
+                  <div className="bay-size num">{d.size || ''}</div>
+                  <div className="bay-heat" aria-hidden="true">
+                    {heat != null && <i style={{ width: `${heat}%` }} />}
+                  </div>
+                  <div className="bay-temp num">{d.temp != null ? `${d.temp} °C` : 'no sensor'}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

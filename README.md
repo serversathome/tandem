@@ -27,7 +27,8 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 - Apps (start/stop), services (start/stop, start at boot), alerts (dismiss/restore)
 - System info, update availability, recent jobs, restart / shut down
 
-Light and dark themes (follows your system, or pick one). No external fonts, scripts or
+Glass-style interface with live charts (ring gauges, history graphs, storage breakdowns,
+drive bays), in light and dark themes (follows your system, or pick one). No external fonts, scripts or
 trackers: it works on an offline LAN.
 
 ## Quick start
@@ -108,4 +109,4 @@ replacement, certificates, network settings. Use the native UI for those for now
 ## Development
 
 `server/` is a small dependency-light Node service (only `ws`). `web/` is React + Vite with
-hand-written CSS. `docker compose up --build` with `DEMO_MODE=true` is the fastest loop.
+hand-written CSS and hand-drawn SVG charts (no UI or chart library). `docker compose up --build` with `DEMO_MODE=true` is the fastest loop.

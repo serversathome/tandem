@@ -6,6 +6,10 @@ import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, toDate, when } from '../format.js';
 import { Btn, Facts, Loading, Meter, Page, Section, Status, Switch, Table, useUI } from '../ui.jsx';
 
+import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
+
+const rate = (v) => `${bytes(v)}/s`;
+
 /* ---------- helpers ---------- */
 
 const parsed = (p) => (p && typeof p === 'object' ? (p.parsed != null ? p.parsed : p.value) : p);
@@ -65,6 +69,27 @@ export function Pools() {
     return list.map((d) => ({ ...d, temp: temps ? temps[d.name] : null })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }, [], 30000);
 
+  const dsets = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, retrieve_children: false, properties: ['used'] } }), [], 60000);
+  const diskMap = Object.fromEntries((disks.data || []).map((d) => [d.name, d]));
+  const breakdown = (pool) => {
+    const kids = (dsets.data || []).filter((d) => d.id.startsWith(pool.name + '/') && d.id.split('/').length === 2).map((d) => ({ label: d.id.split('/')[1], value: parsed(d.used) || 0 })).sort((a, b) => b.value - a.value);
+    const shown = kids.slice(0, 6).map((k, i) => ({ ...k, color: SERIES[i] }));
+    const rest = kids.slice(6).reduce((a, k) => a + k.value, 0);
+    if (rest > 0) shown.push({ label: `${kids.length - 6} more`, value: rest, color: 'var(--muted)' });
+    return shown;
+  };
+  const bays = (pool) =>
+    ['data', 'special', 'cache', 'log', 'spare', 'dedup'].flatMap((kind) =>
+      ((pool.topology && pool.topology[kind]) || []).map((v) => ({
+        title: `${kind === 'data' ? '' : kind + ': '}${VDEV_WORD[v.type] || v.type}`,
+        disks: leafDisks(v).map((l) => {
+          const name = l.disk || l.name;
+          const info = diskMap[name] || {};
+          return { name, status: l.status, model: info.model, temp: info.temp, size: info.size ? bytes(info.size, 0) : '' };
+        }),
+      }))
+    );
+
   const scrub = async (p) => {
     const running = p.scan && p.scan.state === 'SCANNING';
     const ok = await ui.confirm(
@@ -88,17 +113,22 @@ export function Pools() {
               title={p.name}
               actions={<Btn onClick={() => scrub(p)}>{p.scan && p.scan.state === 'SCANNING' ? 'Stop check' : 'Check for errors'}</Btn>}
             >
-              <div className="host-meters" style={{ gridTemplateColumns: 'minmax(160px, 1fr) minmax(220px, 2fr) minmax(200px, 2fr)' }}>
+              <div className="panel panel-split">
+                <Ring label="used" value={pct(p.allocated, p.size)} sub={`${bytes(p.allocated)} / ${bytes(p.size)}`} size={140} />
                 <div>
-                  <Status tone={poolTone(p)}>{p.status === 'ONLINE' && !p.healthy ? 'Needs attention' : POOL_WORD[p.status] || p.status}</Status>
-                  {p.status_detail && <div className="muted small" style={{ marginTop: 4 }}>{p.status_detail}</div>}
-                </div>
-                <Meter label="Space used" value={pct(p.allocated, p.size)} text={`${bytes(p.allocated)} / ${bytes(p.size)}`} />
-                <div>
-                  <div className="meter-top"><span className="lbl">Error check (scrub)</span></div>
-                  <div>{scrubLine(p.scan)}</div>
+                  <div style={{ display: 'flex', gap: '8px 28px', flexWrap: 'wrap', marginBottom: 16 }}>
+                    <Status tone={poolTone(p)}>{p.status === 'ONLINE' && !p.healthy ? 'Needs attention' : POOL_WORD[p.status] || p.status}</Status>
+                    <span className="muted">{scrubLine(p.scan)}</span>
+                  </div>
+                  <div className="panel-title">What is using the space</div>
+                  <StackBar segments={breakdown(p)} total={p.size} format={bytes} />
                 </div>
               </div>
+              <div className="panel">
+                <div className="panel-title">Drives in this pool</div>
+                <DriveBays groups={bays(p)} />
+              </div>
+              <div style={{ height: 16 }} />
               <Table
                 rows={vdevs}
                 rowKey={(v) => v.guid || v.name}
@@ -592,6 +622,10 @@ export function System() {
   const info = useLive(() => tn('system.info'), [], 15000);
   const upd = useLive(() => tn('update.status').catch(() => null), [], 0);
   const jobs = useLive(() => tn('core.get_jobs', [], { order_by: ['-id'], limit: 30 }), [], 5000);
+  const hist = useLive(() => tn('tandem.history'), [], 4000);
+  const h = hist.data || [];
+  const ht = h.map((x) => x.t);
+  const lastH = h[h.length - 1] || {};
   const i = info.data;
   const newV = upd.data && upd.data.status && upd.data.status.new_version;
 
@@ -624,6 +658,18 @@ export function System() {
       lede="The TrueNAS machine itself."
       actions={<><Btn onClick={() => power('system.reboot', 'Restart')}>Restart</Btn><Btn kind="danger" onClick={() => power('system.shutdown', 'Shut down')}>Shut down</Btn></>}
     >
+      <div className="panel-grid">
+        <div className="panel">
+          <div className="rings" style={{ padding: 0 }}>
+            <Ring label="Processor" value={lastH.cpu || 0} sub={i ? `${i.cores} threads` : ''} size={118} />
+            <Ring label="Memory" value={pct(lastH.mem, lastH.memTotal)} sub={lastH.memTotal ? `${bytes(lastH.mem)} / ${bytes(lastH.memTotal)}` : ''} size={118} />
+            <Ring label="ZFS cache" value={pct(lastH.arc, lastH.memTotal)} sub={lastH.arc != null ? `${bytes(lastH.arc)} (given back when needed)` : ''} size={118} tone="scope" />
+          </div>
+        </div>
+        <div className="panel"><AreaChart title="Processor, live" times={ht} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--tn)', values: h.map((x) => x.cpu) }]} /></div>
+        <div className="panel"><AreaChart title="Network, live" times={ht} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: h.map((x) => x.rx) }, { name: 'Out', color: 'var(--series-3)', values: h.map((x) => x.tx) }]} /></div>
+        <div className="panel"><AreaChart title="Disk activity, live" times={ht} format={rate} series={[{ name: 'Read', color: 'var(--series-4)', values: h.map((x) => x.dr) }, { name: 'Write', color: 'var(--series-5)', values: h.map((x) => x.dw) }]} /></div>
+      </div>
       <Loading state={info}>
         {i && (
           <Facts

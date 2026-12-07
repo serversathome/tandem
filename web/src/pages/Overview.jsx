@@ -5,6 +5,9 @@ import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct } from '../format.js';
 import { Loading, Meter, Page, Section, Status, Table } from '../ui.jsx';
 import { nasDependents } from '../links.js';
+import { AreaChart, Ring } from '../charts.jsx';
+
+const rate = (v) => `${bytes(v)}/s`;
 import { ALERT_TONE } from './tn.jsx';
 
 function Attention({ items, allClear }) {
@@ -34,8 +37,12 @@ function ProxmoxHost() {
     const [res, tasks] = await Promise.all([pve.get('/cluster/resources'), pve.get('/cluster/tasks').catch(() => [])]);
     const nodes = res.filter((r) => r.type === 'node');
     const first = nodes[0];
-    const detail = first && first.status === 'online' ? await pve.get(`/nodes/${first.node}/status`).catch(() => null) : null;
-    return { res, tasks, nodes, detail };
+    const online = first && first.status === 'online';
+    const [detail, rrd] = await Promise.all([
+      online ? pve.get(`/nodes/${first.node}/status`).catch(() => null) : null,
+      online ? pve.get(`/nodes/${first.node}/rrddata`, { timeframe: 'hour' }).catch(() => []) : [],
+    ]);
+    return { res, tasks, nodes, detail, rrd };
   }, [], 6000);
   const d = st.data;
 
@@ -50,6 +57,9 @@ function ProxmoxHost() {
     const maxcpu = d.nodes.reduce((a, n) => a + (n.maxcpu || 0), 0);
     const mem = d.nodes.reduce((a, n) => a + (n.mem || 0), 0);
     const maxmem = d.nodes.reduce((a, n) => a + (n.maxmem || 0), 0);
+    const storeUsed = uniqueStores.reduce((a, x) => a + (x.disk || 0), 0);
+    const storeTotal = uniqueStores.reduce((a, x) => a + (x.maxdisk || 0), 0);
+    const rrd = d.rrd || [];
     const dayAgo = Date.now() / 1000 - 86400;
     const failed = d.tasks.filter((t) => t.endtime && t.endtime > dayAgo && t.status && t.status !== 'OK' && !/^WARNINGS/.test(t.status));
     const attention = [
@@ -71,10 +81,14 @@ function ProxmoxHost() {
           </div>
           <Status tone={d.nodes.every((n) => n.status === 'online') ? 'good' : 'bad'}>{d.nodes.every((n) => n.status === 'online') ? 'Online' : 'Problem'}</Status>
         </div>
-        <div className="host-meters">
-          <Meter label="Processor" value={maxcpu ? (cpu / maxcpu) * 100 : 0} />
-          <Meter label="Memory" value={pct(mem, maxmem)} text={`${bytes(mem)} / ${bytes(maxmem)}`} />
+        <div className="rings">
+          <Ring label="Processor" value={maxcpu ? (cpu / maxcpu) * 100 : 0} sub={`${maxcpu} threads`} />
+          <Ring label="Memory" value={pct(mem, maxmem)} sub={`${bytes(mem)} / ${bytes(maxmem)}`} />
+          <Ring label="Storage" value={pct(storeUsed, storeTotal)} sub={`${bytes(storeUsed)} / ${bytes(storeTotal)}`} />
         </div>
+        <AreaChart title="Processor, last hour" times={rrd.map((x) => x.time * 1000)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--pve)', values: rrd.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} />
+        <AreaChart title="Network, last hour" times={rrd.map((x) => x.time * 1000)} format={rate} height={80} series={[{ name: 'In', color: 'var(--series-1)', values: rrd.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-3)', values: rrd.map((x) => x.netout) }]} />
+        <div style={{ height: 14 }} />
         <div className="figures">
           <div className="figure"><b>{running.length}</b><span>running</span></div>
           <div className="figure"><b>{guests.length - running.length}</b><span>stopped</span></div>
@@ -103,14 +117,15 @@ function ProxmoxHost() {
 
 function TrueNASHost() {
   const st = useLive(async () => {
-    const [info, pools, alerts, rt, apps] = await Promise.all([
+    const [info, pools, alerts, rt, apps, hist] = await Promise.all([
       tn('system.info'),
       tn('pool.query'),
       tn('alert.list').catch(() => []),
       tn('tandem.realtime').catch(() => null),
       tn('app.query').catch(() => []),
+      tn('tandem.history').catch(() => []),
     ]);
-    return { info, pools, alerts, rt, apps };
+    return { info, pools, alerts, rt, apps, hist: hist || [] };
   }, [], 6000);
   const d = st.data;
 
@@ -122,6 +137,8 @@ function TrueNASHost() {
     const memTotal = m.physical_memory_total || d.info.physmem;
     const memAvail = m.physical_memory_available;
     const active = d.alerts.filter((a) => !a.dismissed);
+    const poolUsed = d.pools.reduce((a, x) => a + (x.allocated || 0), 0);
+    const poolTotal = d.pools.reduce((a, x) => a + (x.size || 0), 0);
     const healthy = d.pools.every((p) => p.status === 'ONLINE' && p.healthy);
     const attention = [
       ...d.pools.filter((p) => !(p.status === 'ONLINE' && p.healthy)).map((p) => ({ tone: 'bad', text: `Pool ${p.name} is ${String(p.status).toLowerCase()}`, href: '#/tn/storage' })),
@@ -139,10 +156,14 @@ function TrueNASHost() {
           </div>
           <Status tone={healthy ? 'good' : 'bad'}>{healthy ? 'Healthy' : 'Problem'}</Status>
         </div>
-        <div className="host-meters">
-          {cpuPct != null ? <Meter label="Processor" value={cpuPct} /> : <Meter label="Load" value={pct(d.info.loadavg ? d.info.loadavg[0] : 0, d.info.cores)} text={d.info.loadavg ? d.info.loadavg[0].toFixed(2) : '-'} />}
-          {memAvail != null ? <Meter label="Memory" value={pct(memTotal - memAvail, memTotal)} text={`${bytes(memTotal - memAvail)} / ${bytes(memTotal)}`} /> : <div><div className="meter-top"><span className="lbl">Memory</span></div>{bytes(memTotal)}</div>}
+        <div className="rings">
+          {cpuPct != null ? <Ring label="Processor" value={cpuPct} sub={`${d.info.cores} threads`} /> : <Ring label="Load" value={pct(d.info.loadavg ? d.info.loadavg[0] : 0, d.info.cores)} text={d.info.loadavg ? d.info.loadavg[0].toFixed(2) : '-'} sub={`${d.info.cores} threads`} />}
+          {memAvail != null && <Ring label="Memory" value={pct(memTotal - memAvail, memTotal)} sub={`${bytes(memTotal - memAvail)} / ${bytes(memTotal)}`} />}
+          <Ring label="Storage" value={pct(poolUsed, poolTotal)} sub={`${bytes(poolUsed)} / ${bytes(poolTotal)}`} />
         </div>
+        <AreaChart title="Processor, live" times={d.hist.map((x) => x.t)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--tn)', values: d.hist.map((x) => x.cpu) }]} />
+        <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--series-1)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--series-3)', values: d.hist.map((x) => x.tx) }]} />
+        <div style={{ height: 14 }} />
         <div className="figures">
           <div className="figure"><b>{d.pools.length}</b><span>pool{d.pools.length === 1 ? '' : 's'}</span></div>
           <div className="figure"><b>{active.length}</b><span>active alert{active.length === 1 ? '' : 's'}</span></div>

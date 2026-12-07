@@ -4,7 +4,10 @@ import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, when } from '../format.js';
 import { Btn, Facts, Loading, Meter, Page, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
 
+import { AreaChart, Ring, SERIES, StackBar } from '../charts.jsx';
+
 const enc = encodeURIComponent;
+const rate = (v) => `${bytes(v)}/s`;
 const KIND = { qemu: 'Virtual machine', lxc: 'Container' };
 const KIND_SHORT = { qemu: 'VM', lxc: 'Container' };
 const OS_WORDS = { l26: 'Linux', l24: 'Linux (old 2.4 kernel)', win11: 'Windows 11 / Server 2022+', win10: 'Windows 10 / Server 2016+', win8: 'Windows 8 / Server 2012', win7: 'Windows 7', other: 'Other', solaris: 'Solaris' };
@@ -107,6 +110,7 @@ export function Guests() {
       title="Virtual machines & containers"
       lede="Everything Proxmox runs for you. A virtual machine is a whole computer in software; a container is a lighter, faster box that shares the host's kernel."
     >
+      {all.length > 0 && <GuestsSummary all={all} />}
       <div className="toolbar">
         <div className="seg" role="group" aria-label="Filter">
           {[
@@ -155,6 +159,54 @@ export function Guests() {
         />
       </Loading>
     </Page>
+  );
+}
+
+function GuestsSummary({ all }) {
+  const nodes = useLive(() => pve.get('/nodes'), [], 15000);
+  const running = all.filter((g) => g.status === 'running');
+  const hostMem = (nodes.data || []).reduce((a, n) => a + (n.maxmem || 0), 0);
+  const top = [...running].sort((a, b) => (b.mem || 0) - (a.mem || 0));
+  const shown = top.slice(0, 6);
+  const rest = top.slice(6).reduce((a, g) => a + (g.mem || 0), 0);
+  const segments = shown.map((g, i) => ({ label: g.name || `ID ${g.vmid}`, value: g.mem || 0, color: SERIES[i] }));
+  if (rest > 0) segments.push({ label: `${top.length - 6} more`, value: rest, color: 'var(--muted)' });
+  const cpuTop = [...running].sort((a, b) => (b.cpu || 0) * b.maxcpu - (a.cpu || 0) * a.maxcpu).slice(0, 4);
+  return (
+    <div className="panel-grid">
+      <div className="panel panel-split">
+        <Ring label="running" value={pct(running.length, all.length)} text={`${running.length}/${all.length}`} size={118} tone="scope" />
+        <div>
+          <div className="panel-title">Busiest right now</div>
+          <ul className="list">
+            {cpuTop.map((g) => (
+              <li key={g.id}>
+                <span style={{ width: 120, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name || g.vmid}</span>
+                <span className="grow"><Meter compact value={(g.cpu || 0) * 100} text={`${((g.cpu || 0) * 100).toFixed(0)}% of ${g.maxcpu} cores`} /></span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <div className="panel">
+        <div className="panel-title">Who is using the host's memory</div>
+        <StackBar segments={segments} total={hostMem || undefined} format={bytes} freeLabel="Not used by guests" />
+      </div>
+    </div>
+  );
+}
+
+function GuestCharts({ base }) {
+  const st = useLive(() => pve.get(`${base}/rrddata`, { timeframe: 'hour' }), [base], 30000);
+  const d = st.data || [];
+  const t = d.map((x) => x.time * 1000);
+  return (
+    <div className="panel-grid two">
+      <div className="panel"><AreaChart title="Processor, last hour" times={t} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--pve)', values: d.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} /></div>
+      <div className="panel"><AreaChart title="Memory, last hour" times={t} max={d.length ? Math.max(...d.map((x) => x.maxmem || 0)) || undefined : undefined} format={bytes} series={[{ name: 'Memory', color: 'var(--series-7)', values: d.map((x) => x.mem) }]} /></div>
+      <div className="panel"><AreaChart title="Network, last hour" times={t} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: d.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-3)', values: d.map((x) => x.netout) }]} /></div>
+      <div className="panel"><AreaChart title="Disk activity, last hour" times={t} format={rate} series={[{ name: 'Read', color: 'var(--series-4)', values: d.map((x) => x.diskread) }, { name: 'Write', color: 'var(--series-5)', values: d.map((x) => x.diskwrite) }]} /></div>
+    </div>
   );
 }
 
@@ -226,7 +278,7 @@ export function Guest({ node, kind, vmid }) {
                 ['settings', 'Settings'],
               ]}
             />
-            {tab === 'summary' && <GuestSummary g={g} cfg={cfg} />}
+            {tab === 'summary' && <GuestSummary g={g} cfg={cfg} base={base} />}
             {tab === 'snapshots' && <GuestSnapshots g={g} base={base} />}
             {tab === 'backups' && <GuestBackups g={g} />}
             {tab === 'settings' && <GuestSettings g={g} cfg={cfg} base={base} reload={st.reload} />}
@@ -237,17 +289,24 @@ export function Guest({ node, kind, vmid }) {
   );
 }
 
-function GuestSummary({ g, cfg }) {
+function GuestSummary({ g, cfg, base }) {
   const running = g.status === 'running';
-  const disk = g.type === 'lxc' && g.maxdisk ? <Meter label="Disk" value={pct(g.disk, g.maxdisk)} text={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} /> : null;
   return (
     <>
-      <div className="host-meters" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-        <div><Status tone={guestTone(g)}>{guestWord(g)}</Status><div className="muted small" style={{ marginTop: 4 }}>{running ? `for ${duration(g.uptime)}` : 'Not using any processor or memory'}</div></div>
-        {running && <Meter label="Processor" value={(g.cpu || 0) * 100} text={`${((g.cpu || 0) * 100).toFixed(0)}% of ${g.cpus} cores`} />}
-        {running && <Meter label="Memory" value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} />}
-        {running && disk}
+      <div className="panel panel-split" style={{ marginBottom: 16 }}>
+        <div>
+          <Status tone={guestTone(g)}>{guestWord(g)}</Status>
+          <div className="muted small" style={{ marginTop: 4 }}>{running ? `for ${duration(g.uptime)}` : 'Not using any processor or memory'}</div>
+        </div>
+        {running ? (
+          <div className="rings" style={{ padding: 0, justifyContent: 'flex-end' }}>
+            <Ring label="Processor" value={(g.cpu || 0) * 100} sub={`${g.cpus} cores`} size={118} />
+            <Ring label="Memory" value={pct(g.mem, g.maxmem)} sub={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} size={118} />
+            {g.type === 'lxc' && g.maxdisk ? <Ring label="Disk" value={pct(g.disk, g.maxdisk)} sub={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} size={118} /> : null}
+          </div>
+        ) : <div />}
       </div>
+      {running && <GuestCharts base={base} />}
       <Facts
         items={[
           ['Processor cores', cfg.cores || g.cpus],
@@ -602,6 +661,9 @@ export function Node() {
   const upd = useLive(() => (node ? pve.get(`/nodes/${node}/apt/update`) : Promise.resolve([])), [node], 0);
   const svc = useLive(() => (node ? pve.get(`/nodes/${node}/services`) : Promise.resolve([])), [node], 20000);
   const s = st.data;
+  const hist = useLive(() => (node ? pve.get(`/nodes/${node}/rrddata`, { timeframe: 'hour' }) : Promise.resolve([])), [node], 30000);
+  const rr = hist.data || [];
+  const rt = rr.map((x) => x.time * 1000);
 
   const check = async () => {
     await ui.act(async () => waitTask(node, await pve.post(`/nodes/${node}/apt/update`)), 'Update list refreshed');
@@ -637,10 +699,17 @@ export function Node() {
       <Loading state={st}>
         {s && (
           <>
-            <div className="host-meters" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-              <Meter label="Processor" value={(s.cpu || 0) * 100} />
-              <Meter label="Memory" value={pct(s.memory.used, s.memory.total)} text={`${bytes(s.memory.used)} / ${bytes(s.memory.total)}`} />
-              <Meter label="System disk" value={pct(s.rootfs.used, s.rootfs.total)} text={`${bytes(s.rootfs.used)} / ${bytes(s.rootfs.total)}`} />
+            <div className="panel-grid">
+              <div className="panel">
+                <div className="rings" style={{ padding: 0 }}>
+                  <Ring label="Processor" value={(s.cpu || 0) * 100} sub={s.cpuinfo ? `${s.cpuinfo.cpus} threads` : ''} size={118} />
+                  <Ring label="Memory" value={pct(s.memory.used, s.memory.total)} sub={`${bytes(s.memory.used)} / ${bytes(s.memory.total)}`} size={118} />
+                  <Ring label="System disk" value={pct(s.rootfs.used, s.rootfs.total)} sub={`${bytes(s.rootfs.used)} / ${bytes(s.rootfs.total)}`} size={118} />
+                </div>
+              </div>
+              <div className="panel"><AreaChart title="Processor, last hour" times={rt} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--pve)', values: rr.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }, { name: 'Waiting on disks', color: 'var(--series-4)', values: rr.map((x) => (x.iowait != null ? x.iowait * 100 : null)) }]} /></div>
+              <div className="panel"><AreaChart title="Memory, last hour" times={rt} max={s.memory.total} format={bytes} series={[{ name: 'Memory', color: 'var(--series-7)', values: rr.map((x) => x.memused) }]} /></div>
+              <div className="panel"><AreaChart title="Network, last hour" times={rt} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: rr.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-3)', values: rr.map((x) => x.netout) }]} /></div>
             </div>
             <Facts
               items={[
