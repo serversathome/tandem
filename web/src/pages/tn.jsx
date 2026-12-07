@@ -4,7 +4,7 @@ import { nasDependents } from '../links.js';
 import { tn } from '../api.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, toDate, when } from '../format.js';
-import { Btn, Facts, Loading, Meter, Page, Section, Status, Switch, Table, useUI } from '../ui.jsx';
+import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Switch, Table, useUI } from '../ui.jsx';
 
 import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
 
@@ -169,11 +169,86 @@ export function Pools() {
 
 /* ---------- Datasets ---------- */
 
+const DatasetIcon = () => (
+  <span className="kind-icon ds" aria-hidden="true">
+    <svg viewBox="0 0 20 20" width="16" height="16"><path d="M10 2.5l7 3.5-7 3.5L3 6z" fill="currentColor" /><path d="M3 10l7 3.5 7-3.5M3 14l7 3.5 7-3.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" /></svg>
+  </span>
+);
+const FolderIcon = () => (
+  <span className="kind-icon dir" aria-hidden="true">
+    <svg viewBox="0 0 20 20" width="16" height="16"><path d="M2.5 5.5a1.5 1.5 0 011.5-1.5h3.6l1.8 2H16a1.5 1.5 0 011.5 1.5v7A1.5 1.5 0 0116 16H4a1.5 1.5 0 01-1.5-1.5z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+  </span>
+);
+const FileIcon = () => (
+  <span className="kind-icon file" aria-hidden="true">
+    <svg viewBox="0 0 20 20" width="16" height="16"><path d="M5.5 2.5h6l3.5 3.5v10a1.5 1.5 0 01-1.5 1.5h-8A1.5 1.5 0 014 16V4a1.5 1.5 0 011.5-1.5z M11.5 2.5V6H15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
+  </span>
+);
+const filesHref = (path) => `#/tn/files${path.split('/').map(encodeURIComponent).join('/')}`;
+
+// Ask for a folder name and create it inside `parent` (an absolute path).
+async function newFolder(ui, parent) {
+  const v = await ui.ask({
+    title: `New folder inside ${parent.replace(/^\/mnt\//, '')}`,
+    body: 'An ordinary folder. It lives inside its dataset and shares that dataset\'s snapshots and space.',
+    fields: [{ name: 'name', label: 'Folder name', required: true, placeholder: 'Holiday 2026' }],
+    action: 'Create folder',
+  });
+  if (!v) return false;
+  const name = v.name.trim();
+  if (!name || name === '.' || name === '..' || /[/\0]/.test(name)) {
+    ui.toast('A folder name cannot be empty or contain a slash.', 'bad');
+    return false;
+  }
+  return ui.act(() => tn('filesystem.mkdir', { path: `${parent}/${name}` }), `Folder "${name}" created`);
+}
+
 export function Datasets() {
   const ui = useUI();
   const [showInternal, setShowInternal] = useState(false);
   const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, retrieve_children: false, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
   const rows = (st.data || []).filter((d) => showInternal || !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
+
+  // Plain folders are loaded only when their parent is opened. `counts` says how
+  // many sub-folders a path has, so the arrow only appears where it leads somewhere.
+  const [open, setOpen] = useState(() => new Set());
+  const [dirs, setDirs] = useState({});
+  const [counts, setCounts] = useState({});
+  const mounts = rows.map((d) => parsed(d.mountpoint)).filter(Boolean);
+  const mountKey = mounts.join('|');
+  React.useEffect(() => {
+    if (!mounts.length) return;
+    tn('tandem.dircounts', mounts).then((c) => setCounts((old) => ({ ...old, ...c })), () => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mountKey]);
+
+  const load = async (path) => {
+    try {
+      const list = (await tn('filesystem.listdir', path, [['type', '=', 'DIRECTORY']], { order_by: ['name'], limit: 500 })).filter((e) => !e.is_mountpoint && !e.is_ctldir);
+      setDirs((d) => ({ ...d, [path]: list }));
+      setCounts((c) => ({ ...c, [path]: list.length }));
+      if (list.length) tn('tandem.dircounts', list.map((e) => e.path)).then((c) => setCounts((old) => ({ ...old, ...c })), () => {});
+    } catch (e) {
+      ui.toast(`Could not read ${path}: ${e.message}`, 'bad');
+      setDirs((d) => ({ ...d, [path]: [] }));
+    }
+  };
+  const toggle = (path) => {
+    const opening = !open.has(path);
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+    if (opening && !dirs[path]) load(path);
+  };
+  const addFolder = async (parent) => {
+    if (await newFolder(ui, parent)) {
+      await load(parent);
+      setOpen((prev) => new Set(prev).add(parent));
+    }
+  };
 
   const create = async (parent) => {
     const v = await ui.ask({
@@ -215,34 +290,11 @@ export function Datasets() {
     st.reload();
   };
 
-  // Plain folders are loaded only when their parent is opened.
-  const [open, setOpen] = useState(() => new Set());
-  const [dirs, setDirs] = useState({});
-  const toggle = async (path) => {
-    const opening = !open.has(path);
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-    if (!opening) return;
-    if (!dirs[path]) {
-      try {
-        const list = await tn('filesystem.listdir', path, [['type', '=', 'DIRECTORY']], { order_by: ['name'], limit: 500 });
-        setDirs((d) => ({ ...d, [path]: list.filter((e) => !e.is_mountpoint && !e.is_ctldir) }));
-      } catch (e) {
-        ui.toast(`Could not read ${path}: ${e.message}`, 'bad');
-        setDirs((d) => ({ ...d, [path]: [] }));
-      }
-    }
-  };
   const tree = [];
   const addDirs = (path, depth) => {
     if (!open.has(path)) return;
     const list = dirs[path];
     if (!list) return tree.push({ kind: 'note', key: `${path}/…`, depth, text: 'Looking inside…' });
-    if (!list.length) return tree.push({ kind: 'note', key: `${path}/-`, depth, text: 'No plain folders in here' });
     for (const e of list) {
       tree.push({ kind: 'dir', key: e.path, path: e.path, name: e.name, depth });
       addDirs(e.path, depth + 1);
@@ -254,36 +306,47 @@ export function Datasets() {
     tree.push({ kind: 'dataset', key: d.id, d, depth, mount });
     if (mount) addDirs(mount, depth + 1);
   }
-  const Chevron = ({ path }) => (
-    <button
-      type="button"
-      className={`twist ${open.has(path) ? 'open' : ''}`}
-      aria-label={open.has(path) ? 'Hide folders' : 'Show folders'}
-      aria-expanded={open.has(path)}
-      onClick={(e) => {
-        e.stopPropagation();
-        toggle(path);
-      }}
-    >
-      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-    </button>
-  );
-  const DatasetIcon = () => (
-    <span className="kind-icon ds" aria-hidden="true">
-      <svg viewBox="0 0 20 20" width="16" height="16"><path d="M10 2.5l7 3.5-7 3.5L3 6z" fill="currentColor" /><path d="M3 10l7 3.5 7-3.5M3 14l7 3.5 7-3.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" /></svg>
-    </span>
-  );
-  const FolderIcon = () => (
-    <span className="kind-icon dir" aria-hidden="true">
-      <svg viewBox="0 0 20 20" width="16" height="16"><path d="M2.5 5.5a1.5 1.5 0 011.5-1.5h3.6l1.8 2H16a1.5 1.5 0 011.5 1.5v7A1.5 1.5 0 0116 16H4a1.5 1.5 0 01-1.5-1.5z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
-    </span>
-  );
+  const Twist = ({ path }) =>
+    counts[path] > 0 ? (
+      <button
+        type="button"
+        className={`twist ${open.has(path) ? 'open' : ''}`}
+        aria-label={open.has(path) ? 'Hide folders' : 'Show folders'}
+        aria-expanded={open.has(path)}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggle(path);
+        }}
+      >
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+    ) : (
+      <span className="twist-gap" />
+    );
+  const menuFor = (r) =>
+    r.kind === 'dataset'
+      ? [
+          { label: 'See snapshots', onClick: () => (window.location.hash = `/tn/snapshots/${r.d.id}`) },
+          r.mount && { label: 'Browse files', onClick: () => (window.location.href = filesHref(r.mount)) },
+          '-',
+          { label: 'Take snapshot', onClick: () => snapshot(r.d) },
+          r.d.type !== 'VOLUME' && { label: 'New dataset inside', onClick: () => create(r.d) },
+          r.mount && { label: 'New folder inside', onClick: () => addFolder(r.mount) },
+          r.d.id.includes('/') && '-',
+          r.d.id.includes('/') && { label: 'Delete dataset', danger: true, onClick: () => remove(r.d) },
+        ]
+      : r.kind === 'dir'
+        ? [
+            { label: 'Browse files', onClick: () => (window.location.href = filesHref(r.path)) },
+            { label: 'New folder inside', onClick: () => addFolder(r.path) },
+          ]
+        : [];
 
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Datasets & snapshots" lede="Datasets organise what is stored in a pool. Open one with the arrow to see the ordinary folders inside it, or choose it to see its snapshots.">
+    <Page scope="tn" eyebrow="TrueNAS" title="Datasets & snapshots" lede="Datasets organize what is stored in a pool. Use an arrow to see the folders inside, choose a dataset to see its snapshots, or right-click anything for more.">
       <div className="kind-legend">
-        <span><DatasetIcon /> <b>Dataset</b> has its own snapshots, space limits, compression and sharing.</span>
-        <span><FolderIcon /> <b>Folder</b> is an ordinary directory inside a dataset. It shares that dataset's snapshots and space.</span>
+        <div className="legend-item"><DatasetIcon /><p><b>Dataset</b> has its own snapshots, space limits, compression and sharing.</p></div>
+        <div className="legend-item"><FolderIcon /><p><b>Folder</b> is an ordinary directory inside a dataset. It shares that dataset's snapshots and space.</p></div>
       </div>
       <div className="toolbar">
         <span className="muted small">{rows.length} datasets</span>
@@ -296,7 +359,8 @@ export function Datasets() {
           rows={tree}
           rowKey={(r) => r.key}
           rowClass={(r) => `row-${r.kind}`}
-          onRow={(r) => (r.kind === 'dataset' ? (window.location.hash = `/tn/snapshots/${r.d.id}`) : r.kind === 'dir' ? toggle(r.path) : null)}
+          onContext={(r, e) => ui.menu(e, menuFor(r))}
+          onRow={(r) => (r.kind === 'dataset' ? (window.location.hash = `/tn/snapshots/${r.d.id}`) : r.kind === 'dir' ? (window.location.href = filesHref(r.path)) : null)}
           empty="No datasets"
           cols={[
             {
@@ -307,13 +371,13 @@ export function Datasets() {
                     <span className="muted small" style={{ marginLeft: 26, fontWeight: 400 }}>{r.text}</span>
                   ) : r.kind === 'dataset' ? (
                     <>
-                      {r.mount ? <Chevron path={r.mount} /> : <span className="twist-gap" />}
+                      {r.mount ? <Twist path={r.mount} /> : <span className="twist-gap" />}
                       <DatasetIcon />
                       <span>{r.depth === 0 ? r.d.id : r.d.id.split('/').pop()}</span>
                     </>
                   ) : (
                     <>
-                      <Chevron path={r.path} />
+                      <Twist path={r.path} />
                       <FolderIcon />
                       <span>{r.name}</span>
                     </>
@@ -331,11 +395,88 @@ export function Datasets() {
                 r.kind === 'dataset' ? (
                   <div className="row-actions">
                     <Btn sm onClick={() => snapshot(r.d)}>Snapshot</Btn>
-                    {r.d.type !== 'VOLUME' && <Btn sm onClick={() => create(r.d)}>Add dataset inside</Btn>}
+                    <Btn sm onClick={(e) => ui.menu(e, [r.d.type !== 'VOLUME' && { label: 'New dataset inside', onClick: () => create(r.d) }, r.mount && { label: 'New folder inside', onClick: () => addFolder(r.mount) }])}>Add inside</Btn>
                     {r.d.id.includes('/') && <Btn sm kind="danger" onClick={() => remove(r.d)}>Delete</Btn>}
+                  </div>
+                ) : r.kind === 'dir' ? (
+                  <div className="row-actions">
+                    <Btn sm onClick={() => addFolder(r.path)}>Add folder inside</Btn>
                   </div>
                 ) : null,
             },
+          ]}
+        />
+      </Loading>
+    </Page>
+  );
+}
+
+/* ---------- File browser ---------- */
+
+export function Files({ path }) {
+  const ui = useUI();
+  const here = '/' + String(path || '').replace(/^\/+|\/+$/g, '');
+  const atRoot = here === '/' || here === '/mnt';
+  const [q, setQ] = useState('');
+  const st = useLive(async () => {
+    if (atRoot) {
+      const pools = await tn('pool.query');
+      return pools.map((p) => ({ name: p.name, path: `/mnt/${p.name}`, type: 'DIRECTORY', is_mountpoint: true, size: null }));
+    }
+    return tn('filesystem.listdir', here, [], { order_by: ['name'], limit: 2000 });
+  }, [here], 0);
+  const all = (st.data || []).filter((e) => !e.is_ctldir);
+  const rank = (e) => (e.type === 'DIRECTORY' ? (e.is_mountpoint ? 0 : 1) : 2);
+  const rows = all.filter((e) => !q || e.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const parts = here.split('/').filter(Boolean);
+  const add = async () => {
+    if (await newFolder(ui, here)) st.reload();
+  };
+  const menuFor = (e) =>
+    e.type === 'DIRECTORY'
+      ? [
+          { label: 'Open', onClick: () => (window.location.href = filesHref(e.path)) },
+          { label: 'New folder inside', onClick: async () => { if (await newFolder(ui, e.path)) st.reload(); } },
+          e.is_mountpoint && { label: 'See snapshots of this dataset', onClick: () => (window.location.hash = `/tn/snapshots/${e.path.replace(/^\/mnt\//, '')}`) },
+        ]
+      : [{ label: 'Copy its path', onClick: () => navigator.clipboard && navigator.clipboard.writeText(e.path).then(() => ui.toast('Path copied')) }];
+  return (
+    <Page
+      scope="tn"
+      eyebrow="TrueNAS"
+      title="Files"
+      lede="Look through what is stored on TrueNAS. Datasets and ordinary folders are marked so you can tell them apart."
+      actions={!atRoot && <Btn kind="primary" onClick={add}>New folder here</Btn>}
+    >
+      <div className="crumbs">
+        <a href="#/tn/files">All pools</a>
+        {parts.slice(1).map((p, i) => {
+          const full = '/' + parts.slice(0, i + 2).join('/');
+          const last = i === parts.length - 2;
+          return (
+            <React.Fragment key={full}>
+              <span className="sep">/</span>
+              {last ? <b>{p}</b> : <a href={filesHref(full)}>{p}</a>}
+            </React.Fragment>
+          );
+        })}
+      </div>
+      <div className="toolbar">
+        <span className="muted small">{all.filter((e) => e.type === 'DIRECTORY').length} folders, {all.filter((e) => e.type !== 'DIRECTORY').length} files{all.length >= 2000 ? ' (first 2000 shown)' : ''}</span>
+        <Search value={q} onChange={setQ} placeholder="Filter this folder" />
+      </div>
+      <Loading state={st}>
+        <Table
+          rows={rows}
+          rowKey={(e) => e.path}
+          rowClass={(e) => (e.type === 'DIRECTORY' ? (e.is_mountpoint ? 'row-dataset' : 'row-dir') : 'row-file')}
+          onRow={(e) => (e.type === 'DIRECTORY' ? (window.location.href = filesHref(e.path)) : null)}
+          onContext={(e, ev) => ui.menu(ev, menuFor(e))}
+          empty={q ? 'Nothing matches' : 'This folder is empty'}
+          cols={[
+            { key: 'name', head: 'Name', cls: 'name', cell: (e) => (<span className="tree-cell">{e.type === 'DIRECTORY' ? (e.is_mountpoint ? <DatasetIcon /> : <FolderIcon />) : <FileIcon />}<span>{e.name}</span></span>) },
+            { key: 'kind', head: 'Kind', cell: (e) => (e.type === 'DIRECTORY' ? (e.is_mountpoint ? <span className="tag kind-ds">{atRoot ? 'Pool' : 'Dataset'}</span> : <span className="tag kind-dir">Folder</span>) : e.type === 'SYMLINK' ? 'Shortcut' : 'File') },
+            { key: 'size', head: 'Size', cls: 'num', right: true, cell: (e) => (e.type === 'FILE' ? bytes(e.size) : '') },
           ]}
         />
       </Loading>
@@ -716,6 +857,33 @@ export function System() {
   const newV = upd.data && upd.data.status && upd.data.status.new_version;
 
   const status = useContext(StatusCtx);
+  const prof = useLive(async () => {
+    const [choices, cfg] = await Promise.all([tn('update.profile_choices'), tn('update.config')]);
+    return { choices, cfg };
+  }, [], 0);
+  const setProfile = async (id, p) => {
+    if (prof.data && prof.data.cfg.profile === id) return;
+    const ok = await ui.confirm({
+      title: `Switch to the ${p.name} update profile?`,
+      body: p.description,
+      warning: id !== 'GENERAL' ? 'This profile offers newer, less tested versions. You cannot easily go back down to an older version once you have installed one.' : undefined,
+      action: 'Use this profile',
+    });
+    if (!ok) return;
+    await ui.act(() => tn('update.update', { profile: id }), `Update profile is now ${p.name}`);
+    prof.reload();
+    upd.reload();
+  };
+  const showNotes = (v) =>
+    ui.view({
+      title: `What is new in ${v.version}`,
+      content: (
+        <>
+          {v.release_notes ? <div className="notes">{String(v.release_notes).replace(/<[^>]+>/g, '')}</div> : <p className="muted" style={{ marginTop: 8 }}>TrueNAS did not include the notes for this version, but they are published online.</p>}
+          {v.release_notes_url && <p style={{ marginTop: 14 }}><a className="btn" href={v.release_notes_url} target="_blank" rel="noreferrer noopener">Open the full release notes</a></p>}
+        </>
+      ),
+    });
   const updJob = (jobs.data || []).find((j) => (j.method === 'update.run' || j.method === 'update.download') && (j.state === 'RUNNING' || j.state === 'WAITING'));
   const install = async (v) => {
     let hit = [];
@@ -811,14 +979,31 @@ export function System() {
                 <p className="muted" style={{ margin: '4px 0 14px' }}>You are on {i ? i.version : 'the current version'}.{newV.release_notes_url ? ' Read what changed before you install.' : ''}</p>
                 <div className="page-actions">
                   <Btn kind="primary" onClick={() => install(newV)}>Download and install</Btn>
-                  {newV.release_notes_url && <a className="btn" href={newV.release_notes_url} target="_blank" rel="noreferrer noopener">Release notes</a>}
+                  <Btn onClick={() => showNotes(newV)}>Read the release notes</Btn>
                 </div>
               </div>
             </div>
           ) : (
-            <div className="empty"><strong>Up to date</strong>No newer version on your update train.</div>
+            <div className="empty"><strong>Up to date</strong>{i ? `Version ${i.version} is the newest on your update profile.` : 'No newer version on your update profile.'}</div>
           )}
         </Loading>
+        {prof.data && (
+          <div className="panel" style={{ marginTop: 16 }}>
+            <div className="panel-title">Update profile</div>
+            <p className="muted small">How adventurous TrueNAS is about the versions it offers you. Most people should stay on General.</p>
+            <div className="profile-list" role="radiogroup" aria-label="Update profile">
+              {Object.entries(prof.data.choices).filter(([, p]) => p.available !== false).reverse().map(([id, p]) => (
+                <label key={id} className={`profile ${prof.data.cfg.profile === id ? 'on' : ''}`}>
+                  <input type="radio" name="profile" checked={prof.data.cfg.profile === id} onChange={() => setProfile(id, p)} />
+                  <span>
+                    <b>{p.name} {p.footnote && <span className="muted" style={{ fontWeight: 400 }}>{p.footnote}</span>}</b>
+                    <span>{p.description}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
       </Section>
       <Section title="Recent jobs" hint="Longer-running work TrueNAS has done or is doing, newest first.">
         <Loading state={jobs}>

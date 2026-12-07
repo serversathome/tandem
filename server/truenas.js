@@ -134,6 +134,27 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
       else await ready;
       return method === 'tandem.history' ? history : realtime;
     }
+    if (method === 'tandem.dircounts') {
+      // How many plain sub-folders each path has, so the UI only offers to
+      // open folders that actually contain something.
+      if (!ready) await connect();
+      else await ready;
+      const paths = (Array.isArray(params[0]) ? params[0] : []).slice(0, 500).map(String);
+      const out = {};
+      let i = 0;
+      const worker = async () => {
+        while (i < paths.length) {
+          const p = paths[i++];
+          try {
+            out[p] = await raw('filesystem.listdir', [p, [['type', '=', 'DIRECTORY'], ['is_mountpoint', '=', false]], { count: true }]);
+          } catch {
+            out[p] = 0;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 8 }, worker));
+      return out;
+    }
     if (!ready) await connect();
     else await ready;
     if (LONG_JOBS.has(method)) {

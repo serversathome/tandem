@@ -8,10 +8,12 @@ import { makeProxmox } from './proxmox.js';
 import { makeTrueNAS } from './truenas.js';
 import { makeMock } from './mock.js';
 import { dockerTarget, makeDocker } from './docker.js';
+import { makeVersionCheck } from './version.js';
 
 const VERSION = '0.1.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
+const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
 const problems = { proxmox: null, truenas: null, docker: null };
 let pve = null;
 let tn = null;
@@ -233,6 +235,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/status' && req.method === 'GET') {
     return send(res, 200, {
       version: VERSION,
+      update: versionCheck.state,
       demo: config.demo,
       readOnly: config.readOnly,
       proxmox: { configured: !!pve, problem: problems.proxmox, url: config.demo ? 'https://pve.demo:8006' : config.proxmox.url },

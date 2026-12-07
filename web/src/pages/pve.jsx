@@ -3,7 +3,7 @@ import { StatusCtx } from '../ctx.js';
 import { pve } from '../api.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, when } from '../format.js';
-import { Btn, Facts, Loading, Meter, Page, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
+import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
 
 import { AreaChart, Ring, SERIES, StackBar } from '../charts.jsx';
 
@@ -254,13 +254,24 @@ export function Guests() {
             </button>
           ))}
         </div>
-        <input className="search" type="search" placeholder="Search by name or ID" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+        <Search value={q} onChange={setQ} placeholder="Search by name or ID" />
       </div>
       <Loading state={st}>
         <Table
           rows={rows}
           rowKey={(g) => g.id}
           onRow={(g) => (window.location.hash = `/pve/guest/${g.node}/${g.type}/${g.vmid}`)}
+          onContext={(g, e) => {
+            const a = powerActions(ui, g, st.reload);
+            ui.menu(e, [
+              { label: 'Open', onClick: () => (window.location.hash = `/pve/guest/${g.node}/${g.type}/${g.vmid}`) },
+              '-',
+              g.status !== 'running' && { label: 'Start', onClick: a.start },
+              g.status === 'running' && { label: 'Restart', onClick: a.reboot },
+              g.status === 'running' && { label: 'Shut down', onClick: a.shutdown },
+              g.status === 'running' && { label: 'Force stop', danger: true, onClick: a.stop },
+            ]);
+          }}
           empty="No virtual machines or containers match"
           cols={[
             { key: 'name', head: 'Name', cls: 'name', cell: (g) => (<>{g.name || '(unnamed)'}<span className="sub">ID {g.vmid} · {KIND_SHORT[g.type]}{g.node ? ` · ${g.node}` : ''}</span></>) },

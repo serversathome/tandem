@@ -25,6 +25,7 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 - Pools with health, usage, disk groups, scrub now; disks with temperatures
 - Datasets: create, delete, snapshot, and browse the plain folders inside each one, with
   datasets and folders clearly told apart. Snapshots: list, roll back, delete
+- Files: browse pools, datasets and folders; create folders
 - SMB and NFS shares: create, switch on/off, remove
 - Data protection: snapshot schedules, replication, cloud sync, scrubs (status, run now, on/off)
 - **Apps: one page for catalog apps and every other container on the server.** Grouped by compose
@@ -32,6 +33,7 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
   container or a whole stack, and remove. Works with Dockge, Portainer, plain compose, `docker run`.
 - Services (start/stop, start at boot), alerts (dismiss/restore)
 - System info, **install TrueNAS updates** (download, apply, restart, with live progress),
+  read release notes, choose the update profile,
   recent jobs, restart / shut down
 
 Glass-style interface with live charts (ring gauges, history graphs, storage breakdowns,
@@ -81,6 +83,7 @@ Either server is optional; configure one and only its pages appear.
 | `READ_ONLY` | `true` = every change is refused by the server, not just hidden |
 | `ALLOWED_HOSTS` | Hostnames Tandem may be reached by (comma separated). Needed behind a reverse proxy |
 | `PROXMOX_VERIFY_TLS`, `TRUENAS_VERIFY_TLS` | `true` = require a trusted certificate (default `false`, for self-signed) |
+| `UPDATE_CHECK` | `false` = never ask GitHub whether a newer Tandem exists (default: checks every 12 hours, sends nothing about you) |
 | `PORT` | Port inside the container (default 8080) |
 
 Every secret also accepts a `_FILE` form (`TRUENAS_API_KEY_FILE=/run/secrets/...`).

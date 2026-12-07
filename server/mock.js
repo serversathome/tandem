@@ -65,7 +65,7 @@ export function makeMock() {
     { Package: 'proxmox-kernel-7.0', Title: 'Latest Proxmox kernel image', OldVersion: '7.0.14-30', Version: '7.0.14-32' },
     { Package: 'openssl', Title: 'Secure Sockets Layer toolkit', OldVersion: '3.5.4-1', Version: '3.5.4-2' },
   ];
-  const services = ['pveproxy:API proxy and web interface', 'pvedaemon:API daemon', 'pvestatd:Status collector', 'pvescheduler:Scheduler for backups and replication', 'pve-cluster:Configuration filesystem', 'cron:Scheduled commands', 'sshd:Remote shell', 'chrony:Time synchronisation', 'corosync:Cluster engine'].map((s) => {
+  const services = ['pveproxy:API proxy and web interface', 'pvedaemon:API daemon', 'pvestatd:Status collector', 'pvescheduler:Scheduler for backups and replication', 'pve-cluster:Configuration filesystem', 'cron:Scheduled commands', 'sshd:Remote shell', 'chrony:Time synchronization', 'corosync:Cluster engine'].map((s) => {
     const [name, desc] = s.split(':');
     return { service: name, name, desc, state: name === 'corosync' ? 'dead' : 'running', 'unit-state': name === 'corosync' ? 'disabled' : 'enabled', 'active-state': name === 'corosync' ? 'inactive' : 'active' };
   });
@@ -301,11 +301,14 @@ export function makeMock() {
     ds('tank/photos', 2.4 * TB, 4.9 * TB), ds('tank/documents', 0.3 * TB, 4.9 * TB), ds('tank/backups', 4.2 * TB, 4.9 * TB), ds('tank/backups/proxmox', 1.9 * TB, 4.9 * TB),
     ds('fast', 0.38 * TB, 0.52 * TB), ds('fast/apps', 0.21 * TB, 0.52 * TB), ds('fast/ix-apps', 0.05 * TB, 0.52 * TB), ds('fast/vm-disk', 0.12 * TB, 0.52 * TB, 'VOLUME'),
   ];
+  const updateCfg = { id: 1, autocheck: true, profile: 'GENERAL' };
+  const plainDirs = { '/mnt/tank/media/movies': ['4K', 'Kids', 'Documentaries'], '/mnt/tank/media/tv': ['Comedy', 'Drama'], '/mnt/tank/photos': ['2023', '2024', '2025', '2026', 'Scans'], '/mnt/tank/photos/2026': ['01 January', '02 February', 'Holiday'], '/mnt/tank/documents': ['Taxes', 'House', 'Manuals'], '/mnt/tank/documents/Taxes': ['2024', '2025'], '/mnt/fast/apps': ['plex', 'immich', 'nextcloud'] };
+  const plainFiles = { '/mnt/tank/photos/2026/Holiday': [['IMG_4101.jpg', 4.2e6], ['IMG_4102.jpg', 3.9e6], ['IMG_4103.heic', 2.1e6], ['clip.mp4', 3.1e8]], '/mnt/tank/documents': [['README.txt', 812]], '/mnt/tank/documents/Taxes/2025': [['return-2025.pdf', 1.4e6], ['receipts.zip', 2.2e7]], '/mnt/tank/media/movies/Kids': [['Big Buck Bunny (2008).mkv', 6.9e8]] };
   let snaps = [];
   let txg = 1000;
   const addSnap = (dataset, name, secAgo, used = 0) => snaps.push({ id: `${dataset}@${name}`, name: `${dataset}@${name}`, snapshot_name: name, dataset, createtxg: String(txg++), properties: { creation: { parsed: ms(secAgo) }, used: { parsed: used } } });
   for (const d of ['tank/photos', 'tank/documents']) for (let i = 13; i >= 0; i--) addSnap(d, `auto-${new Date(Date.now() - i * 86400000).toISOString().slice(0, 10)}_00-00`, i * 86400 + 3600, i * 0.2 * GB);
-  addSnap('tank/media', 'before-reorganise', 30 * 86400, 41 * GB);
+  addSnap('tank/media', 'before-reorganize', 30 * 86400, 41 * GB);
 
   let seq = 10;
   const smb = [
@@ -403,14 +406,28 @@ export function makeMock() {
     'pool.scrub.update': (id, data) => Object.assign(byId(scrubs, id, 'Scrub task'), data),
     'disk.query': () => disks.map(({ temp, ...d }) => d),
     'disk.temperatures': () => Object.fromEntries(disks.map((d) => [d.name, d.temp])),
-    'filesystem.listdir': (path) => {
-      const plain = { '/mnt/tank/media/movies': ['4K', 'Kids', 'Documentaries'], '/mnt/tank/media/tv': ['Comedy', 'Drama'], '/mnt/tank/photos': ['2023', '2024', '2025', '2026', 'Scans'], '/mnt/tank/photos/2026': ['01 January', '02 February', 'Holiday'], '/mnt/tank/documents': ['Taxes', 'House', 'Manuals'], '/mnt/tank/documents/Taxes': ['2024', '2025'], '/mnt/fast/apps': ['plex', 'immich', 'nextcloud'], '/mnt/tank': ['lost+found-old'] };
+    'filesystem.listdir': (path, filters = [], options = {}) => {
       const kids = datasets.filter((d) => d.mountpoint && d.mountpoint.startsWith(path + '/') && d.mountpoint.slice(path.length + 1).indexOf('/') < 0);
-      return [
-        ...kids.map((d) => ({ name: d.mountpoint.split('/').pop(), path: d.mountpoint, type: 'DIRECTORY', is_mountpoint: true, is_ctldir: false })),
-        ...(plain[path] || []).map((n) => ({ name: n, path: `${path}/${n}`, type: 'DIRECTORY', is_mountpoint: false, is_ctldir: false })),
+      let out = [
+        ...kids.map((d) => ({ name: d.mountpoint.split('/').pop(), path: d.mountpoint, type: 'DIRECTORY', size: 9, is_mountpoint: true, is_ctldir: false })),
+        ...(plainDirs[path] || []).map((n) => ({ name: n, path: `${path}/${n}`, type: 'DIRECTORY', size: 4, is_mountpoint: false, is_ctldir: false })),
+        ...(plainFiles[path] || []).map(([n, size]) => ({ name: n, path: `${path}/${n}`, type: 'FILE', size, is_mountpoint: false, is_ctldir: false })),
       ];
+      for (const [k, op, v] of filters) if (op === '=') out = out.filter((e) => e[k] === v);
+      out.sort((a, b) => a.name.localeCompare(b.name));
+      return options.count ? out.length : out;
     },
+    'filesystem.mkdir': (data) => {
+      const parent = data.path.split('/').slice(0, -1).join('/');
+      const nm = data.path.split('/').pop();
+      if ((plainDirs[parent] || []).includes(nm)) throw fail(`[EEXIST] ${data.path}: path already exists`);
+      (plainDirs[parent] = plainDirs[parent] || []).push(nm);
+      return { name: nm, path: data.path, type: 'DIRECTORY' };
+    },
+    'tandem.dircounts': (paths) => Object.fromEntries((paths || []).map((p) => [p, (plainDirs[p] || []).length])),
+    'update.profile_choices': () => ({ DEVELOPER: { name: 'Developer', footnote: '', description: 'Developer software with new features and bugs alike. Allows users to contribute directly to the development process.', available: true }, EARLY_ADOPTER: { name: 'Early Adopter', footnote: '', description: 'Pre-release access to new features and functionality of TrueNAS software. Some issues may need workarounds, bug reports or patience.', available: true }, GENERAL: { name: 'General', footnote: '(Default)', description: 'Field tested software with mature features. Few issues are expected.', available: true } }),
+    'update.config': () => updateCfg,
+    'update.update': (data) => Object.assign(updateCfg, data),
     'pool.dataset.query': () => datasets,
     'pool.dataset.create': (data) => {
       if (datasets.some((d) => d.id === data.name)) throw fail(`[EEXIST] pool_dataset_create.name: Path ${data.name} already exists`);
@@ -495,7 +512,7 @@ export function makeMock() {
       apps.find((a) => a.name === name).state = 'STOPPED';
       for (const c of dk) if (c.project === `ix-${name}`) { c.State = 'exited'; c.exit = 0; c.started = now(); }
     },
-    'update.status': () => ({ code: 'NORMAL', error: null, status: { current_version: { train: 'TrueNAS-SCALE-Goldeye', profile: 'GENERAL', matches_profile: true }, new_version: { version: '27.0.0', manifest: {}, release_notes: null, release_notes_url: 'https://www.truenas.com/docs/scale/27/gettingstarted/versionnotes/' } }, update_download_progress: null }),
+    'update.status': () => ({ code: 'NORMAL', error: null, status: { current_version: { train: 'TrueNAS-SCALE-Goldeye', profile: 'GENERAL', matches_profile: true }, new_version: { version: '27.0.0', manifest: {}, release_notes: 'TrueNAS 27.0.0\n\nHighlights\n- Containers are now managed with a new, faster engine.\n- NVMe-oF sharing is easier to set up.\n- Faster pool expansion.\n\nBefore you upgrade\n- The old REST API is removed. Tools that use it must be updated.\n- Take a look at the full notes for hardware and app changes.', release_notes_url: 'https://www.truenas.com/docs/scale/27/gettingstarted/versionnotes/' } }, update_download_progress: null }),
     'update.run': () => {
       const j = addJob('update.run', { state: 'RUNNING', percent: 4 });
       j.progress.description = 'Downloading update';

@@ -3,7 +3,7 @@ import { docker, tn } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, pct, when } from '../format.js';
-import { Btn, Facts, Loading, Page, Status, Table, useUI } from '../ui.jsx';
+import { Btn, Facts, Loading, Page, Search, Status, Table, useUI } from '../ui.jsx';
 import { Ring, SERIES, Spark, StackBar } from '../charts.jsx';
 
 const name = (c) => String((c.Names && c.Names[0]) || c.Id.slice(0, 12)).replace(/^\//, '');
@@ -170,6 +170,17 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker })
         empty={hasDocker ? 'No containers right now' : 'Containers are hidden'}
         emptyHint={hasDocker ? 'This app has no containers while it is stopped.' : 'Connect the Docker socket to see and control the containers inside this app.'}
         onRow={(c) => ui.view({ title: name(c), content: <Details id={c.Id} /> })}
+        onContext={(c, e) =>
+          ui.menu(e, [
+            { label: 'Details', onClick: () => ui.view({ title: name(c), content: <Details id={c.Id} /> }) },
+            { label: 'Logs', onClick: () => ui.view({ title: `Logs: ${name(c)}`, content: <Logs id={c.Id} /> }) },
+            '-',
+            c.State !== 'running' && { label: 'Start', onClick: () => one(c, 'start', 'started') },
+            c.State === 'running' && { label: 'Restart', onClick: () => one(c, 'restart', 'restarted') },
+            c.State === 'running' && { label: 'Stop', onClick: () => one(c, 'stop', 'stopped') },
+            c.State !== 'running' && { label: 'Remove', danger: true, onClick: () => remove(c) },
+          ])
+        }
         cols={[
           { key: 'name', head: 'Container', cls: 'name', cell: (c) => (<>{name(c)}<span className="sub">{shortImage(c.Image)}</span></>) },
           { key: 'state', head: 'Status', cell: (c) => (<><Status tone={tone(c)}>{word(c)}</Status><span className="sub">{c.Status}</span></>) },
@@ -323,7 +334,7 @@ export function DockerApps({ scope = 'tn' }) {
               </button>
             ))}
           </div>
-          <input className="search" type="search" placeholder="Search containers, images, stacks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+          <Search value={q} onChange={setQ} placeholder="Search containers, images, stacks" />
         </div>
         {keys.map((k) => (
           <StackCard key={k || '(none)'} title={titleOf(k)} plain={!k} items={groups.get(k)} stats={stats} reload={list.reload} host={host} app={appByKey[k]} hasDocker={hasDocker} />

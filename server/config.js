@@ -23,6 +23,10 @@ export const config = {
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
+  updateCheck: {
+    enabled: bool(env.UPDATE_CHECK, true),
+    url: (env.UPDATE_CHECK_URL || `https://api.github.com/repos/${(env.TANDEM_REPO || 'serversathome/tandem').trim()}/releases/latest`).trim(),
+  },
   docker: { host: (env.DOCKER_HOST || '').trim(), enabled: bool(env.DOCKER_ENABLED, true) },
   proxmox: {
     url: url(env.PROXMOX_URL),

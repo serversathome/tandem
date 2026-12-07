@@ -1,7 +1,7 @@
 import React, { useId, useRef, useState } from 'react';
 
 /* Hand-drawn SVG charts. No chart library, so they inherit the theme and
-   stay tiny. Text is always in ink colours; colour only marks identity. */
+   stay tiny. Text is always in ink colors; color only marks identity. */
 
 // Which kind of measurement a gauge shows, worked out from its label when not given.
 export function metricOf(label, metric) {

@@ -46,7 +46,7 @@ export function Loading({ state, children }) {
 /* ---------- Data display ---------- */
 
 // cols: [{ key, head, cell(row), right, width }]
-export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass }) {
+export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, onContext }) {
   if (!rows || rows.length === 0) {
     return (
       <div className="empty">
@@ -69,7 +69,7 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass })
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={rowKey ? rowKey(r) : i} className={`${onRow ? 'click' : ''} ${rowClass ? rowClass(r) : ''}`} onClick={onRow ? () => onRow(r) : undefined}>
+            <tr key={rowKey ? rowKey(r) : i} className={`${onRow ? 'click' : ''} ${rowClass ? rowClass(r) : ''}`} onClick={onRow ? () => onRow(r) : undefined} onContextMenu={onContext ? (e) => onContext(r, e) : undefined}>
               {cols.map((c) => (
                 <td key={c.key} className={`${c.right ? 'r' : ''} ${c.cls || ''}`} data-label={typeof c.head === 'string' ? c.head : ''}>
                   {c.cell ? c.cell(r) : r[c.key]}
@@ -142,6 +142,19 @@ export function Switch({ checked, onChange, label, disabled }) {
       <input type="checkbox" checked={!!checked} disabled={disabled} aria-label={label} onChange={(e) => onChange(e.target.checked)} onClick={(e) => e.stopPropagation()} />
       <span />
     </label>
+  );
+}
+
+export function Search({ value, onChange, placeholder }) {
+  return (
+    <span className="search-wrap">
+      <input className="search" type="text" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Search" onKeyDown={(e) => e.key === 'Escape' && onChange('')} />
+      {value && (
+        <button type="button" className="search-x" aria-label="Clear search" title="Clear" onClick={() => onChange('')}>
+          <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -310,6 +323,22 @@ function ViewDialog({ spec, done }) {
 export function UIProvider({ children }) {
   const [dialog, setDialog] = useState(null);
   const [toasts, setToasts] = useState([]);
+  const [menu, setMenu] = useState(null);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const close = () => setMenu(null);
+    const key = (e) => e.key === 'Escape' && close();
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', key);
+    };
+  }, [menu]);
 
   const open = useCallback(
     (kind, spec) =>
@@ -351,6 +380,16 @@ export function UIProvider({ children }) {
     view: (spec) => open('view', spec),
     toast,
     act,
+    // Right-click menu. items: [{ label, onClick, danger, disabled }] or '-' for a divider.
+    menu: (e, items) => {
+      const list = items.filter(Boolean);
+      if (!list.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const w = 230;
+      const h = list.length * 34 + 16;
+      setMenu({ x: Math.min(e.clientX, window.innerWidth - w - 8), y: Math.min(e.clientY, window.innerHeight - h - 8), items: list });
+    },
   };
 
   return (
@@ -359,6 +398,19 @@ export function UIProvider({ children }) {
       {dialog && dialog.kind === 'confirm' && <ConfirmDialog spec={dialog.spec} done={dialog.done} />}
       {dialog && dialog.kind === 'form' && <FormDialog spec={dialog.spec} done={dialog.done} />}
       {dialog && dialog.kind === 'view' && <ViewDialog spec={dialog.spec} done={dialog.done} />}
+      {menu && (
+        <div className="ctx" role="menu" style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
+          {menu.items.map((it, i) =>
+            it === '-' ? (
+              <div key={i} className="ctx-sep" />
+            ) : (
+              <button key={i} type="button" role="menuitem" className={it.danger ? 'danger' : ''} disabled={it.disabled} onClick={() => { setMenu(null); it.onClick && it.onClick(); }}>
+                {it.label}
+              </button>
+            )
+          )}
+        </div>
+      )}
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.tone}`}>
