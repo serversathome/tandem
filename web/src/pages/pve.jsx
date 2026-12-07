@@ -204,8 +204,8 @@ function GuestCharts({ base }) {
     <div className="panel-grid two">
       <div className="panel"><AreaChart title="Processor, last hour" times={t} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--pve)', values: d.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} /></div>
       <div className="panel"><AreaChart title="Memory, last hour" times={t} max={d.length ? Math.max(...d.map((x) => x.maxmem || 0)) || undefined : undefined} format={bytes} series={[{ name: 'Memory', color: 'var(--series-7)', values: d.map((x) => x.mem) }]} /></div>
-      <div className="panel"><AreaChart title="Network, last hour" times={t} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: d.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-3)', values: d.map((x) => x.netout) }]} /></div>
-      <div className="panel"><AreaChart title="Disk activity, last hour" times={t} format={rate} series={[{ name: 'Read', color: 'var(--series-4)', values: d.map((x) => x.diskread) }, { name: 'Write', color: 'var(--series-5)', values: d.map((x) => x.diskwrite) }]} /></div>
+      <div className="panel"><AreaChart title="Network, last hour" times={t} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: d.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-2)', values: d.map((x) => x.netout) }]} /></div>
+      <div className="panel"><AreaChart title="Disk activity, last hour" times={t} format={rate} series={[{ name: 'Read', color: 'var(--series-1)', values: d.map((x) => x.diskread) }, { name: 'Write', color: 'var(--series-2)', values: d.map((x) => x.diskwrite) }]} /></div>
     </div>
   );
 }
@@ -707,9 +707,9 @@ export function Node() {
                   <Ring label="System disk" value={pct(s.rootfs.used, s.rootfs.total)} sub={`${bytes(s.rootfs.used)} / ${bytes(s.rootfs.total)}`} size={118} />
                 </div>
               </div>
-              <div className="panel"><AreaChart title="Processor, last hour" times={rt} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--pve)', values: rr.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }, { name: 'Waiting on disks', color: 'var(--series-4)', values: rr.map((x) => (x.iowait != null ? x.iowait * 100 : null)) }]} /></div>
+              <div className="panel"><AreaChart title="Processor, last hour" times={rt} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--pve)', values: rr.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }, { name: 'Waiting on disks', color: 'var(--series-2)', values: rr.map((x) => (x.iowait != null ? x.iowait * 100 : null)) }]} /></div>
               <div className="panel"><AreaChart title="Memory, last hour" times={rt} max={s.memory.total} format={bytes} series={[{ name: 'Memory', color: 'var(--series-7)', values: rr.map((x) => x.memused) }]} /></div>
-              <div className="panel"><AreaChart title="Network, last hour" times={rt} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: rr.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-3)', values: rr.map((x) => x.netout) }]} /></div>
+              <div className="panel"><AreaChart title="Network, last hour" times={rt} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: rr.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-2)', values: rr.map((x) => x.netout) }]} /></div>
             </div>
             <Facts
               items={[

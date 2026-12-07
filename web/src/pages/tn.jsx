@@ -667,8 +667,8 @@ export function System() {
           </div>
         </div>
         <div className="panel"><AreaChart title="Processor, live" times={ht} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--tn)', values: h.map((x) => x.cpu) }]} /></div>
-        <div className="panel"><AreaChart title="Network, live" times={ht} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: h.map((x) => x.rx) }, { name: 'Out', color: 'var(--series-3)', values: h.map((x) => x.tx) }]} /></div>
-        <div className="panel"><AreaChart title="Disk activity, live" times={ht} format={rate} series={[{ name: 'Read', color: 'var(--series-4)', values: h.map((x) => x.dr) }, { name: 'Write', color: 'var(--series-5)', values: h.map((x) => x.dw) }]} /></div>
+        <div className="panel"><AreaChart title="Network, live" times={ht} format={rate} series={[{ name: 'In', color: 'var(--series-1)', values: h.map((x) => x.rx) }, { name: 'Out', color: 'var(--series-2)', values: h.map((x) => x.tx) }]} /></div>
+        <div className="panel"><AreaChart title="Disk activity, live" times={ht} format={rate} series={[{ name: 'Read', color: 'var(--series-1)', values: h.map((x) => x.dr) }, { name: 'Write', color: 'var(--series-2)', values: h.map((x) => x.dw) }]} /></div>
       </div>
       <Loading state={info}>
         {i && (

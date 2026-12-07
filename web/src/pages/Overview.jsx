@@ -87,7 +87,7 @@ function ProxmoxHost() {
           <Ring label="Storage" value={pct(storeUsed, storeTotal)} sub={`${bytes(storeUsed)} / ${bytes(storeTotal)}`} />
         </div>
         <AreaChart title="Processor, last hour" times={rrd.map((x) => x.time * 1000)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--pve)', values: rrd.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} />
-        <AreaChart title="Network, last hour" times={rrd.map((x) => x.time * 1000)} format={rate} height={80} series={[{ name: 'In', color: 'var(--series-1)', values: rrd.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-3)', values: rrd.map((x) => x.netout) }]} />
+        <AreaChart title="Network, last hour" times={rrd.map((x) => x.time * 1000)} format={rate} height={80} series={[{ name: 'In', color: 'var(--series-1)', values: rrd.map((x) => x.netin) }, { name: 'Out', color: 'var(--series-2)', values: rrd.map((x) => x.netout) }]} />
         <div style={{ height: 14 }} />
         <div className="figures">
           <div className="figure"><b>{running.length}</b><span>running</span></div>
@@ -162,7 +162,7 @@ function TrueNASHost() {
           <Ring label="Storage" value={pct(poolUsed, poolTotal)} sub={`${bytes(poolUsed)} / ${bytes(poolTotal)}`} />
         </div>
         <AreaChart title="Processor, live" times={d.hist.map((x) => x.t)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--tn)', values: d.hist.map((x) => x.cpu) }]} />
-        <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--series-1)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--series-3)', values: d.hist.map((x) => x.tx) }]} />
+        <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--series-1)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--series-2)', values: d.hist.map((x) => x.tx) }]} />
         <div style={{ height: 14 }} />
         <div className="figures">
           <div className="figure"><b>{d.pools.length}</b><span>pool{d.pools.length === 1 ? '' : 's'}</span></div>

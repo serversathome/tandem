@@ -90,7 +90,7 @@ function NavGroup({ cls, title, items, route }) {
   return (
     <div className={`nav-group ${cls}`}>
       <div className="nav-head">
-        <span className="swatch" style={{ background: `var(--${cls})` }} />
+        <span className="swatch" style={{ background: cls === 'tn' ? 'var(--warm)' : 'var(--accent)' }} />
         {title}
       </div>
       <nav className="nav">
