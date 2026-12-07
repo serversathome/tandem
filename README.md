@@ -13,7 +13,8 @@ and lets you do the everyday jobs without hunting through two very different web
 Proxmox machines keep their disks on the TrueNAS (so you know what freezes if the NAS restarts).
 
 **Proxmox**
-- Virtual machines and containers: start, shut down, restart, force stop, delete
+- Virtual machines and containers: **create new ones** (guided form, sensible defaults for Linux
+  and Windows), start, shut down, restart, force stop, delete, open console in Proxmox
 - Snapshots: take, roll back, delete. Backups: list, back up now
 - Settings: name, cores, memory, swap, start at boot
 - Storage and its contents, backup schedules (on/off), activity log with full task output
@@ -24,10 +25,10 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 - Datasets: create, delete, snapshot. Snapshots: list, roll back, delete
 - SMB and NFS shares: create, switch on/off, remove
 - Data protection: snapshot schedules, replication, cloud sync, scrubs (status, run now, on/off)
-- **Docker apps: every container on the server**, not just catalog apps. Grouped by compose
+- **Apps: one page for catalog apps and every other container on the server.** Grouped by compose
   stack, with live processor and memory trends, logs, details, start / stop / restart for one
   container or a whole stack, and remove. Works with Dockge, Portainer, plain compose, `docker run`.
-- Catalog apps (start/stop), services (start/stop, start at boot), alerts (dismiss/restore)
+- Services (start/stop, start at boot), alerts (dismiss/restore)
 - System info, update availability, recent jobs, restart / shut down
 
 Glass-style interface with live charts (ring gauges, history graphs, storage breakdowns,
@@ -118,7 +119,7 @@ anyone who can open Tandem as someone who can read them.
 
 ## Not yet
 
-Creating VMs/containers, restoring backups, consoles, disk/network edits, installing updates,
+Restoring backups, built-in consoles (Tandem links to the Proxmox console), disk/network edits, installing updates,
 installing apps, editing compose files and updating container images, TrueNAS VMs/containers, users and permissions, pool creation and disk
 replacement, certificates, network settings. Use the native UI for those for now.
 

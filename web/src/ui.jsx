@@ -258,9 +258,9 @@ function FormDialog({ spec, done }) {
                 ) : (
                   <input
                     id={`f-${f.name}`}
-                    type={f.type === 'number' ? 'number' : 'text'}
+                    type={f.type === 'number' ? 'number' : f.type === 'password' ? 'password' : 'text'}
                     autoFocus={i === 0}
-                    autoComplete="off"
+                    autoComplete={f.type === 'password' ? 'new-password' : 'off'}
                     min={f.min}
                     placeholder={f.placeholder}
                     value={vals[f.name]}

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { docker } from '../api.js';
+import React, { useContext, useState } from 'react';
+import { docker, tn } from '../api.js';
+import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, pct, when } from '../format.js';
 import { Btn, Facts, Loading, Page, Status, Table, useUI } from '../ui.jsx';
@@ -77,7 +78,7 @@ function Details({ id }) {
   );
 }
 
-function StackCard({ title, plain, items, stats, reload, host }) {
+function StackCard({ title, plain, items, stats, reload, host, app, hasDocker }) {
   const ui = useUI();
   const running = items.filter((c) => c.State === 'running');
   const bad = items.filter((c) => tone(c) === 'bad');
@@ -105,6 +106,15 @@ function StackCard({ title, plain, items, stats, reload, host }) {
     await ui.act(() => docker('remove', { id: c.Id }), `${name(c)} removed`);
     reload();
   };
+  // Catalog apps are started and stopped through TrueNAS, so it keeps track of them.
+  const appPower = async (start) => {
+    if (!start) {
+      const ok = await ui.confirm({ title: `Stop ${title}?`, body: 'The app stays stopped until you start it again.', action: 'Stop app', danger: true });
+      if (!ok) return;
+    }
+    await ui.act(() => tn(start ? 'app.start' : 'app.stop', app.name), `${title} ${start ? 'starting' : 'stopping'}`);
+    setTimeout(reload, 1500);
+  };
   const all = async (op, list, verb) => {
     if (!list.length) return;
     const ok = await ui.confirm({ title: `${verb} all ${list.length} containers in ${title}?`, body: list.map(name).join(', '), action: `${verb} all`, danger: op === 'stop' });
@@ -121,24 +131,44 @@ function StackCard({ title, plain, items, stats, reload, host }) {
     <section className="stack-card">
       <div className="stack-head">
         <div>
-          <h2>{title}</h2>
+          <h2>
+            {title}
+            {app && (
+              <span className="catalog-meta">
+                <span className="tag">Catalog app</span>
+                {app.upgrade_available && <span className="tag" style={{ color: 'var(--warm)', borderColor: 'var(--warm)' }}>Update available</span>}
+              </span>
+            )}
+          </h2>
           <div className="muted small">
-            {plain ? 'Started on their own, not from a compose file' : `Compose stack · ${items.length} container${items.length === 1 ? '' : 's'}`}
+            {app ? `Installed from the TrueNAS catalog · version ${app.human_version || app.version || '?'}` : plain ? 'Started on their own, not from a compose file' : `Compose stack · ${items.length} container${items.length === 1 ? '' : 's'}`}
             {running.length > 0 && ` · ${cpu.toFixed(1)}% processor · ${bytes(mem)} memory`}
           </div>
         </div>
         <div className="page-actions">
-          <Status tone={bad.length ? 'bad' : running.length === items.length ? 'good' : running.length ? 'warn' : 'off'}>
-            {bad.length ? `${bad.length} need${bad.length === 1 ? 's' : ''} attention` : `${running.length} of ${items.length} running`}
-          </Status>
-          {!plain && running.length < items.length && <Btn sm kind="primary" onClick={() => all('start', items.filter((c) => c.State !== 'running'), 'Start')}>Start all</Btn>}
-          {!plain && running.length > 0 && <Btn sm onClick={() => all('restart', running, 'Restart')}>Restart all</Btn>}
-          {!plain && running.length > 0 && <Btn sm kind="danger" onClick={() => all('stop', running, 'Stop')}>Stop all</Btn>}
+          {app && items.length === 0 ? (
+            <Status tone={app.state === 'RUNNING' ? 'good' : app.state === 'CRASHED' ? 'bad' : app.state === 'STOPPED' ? 'off' : 'warn'}>{String(app.state || '').charAt(0) + String(app.state || '').slice(1).toLowerCase()}</Status>
+          ) : (
+            <Status tone={bad.length ? 'bad' : running.length === items.length ? 'good' : running.length ? 'warn' : 'off'}>
+              {bad.length ? `${bad.length} need${bad.length === 1 ? 's' : ''} attention` : `${running.length} of ${items.length} running`}
+            </Status>
+          )}
+          {app ? (
+            app.state === 'STOPPED' || app.state === 'CRASHED' ? <Btn sm kind="primary" onClick={() => appPower(true)}>Start app</Btn> : <Btn sm kind="danger" onClick={() => appPower(false)}>Stop app</Btn>
+          ) : (
+            <>
+              {!plain && running.length < items.length && <Btn sm kind="primary" onClick={() => all('start', items.filter((c) => c.State !== 'running'), 'Start')}>Start all</Btn>}
+              {!plain && running.length > 0 && <Btn sm onClick={() => all('restart', running, 'Restart')}>Restart all</Btn>}
+              {!plain && running.length > 0 && <Btn sm kind="danger" onClick={() => all('stop', running, 'Stop')}>Stop all</Btn>}
+            </>
+          )}
         </div>
       </div>
       <Table
         rows={items}
         rowKey={(c) => c.Id}
+        empty={hasDocker ? 'No containers right now' : 'Containers are hidden'}
+        emptyHint={hasDocker ? 'This app has no containers while it is stopped.' : 'Connect the Docker socket to see and control the containers inside this app.'}
         onRow={(c) => ui.view({ title: name(c), content: <Details id={c.Id} /> })}
         cols={[
           { key: 'name', head: 'Container', cls: 'name', cell: (c) => (<>{name(c)}<span className="sub">{shortImage(c.Image)}</span></>) },
@@ -195,10 +225,18 @@ function StackCard({ title, plain, items, stats, reload, host }) {
 export function DockerApps({ scope = 'tn' }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
-  const list = useLive(() => docker('list'), [], 5000);
-  const stat = useLive(() => docker('stats').catch(() => ({})), [], 5000);
-  const info = useLive(() => docker('info').catch(() => null), [], 60000);
-  const all = list.data || [];
+  const status = useContext(StatusCtx);
+  const hasDocker = !!(status.docker && status.docker.configured);
+  const hasTn = status.truenas.configured;
+  const list = useLive(async () => {
+    const [containers, apps] = await Promise.all([hasDocker ? docker('list') : [], hasTn ? tn('app.query').catch(() => []) : []]);
+    return { containers, apps };
+  }, [], 5000);
+  const stat = useLive(() => (hasDocker ? docker('stats').catch(() => ({})) : Promise.resolve({})), [], 5000);
+  const info = useLive(() => (hasDocker ? docker('info').catch(() => null) : Promise.resolve(null)), [], 60000);
+  const apps = (list.data && list.data.apps) || [];
+  const appByKey = Object.fromEntries(apps.map((a) => [`ix-${a.name}`, a]));
+  const all = (list.data && list.data.containers) || [];
   const stats = stat.data || {};
   const host = window.location.hostname;
 
@@ -213,7 +251,16 @@ export function DockerApps({ scope = 'tn' }) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(c);
   }
-  const keys = [...groups.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
+  // Catalog apps with no visible containers (stopped, or no Docker socket) still get a card.
+  for (const a of apps) {
+    const k = `ix-${a.name}`;
+    const matches = !q || `${a.name} ${(a.metadata && a.metadata.title) || ''}`.toLowerCase().includes(q.toLowerCase());
+    const stopped = a.state === 'STOPPED' || a.state === 'CRASHED';
+    const fits = filter === 'all' || (filter === 'running' ? !stopped : filter === 'problem' ? a.state === 'CRASHED' : stopped);
+    if (!groups.has(k) && matches && fits) groups.set(k, []);
+  }
+  const titleOf = (k) => (appByKey[k] ? (appByKey[k].metadata && appByKey[k].metadata.title) || appByKey[k].name : k || 'Standalone containers');
+  const keys = [...groups.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : titleOf(a).localeCompare(titleOf(b))));
   for (const k of keys) groups.get(k).sort((a, b) => name(a).localeCompare(name(b)));
 
   const running = all.filter((c) => c.State === 'running');
@@ -221,7 +268,7 @@ export function DockerApps({ scope = 'tn' }) {
   const memByStack = new Map();
   for (const c of running) memByStack.set(project(c) || 'standalone', (memByStack.get(project(c) || 'standalone') || 0) + ((stats[c.Id] && stats[c.Id].mem) || 0));
   const ranked = [...memByStack.entries()].sort((a, b) => b[1] - a[1]);
-  const segs = ranked.slice(0, 6).map(([label, value], i) => ({ label, value, color: SERIES[i] }));
+  const segs = ranked.slice(0, 6).map(([label, value], i) => ({ label: appByKey[label] ? titleOf(label) : label, value, color: SERIES[i] }));
   const restMem = ranked.slice(6).reduce((a, [, v]) => a + v, 0);
   if (restMem > 0) segs.push({ label: `${ranked.length - 6} more`, value: restMem, color: 'var(--muted)' });
   const busiest = [...running].filter((c) => stats[c.Id] && stats[c.Id].cpu != null).sort((a, b) => stats[b.Id].cpu - stats[a.Id].cpu).slice(0, 4);
@@ -230,9 +277,14 @@ export function DockerApps({ scope = 'tn' }) {
     <Page
       scope={scope}
       eyebrow={scope === 'tn' ? 'TrueNAS' : 'Docker'}
-      title="Docker apps"
-      lede="Every container running on this server, however it was started: Dockge, Portainer, a compose file or a single command. Containers from the same compose file are grouped as a stack."
+      title="Apps"
+      lede="Everything running in Docker on this server in one place: apps from the TrueNAS catalog and containers you started yourself with Dockge, Portainer, a compose file or a single command."
     >
+      {!hasDocker && hasTn && (
+        <div className="banner">
+          <strong>Only catalog apps are shown.</strong> To see and control every container on this server, run Tandem on the TrueNAS box with the Docker socket mounted (see the README).
+        </div>
+      )}
       <Loading state={list}>
         {all.length > 0 && (
           <div className="panel-grid">
@@ -274,12 +326,12 @@ export function DockerApps({ scope = 'tn' }) {
           <input className="search" type="search" placeholder="Search containers, images, stacks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
         </div>
         {keys.map((k) => (
-          <StackCard key={k || '(none)'} title={k || 'Standalone containers'} plain={!k} items={groups.get(k)} stats={stats} reload={list.reload} host={host} />
+          <StackCard key={k || '(none)'} title={titleOf(k)} plain={!k} items={groups.get(k)} stats={stats} reload={list.reload} host={host} app={appByKey[k]} hasDocker={hasDocker} />
         ))}
         {keys.length === 0 && (
           <div className="empty">
-            <strong>{all.length ? 'Nothing matches' : 'No containers on this server'}</strong>
-            {all.length ? 'Try a different filter or search.' : 'Containers appear here as soon as Docker runs any.'}
+            <strong>{all.length || apps.length ? 'Nothing matches' : 'No apps on this server'}</strong>
+            {all.length || apps.length ? 'Try a different filter or search.' : 'Apps and containers appear here as soon as there are any.'}
           </div>
         )}
       </Loading>

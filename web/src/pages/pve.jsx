@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
+import { StatusCtx } from '../ctx.js';
 import { pve } from '../api.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, when } from '../format.js';
@@ -88,6 +89,135 @@ function powerActions(ui, g, reload) {
   };
 }
 
+/* ---------- Create a container or a virtual machine ---------- */
+
+async function createContext(ui) {
+  const nodes = (await pve.get('/nodes')).filter((n) => n.status === 'online');
+  if (!nodes.length) throw new Error('No Proxmox host is online.');
+  const node = nodes[0].node;
+  const [vmid, stores, bridges] = await Promise.all([
+    pve.get('/cluster/nextid'),
+    pve.get(`/nodes/${node}/storage`, { enabled: 1 }),
+    pve.get(`/nodes/${node}/network`, { type: 'any_bridge' }).catch(() => []),
+  ]);
+  const holding = (kind) => stores.filter((x) => String(x.content || '').split(',').includes(kind) && x.active !== 0);
+  const files = async (kind) => (await Promise.all(holding(kind).map((x) => pve.get(`/nodes/${node}/storage/${x.storage}/content`, { content: kind }).catch(() => [])))).flat();
+  const diskOptions = (kind) => holding(kind).map((x) => [x.storage, `${x.storage}${x.avail != null ? ` (${bytes(x.avail)} free)` : ''}`]);
+  const bridgeOptions = (bridges.length ? bridges : [{ iface: 'vmbr0' }]).map((b) => [b.iface, b.iface]);
+  return { node, vmid, files, diskOptions, bridgeOptions };
+}
+
+const validName = (n) => /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(n);
+
+async function createContainer(ui, done) {
+  let cx;
+  let templates;
+  try {
+    cx = await createContext(ui);
+    templates = await cx.files('vztmpl');
+  } catch (e) {
+    return ui.toast(e.message, 'bad');
+  }
+  const disks = cx.diskOptions('rootdir');
+  if (!templates.length) return ui.toast('No container templates are downloaded yet. In Proxmox, open a storage, choose CT Templates, then Templates, and download one (Debian or Ubuntu are good starts).', 'bad');
+  if (!disks.length) return ui.toast('No storage on this host can hold container disks.', 'bad');
+  const v = await ui.ask({
+    title: 'New container',
+    body: 'A container is a lightweight Linux system. It starts in seconds and is ideal for running one service.',
+    fields: [
+      { name: 'hostname', label: 'Name', required: true, placeholder: 'my-service', help: 'Letters, numbers and dashes.' },
+      { name: 'template', label: 'What to install', type: 'select', value: templates[0].volid, options: templates.map((t) => [t.volid, t.volid.split('/').pop().replace(/\.tar\.(zst|xz|gz)$/, '')]) },
+      { name: 'password', label: 'Password for the root user', type: 'password', required: true, help: 'At least 5 characters. You log in to the container with user root and this password.' },
+      { name: 'cores', label: 'Processor cores', type: 'number', min: 1, value: 1, required: true },
+      { name: 'memory', label: 'Memory (MB)', type: 'number', min: 64, value: 1024, required: true, help: '1024 MB is 1 GB.' },
+      { name: 'size', label: 'Disk size (GB)', type: 'number', min: 1, value: 8, required: true },
+      { name: 'storage', label: 'Keep its disk on', type: 'select', value: disks[0][0], options: disks },
+      { name: 'bridge', label: 'Network', type: 'select', value: cx.bridgeOptions[0][0], options: cx.bridgeOptions, help: 'It gets an address automatically from your router (DHCP).' },
+      { name: 'nesting', type: 'checkbox', label: 'I plan to run Docker inside it', value: false, help: 'Turns on the "nesting" feature Docker needs.' },
+      { name: 'start', type: 'checkbox', label: 'Start it as soon as it is created', value: true },
+      { name: 'onboot', type: 'checkbox', label: 'Start automatically when the host boots', value: true },
+    ],
+    action: 'Create container',
+  });
+  if (!v) return;
+  const hostname = v.hostname.trim();
+  if (!validName(hostname)) return ui.toast('The name can only contain letters, numbers and dashes, and cannot start or end with a dash.', 'bad');
+  if (String(v.password).length < 5) return ui.toast('The password needs at least 5 characters.', 'bad');
+  const body = {
+    vmid: cx.vmid, hostname, ostemplate: v.template, password: v.password,
+    cores: Number(v.cores), memory: Number(v.memory), swap: 512,
+    rootfs: `${v.storage}:${Number(v.size)}`,
+    net0: `name=eth0,bridge=${v.bridge},ip=dhcp`,
+    unprivileged: 1, start: v.start ? 1 : 0, onboot: v.onboot ? 1 : 0,
+  };
+  if (v.nesting) body.features = 'nesting=1';
+  ui.toast(`Creating ${hostname}…`);
+  const ok = await ui.act(async () => waitTask(cx.node, await pve.post(`/nodes/${cx.node}/lxc`, body), 300000), `${hostname} created (ID ${cx.vmid})`);
+  done();
+  if (ok) window.location.hash = `/pve/guest/${cx.node}/lxc/${cx.vmid}`;
+}
+
+async function createVm(ui, done) {
+  let cx;
+  let isos;
+  try {
+    cx = await createContext(ui);
+    isos = await cx.files('iso');
+  } catch (e) {
+    return ui.toast(e.message, 'bad');
+  }
+  const disks = cx.diskOptions('images');
+  if (!isos.length) return ui.toast('No install images (ISO files) are uploaded yet. In Proxmox, open a storage, choose ISO Images, then Upload or Download from URL.', 'bad');
+  if (!disks.length) return ui.toast('No storage on this host can hold virtual machine disks.', 'bad');
+  const v = await ui.ask({
+    title: 'New virtual machine',
+    body: 'A virtual machine is a complete computer in software. It boots from the install image you pick, and you finish the installation in its console.',
+    fields: [
+      { name: 'name', label: 'Name', required: true, placeholder: 'my-vm', help: 'Letters, numbers and dashes.' },
+      { name: 'iso', label: 'Install image', type: 'select', value: isos[0].volid, options: isos.map((t) => [t.volid, t.volid.split('/').pop()]) },
+      { name: 'os', label: 'What it will run', type: 'select', value: 'l26', options: [['l26', 'Linux'], ['win11', 'Windows 11 or Server 2022 and newer'], ['win10', 'Windows 10 or Server 2016 / 2019'], ['other', 'Something else']] },
+      { name: 'cores', label: 'Processor cores', type: 'number', min: 1, value: 2, required: true },
+      { name: 'memory', label: 'Memory (MB)', type: 'number', min: 256, value: 4096, required: true, help: '4096 MB is 4 GB.' },
+      { name: 'size', label: 'Disk size (GB)', type: 'number', min: 1, value: 32, required: true },
+      { name: 'storage', label: 'Keep its disk on', type: 'select', value: disks[0][0], options: disks },
+      { name: 'bridge', label: 'Network', type: 'select', value: cx.bridgeOptions[0][0], options: cx.bridgeOptions },
+      { name: 'start', type: 'checkbox', label: 'Start it as soon as it is created', value: true },
+      { name: 'onboot', type: 'checkbox', label: 'Start automatically when the host boots', value: false },
+    ],
+    action: 'Create virtual machine',
+  });
+  if (!v) return;
+  const name = v.name.trim();
+  if (!validName(name)) return ui.toast('The name can only contain letters, numbers and dashes, and cannot start or end with a dash.', 'bad');
+  const windows = v.os === 'win11' || v.os === 'win10';
+  const body = {
+    vmid: cx.vmid, name, ostype: v.os, sockets: 1, cores: Number(v.cores), memory: String(Number(v.memory)),
+    cpu: 'x86-64-v2-AES', ide2: `${v.iso},media=cdrom`,
+    start: v.start ? 1 : 0, onboot: v.onboot ? 1 : 0,
+  };
+  if (windows) {
+    // Windows has no VirtIO drivers on its install disc, so use devices it knows.
+    body.sata0 = `${v.storage}:${Number(v.size)},discard=on,ssd=1`;
+    body.net0 = `e1000,bridge=${v.bridge}`;
+    body.boot = 'order=sata0;ide2';
+    if (v.os === 'win11') {
+      body.bios = 'ovmf';
+      body.machine = 'q35';
+      body.efidisk0 = `${v.storage}:1,efitype=4m,pre-enrolled-keys=1`;
+      body.tpmstate0 = `${v.storage}:1,version=v2.0`;
+    }
+  } else {
+    body.scsihw = 'virtio-scsi-single';
+    body.scsi0 = `${v.storage}:${Number(v.size)},discard=on,iothread=1`;
+    body.net0 = `virtio,bridge=${v.bridge}`;
+    body.boot = 'order=scsi0;ide2;net0';
+  }
+  ui.toast(`Creating ${name}…`);
+  const ok = await ui.act(async () => waitTask(cx.node, await pve.post(`/nodes/${cx.node}/qemu`, body), 300000), `${name} created (ID ${cx.vmid}). Open its console in Proxmox to install the operating system.`);
+  done();
+  if (ok) window.location.hash = `/pve/guest/${cx.node}/qemu/${cx.vmid}`;
+}
+
 /* ---------- Guests list ---------- */
 
 export function Guests() {
@@ -109,6 +239,7 @@ export function Guests() {
       eyebrow="Proxmox"
       title="Virtual machines & containers"
       lede="Everything Proxmox runs for you. A virtual machine is a whole computer in software; a container is a lighter, faster box that shares the host's kernel."
+      actions={<><Btn kind="primary" onClick={() => createContainer(ui, st.reload)}>New container</Btn><Btn kind="primary" onClick={() => createVm(ui, st.reload)}>New virtual machine</Btn></>}
     >
       {all.length > 0 && <GuestsSummary all={all} />}
       <div className="toolbar">
@@ -215,6 +346,8 @@ function GuestCharts({ base }) {
 export function Guest({ node, kind, vmid }) {
   const ui = useUI();
   const [tab, setTab] = useState('summary');
+  const status = useContext(StatusCtx);
+  const consoleUrl = `${status.proxmox.url}/?console=${kind === 'qemu' ? 'kvm' : 'lxc'}&novnc=1&vmid=${vmid}&node=${node}${kind === 'qemu' ? '' : '&xtermjs=1'}`;
   const base = `/nodes/${node}/${kind}/${vmid}`;
   const st = useLive(async () => {
     const [cur, cfg] = await Promise.all([pve.get(`${base}/status/current`), pve.get(`${base}/config`)]);
@@ -253,6 +386,7 @@ export function Guest({ node, kind, vmid }) {
         g &&
         (g.status === 'running' ? (
           <>
+            <a className="btn" href={consoleUrl} target="_blank" rel="noreferrer noopener" title="Opens the screen of this machine in Proxmox (you sign in to Proxmox there)">Open console</a>
             <Btn onClick={a.reboot}>Restart</Btn>
             <Btn onClick={a.shutdown}>Shut down</Btn>
             <Btn kind="danger" onClick={a.stop}>Force stop</Btn>

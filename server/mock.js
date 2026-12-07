@@ -141,6 +141,7 @@ export function makeMock() {
     if (key === 'GET /storage') {
       return storages.map((s) => ({ storage: s.storage, type: s.plugintype, content: s.content, ...(s.plugintype === 'nfs' ? { server: '192.168.1.20', export: s.storage === 'nas-backups' ? '/mnt/tank/backups/proxmox' : '/mnt/fast/vm-nfs' } : {}) }));
     }
+    if (key === 'GET /cluster/nextid') return Math.max(...guests.map((g) => g.vmid)) + 1;
     if (key === 'GET /cluster/tasks') return tasks.slice(0, 60).map(({ log, ...t }) => t);
     if (key === 'GET /cluster/backup') return backupJobs.map((j) => ({ ...j, 'next-run': Math.floor(new Date().setHours(25, 0, 0, 0) / 1000) }));
     if (seg[0] === 'cluster' && seg[1] === 'backup' && seg[2] && method === 'PUT') {
@@ -155,6 +156,19 @@ export function makeMock() {
 
     if (r === 'status' && method === 'GET') {
       return { cpu: n.cpu, uptime: n.uptime, pveversion: 'pve-manager/9.3.1/4cbab754a7da645d', 'current-kernel': { release: '7.0.14-30-pve', sysname: 'Linux' }, loadavg: ['0.84', '0.71', '0.66'], memory: { used: n.mem, total: n.maxmem, free: n.maxmem - n.mem }, rootfs: { used: 31 * GB, total: 94 * GB }, cpuinfo: { model: 'AMD Ryzen 7 5700G', cpus: 16, cores: 8, sockets: 1 } };
+    }
+    if (r === 'storage' && method === 'GET') return storages.filter((x) => !body.content || x.content.split(',').includes(body.content)).map((x) => ({ storage: x.storage, type: x.plugintype, content: x.content, active: 1, enabled: 1, avail: x.maxdisk - x.disk, total: x.maxdisk, used: x.disk }));
+    if (r === 'network' && method === 'GET') return [{ iface: 'vmbr0', type: 'bridge', active: 1 }];
+    if ((r === 'lxc' || r === 'qemu') && method === 'POST') {
+      const nm = body.hostname || body.name;
+      if (guests.some((g) => String(g.vmid) === String(body.vmid))) throw fail(`VM ${body.vmid} already exists`, 500);
+      const disk = String(body.rootfs || body.scsi0 || body.sata0 || ':8').split(':')[1];
+      const g = guest(r, Number(body.vmid), nm, Number(body.start) ? 'running' : 'stopped', Number(body.cores) || 1, (Number(body.memory) || 512) / 1024, parseInt(disk, 10) || 8, 0.03, 0.2, { ostype: r === 'lxc' ? 'debian' : body.ostype });
+      g.onboot = Number(body.onboot) ? 1 : 0;
+      g.started = now();
+      guests.push(g);
+      content['local-lvm'].push({ volid: `local-lvm:vm-${g.vmid}-disk-0`, content: r === 'qemu' ? 'images' : 'rootdir', format: 'raw', size: g.maxdisk, vmid: g.vmid });
+      return addTask(r === 'lxc' ? 'vzcreate' : 'qmcreate', g.vmid, { dur: 9 });
     }
     if (r === 'rrddata') return rrd(1, 'node');
     if (r === 'status' && method === 'POST') return null;
@@ -323,9 +337,10 @@ export function makeMock() {
   ];
   const apps = [
     { name: 'plex', state: 'RUNNING', version: '1.3.4', human_version: '1.41.2_1.3.4', upgrade_available: false, metadata: { title: 'Plex' } },
-    { name: 'immich', state: 'RUNNING', version: '2.1.0', human_version: 'v2.4.1_2.1.0', upgrade_available: true, metadata: { title: 'Immich' } },
+    { name: 'tailscale', state: 'RUNNING', version: '1.2.0', human_version: '1.80.3_1.2.0', upgrade_available: true, metadata: { title: 'Tailscale' } },
     { name: 'syncthing', state: 'STOPPED', version: '1.2.9', human_version: '1.29.0_1.2.9', upgrade_available: false, metadata: { title: 'Syncthing' } },
   ];
+
   const jobs = [];
   let jobId = 500;
   const addJob = (method, { state = 'SUCCESS', secAgo = 0, dur = 3, error = null, percent = null } = {}) => {
@@ -462,8 +477,14 @@ export function makeMock() {
     'alert.dismiss': (uuid) => void (alerts.find((a) => a.uuid === uuid).dismissed = true),
     'alert.restore': (uuid) => void (alerts.find((a) => a.uuid === uuid).dismissed = false),
     'app.query': () => apps,
-    'app.start': (name) => void (apps.find((a) => a.name === name).state = 'RUNNING'),
-    'app.stop': (name) => void (apps.find((a) => a.name === name).state = 'STOPPED'),
+    'app.start': (name) => {
+      apps.find((a) => a.name === name).state = 'RUNNING';
+      for (const c of dk) if (c.project === `ix-${name}`) { c.State = 'running'; c.started = now(); }
+    },
+    'app.stop': (name) => {
+      apps.find((a) => a.name === name).state = 'STOPPED';
+      for (const c of dk) if (c.project === `ix-${name}`) { c.State = 'exited'; c.exit = 0; c.started = now(); }
+    },
     'update.status': () => ({ code: 'NORMAL', error: null, status: { current_version: { train: 'TrueNAS-SCALE-Goldeye', profile: 'GENERAL', matches_profile: true }, new_version: { version: '27.0.0' } }, update_download_progress: null }),
     'core.get_jobs': (filters, options = {}) => jobs.slice(0, options.limit || 50),
     'system.reboot': () => ({ tandem_job_running: true }),
@@ -488,6 +509,8 @@ export function makeMock() {
   dkAdd('nextcloud', 'nextcloud', 'nextcloud:31', 'running', { ports: [8443], cpu: 2.2, mem: 510 });
   dkAdd('nextcloud', 'nextcloud-db', 'mariadb:11', 'running', { cpu: 0.8, mem: 420, health: 'unhealthy' });
   dkAdd('dockge', 'dockge', 'louislam/dockge:1', 'running', { ports: [5001], cpu: 0.4, mem: 150, health: 'healthy' });
+  dkAdd('ix-plex', 'ix-plex-plex-1', 'plexinc/pms-docker:1.41.2', 'running', { ports: [32400], cpu: 3.4, mem: 860, health: 'healthy' });
+  dkAdd('ix-tailscale', 'ix-tailscale-tailscale-1', 'tailscale/tailscale:v1.80.3', 'running', { cpu: 0.3, mem: 64 });
   dkAdd('', 'watchtower', 'nickfedor/watchtower:latest', 'running', { cpu: 0.1, mem: 22 });
   dkAdd('', 'speedtest-once', 'openspeedtest/latest', 'exited', { exit: 0, ago: 3 * 86400 });
   const dkFind = (id) => {
