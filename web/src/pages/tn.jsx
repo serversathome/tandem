@@ -70,6 +70,7 @@ function leafDisks(vdev) {
 function smartVerdict(m) {
   if (!m) return { tone: 'off', word: 'Not checked', why: '' };
   if (!m.ok) return { tone: 'off', word: 'No SMART data', why: m.error || '' };
+  if (m.supported === false || (m.passed == null && !(m.attrs && m.attrs.length) && !m.nvme)) return { tone: 'off', word: 'No health report', why: 'This disk does not report SMART data. That is normal for virtual disks and some USB adapters.' };
   if (m.passed === false) return { tone: 'bad', word: 'Failing', why: 'The drive itself reports that it is failing. Replace it.' };
   const worries = [];
   if (m.realloc > 0) worries.push(`${m.realloc} reallocated sector${m.realloc === 1 ? '' : 's'}`);
@@ -1169,7 +1170,7 @@ function DatasetInfo({ dataset }) {
 
 export function Snapshots({ dataset }) {
   const ui = useUI();
-  const st = useLive(() => tn('pool.snapshot.query', [['dataset', '=', dataset]], { order_by: ['-createtxg'] }), [dataset], 20000);
+  const st = useLive(() => tn('pool.snapshot.query', [['dataset', '=', dataset]], { order_by: ['-createtxg'], extra: { properties: ['creation', 'used', 'referenced'] } }), [dataset], 20000);
   const created = (s) => (s.properties && s.properties.creation ? parsed(s.properties.creation) : null);
   const rollback = async (s) => {
     const ok = await ui.confirm({
