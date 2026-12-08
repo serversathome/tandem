@@ -285,9 +285,9 @@ export function Pools() {
             cols={[
               { key: 'name', head: 'Disk', cls: 'name', cell: (d) => (<>{d.name}<span className="sub">{d.model || 'Unknown model'}</span></>) },
               { key: 'serial', head: 'Serial', cls: 'mono' },
-              { key: 'pool', head: 'Pool', cell: (d) => d.pool || <span className="muted">Not in a pool</span> },
-              { key: 'size', head: 'Size', cls: 'num', right: true, cell: (d) => bytes(d.size) },
-              { key: 'temp', head: 'Temp', cls: 'num', right: true, cell: (d) => (d.temp != null ? <span style={d.temp >= 50 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{d.temp} °C</span> : '-') },
+              { key: 'pool', head: 'Pool', sort: (d) => d.pool, cell: (d) => d.pool || <span className="muted">Not in a pool</span> },
+              { key: 'size', head: 'Size', cls: 'num', right: true, sort: (d) => d.size, cell: (d) => bytes(d.size) },
+              { key: 'temp', head: 'Temp', cls: 'num', right: true, sort: (d) => d.temp, cell: (d) => (d.temp != null ? <span style={d.temp >= 50 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{d.temp} °C</span> : '-') },
               {
                 key: 'health', head: 'Health',
                 cell: (d) => {

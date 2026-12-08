@@ -46,7 +46,20 @@ export function Loading({ state, children }) {
 /* ---------- Data display ---------- */
 
 // cols: [{ key, head, cell(row), right, width }]
+// A column can be sorted when it has `sort` (a function row -> value, or true to use
+// row[key]), or when it is a plain column with no custom cell. Click a heading to sort
+// ascending, again for descending, a third time to go back to the original order.
+const sortValue = (c) => (typeof c.sort === 'function' ? c.sort : c.sort === true || (!c.cell && c.sort !== false && c.head) ? (r) => r[c.key] : null);
+function compare(a, b) {
+  const an = a == null || a === '';
+  const bn = b == null || b === '';
+  if (an || bn) return an === bn ? 0 : an ? 1 : -1; // empty values always go last
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+}
+
 export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, onContext }) {
+  const [order, setOrder] = useState(null); // { key, dir: 1 | -1 }
   if (!rows || rows.length === 0) {
     return (
       <div className="empty">
@@ -55,21 +68,43 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, o
       </div>
     );
   }
+  const active = order && cols.find((c) => c.key === order.key);
+  const get = active && sortValue(active);
+  let shown = rows;
+  if (get) {
+    shown = rows.map((r, i) => [r, i]).sort((x, y) => {
+      const xv = get(x[0]);
+      const yv = get(y[0]);
+      const xe = xv == null || xv === '';
+      const ye = yv == null || yv === '';
+      if (xe || ye) return xe === ye ? x[1] - y[1] : xe ? 1 : -1;
+      return compare(xv, yv) * order.dir || x[1] - y[1];
+    }).map((x) => x[0]);
+  }
+  const cycle = (key) => setOrder((o) => (!o || o.key !== key ? { key, dir: 1 } : o.dir === 1 ? { key, dir: -1 } : null));
   return (
     <div className="table-wrap">
       <table className="t">
         <thead>
           <tr>
-            {cols.map((c) => (
-              <th key={c.key} className={c.right ? 'r' : ''} style={c.width ? { width: c.width } : undefined}>
-                {c.head}
-              </th>
-            ))}
+            {cols.map((c) => {
+              const on = order && order.key === c.key && get;
+              return (
+                <th key={c.key} className={c.right ? 'r' : ''} style={c.width ? { width: c.width } : undefined} aria-sort={on ? (order.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                  {sortValue(c) ? (
+                    <button type="button" className={`th-sort ${on ? 'on' : ''}`} onClick={() => cycle(c.key)} title={`Sort by ${typeof c.head === 'string' ? c.head.toLowerCase() : 'this column'}`}>
+                      {c.head}
+                      <span className="arrow" aria-hidden="true">{on ? (order.dir === 1 ? '▲' : '▼') : '↕'}</span>
+                    </button>
+                  ) : c.head}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={rowKey ? rowKey(r) : i} className={`${onRow ? 'click' : ''} ${rowClass ? rowClass(r) : ''}`} onClick={onRow ? () => onRow(r) : undefined} onContextMenu={onContext ? (e) => onContext(r, e) : undefined}>
+          {shown.map((r, i) => (
+            <tr key={rowKey ? rowKey(r) : i} className={`${onRow ? 'click' : ''} ${rowClass ? rowClass(r) : ''}`} onClick={onRow ? () => onRow(r) : undefined} onContextMenu={onContext ? (e) => onContext(e, r) : undefined}>
               {cols.map((c) => (
                 <td key={c.key} className={`${c.right ? 'r' : ''} ${c.cls || ''}`} data-label={typeof c.head === 'string' ? c.head : ''}>
                   {c.cell ? c.cell(r) : r[c.key]}

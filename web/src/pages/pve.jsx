@@ -215,12 +215,12 @@ export function Guests() {
           }}
           empty="No virtual machines or containers match"
           cols={[
-            { key: 'kind', head: 'Kind', width: 96, cell: (g) => <KindBadge type={g.type} /> },
-            { key: 'name', head: 'Name', cls: 'name', cell: (g) => (<>{g.name || '(unnamed)'}<span className="sub">ID {g.vmid}{g.node ? ` · on ${g.node}` : ''}</span></>) },
-            { key: 'status', head: 'Status', cell: (g) => <Status tone={guestTone(g)}>{guestWord(g)}</Status> },
-            { key: 'cpu', head: 'Processor', width: 140, cell: (g) => (g.status === 'running' ? <Meter compact metric="cpu" value={(g.cpu || 0) * 100} text={`${((g.cpu || 0) * 100).toFixed(0)}% of ${g.maxcpu}`} /> : <span className="muted">-</span>) },
-            { key: 'mem', head: 'Memory', width: 170, cell: (g) => (g.status === 'running' ? <Meter compact metric="mem" value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} /> : <span className="muted num">{bytes(g.maxmem)}</span>) },
-            { key: 'up', head: 'Running for', cls: 'num', cell: (g) => (g.status === 'running' ? duration(g.uptime) : '-') },
+            { key: 'kind', head: 'Kind', width: 96, sort: (g) => g.type, cell: (g) => <KindBadge type={g.type} /> },
+            { key: 'name', head: 'Name', cls: 'name', sort: (g) => g.name, cell: (g) => (<>{g.name || '(unnamed)'}<span className="sub">ID {g.vmid}{g.node ? ` · on ${g.node}` : ''}</span></>) },
+            { key: 'status', head: 'Status', sort: (g) => guestWord(g), cell: (g) => <Status tone={guestTone(g)}>{guestWord(g)}</Status> },
+            { key: 'cpu', head: 'Processor', width: 140, sort: (g) => (g.status === 'running' ? g.cpu || 0 : null), cell: (g) => (g.status === 'running' ? <Meter compact metric="cpu" value={(g.cpu || 0) * 100} text={`${((g.cpu || 0) * 100).toFixed(0)}% of ${g.maxcpu}`} /> : <span className="muted">-</span>) },
+            { key: 'mem', head: 'Memory', width: 170, sort: (g) => (g.status === 'running' ? g.mem || 0 : null), cell: (g) => (g.status === 'running' ? <Meter compact metric="mem" value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} /> : <span className="muted num">{bytes(g.maxmem)}</span>) },
+            { key: 'up', head: 'Running for', cls: 'num', sort: (g) => (g.status === 'running' ? g.uptime || 0 : null), cell: (g) => (g.status === 'running' ? duration(g.uptime) : '-') },
             {
               key: 'act', head: '', right: true,
               cell: (g) => {

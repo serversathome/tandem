@@ -1549,3 +1549,13 @@ a.nav-head { text-decoration: none; color: inherit; }
 
 /* a stopped guest has no gauges: let its facts use the freed width */
 @media (min-width: 1081px) { .guest-top.stopped { grid-template-columns: auto minmax(0, 1fr); } }
+
+/* sortable column headings */
+.th-sort { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; border-radius: 4px; }
+.th-sort:hover { color: var(--ink); }
+.th-sort:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.th-sort .arrow { font-size: 9px; opacity: 0.35; letter-spacing: 0; }
+.th-sort:hover .arrow { opacity: 0.7; }
+.th-sort.on { color: var(--accent); }
+.th-sort.on .arrow { opacity: 1; }
+table.t th.r .th-sort { flex-direction: row-reverse; }
