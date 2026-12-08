@@ -1,9 +1,17 @@
-FROM node:22-alpine AS web
+# Both build stages run on the build machine itself (no emulation), so the
+# arm64 image builds as fast as the amd64 one. Everything they produce is
+# plain JavaScript, which is the same on every architecture.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 WORKDIR /build/web
 COPY web/package*.json ./
 RUN npm install --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
+
+FROM --platform=$BUILDPLATFORM node:22-alpine AS deps
+WORKDIR /deps
+COPY server/package*.json ./
+RUN npm install --omit=dev --no-audit --no-fund
 
 FROM node:22-alpine
 LABEL org.opencontainers.image.title="Tandem" \
@@ -12,8 +20,7 @@ LABEL org.opencontainers.image.title="Tandem" \
       org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production PORT=8080
 WORKDIR /app/server
-COPY server/package*.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+COPY --from=deps /deps/node_modules ./node_modules
 COPY server/ ./
 COPY --from=web /build/web/dist /app/web/dist
 USER node
