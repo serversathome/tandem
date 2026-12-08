@@ -1,8 +1,14 @@
-# Tandem
+<p align="center"><img src="docs/icon.png" alt="Tandem logo" width="120"></p>
+
+<h1 align="center">Tandem</h1>
+
+<p align="center"><b>One friendly web interface for Proxmox VE and TrueNAS, in a single Docker container.</b></p>
+
+<p align="center">
 
 [![Release](https://img.shields.io/github/v/release/serversathome/tandem)](https://github.com/serversathome/tandem/releases) [![Build](https://github.com/serversathome/tandem/actions/workflows/publish.yml/badge.svg)](https://github.com/serversathome/tandem/actions/workflows/publish.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**One friendly web interface for Proxmox VE and TrueNAS, in a single Docker container.**
+</p>
 
 Give Tandem each server's address and an API key. It shows both side by side, explains things
 in plain language, and lets you do the everyday jobs without hunting through two very
