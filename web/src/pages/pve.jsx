@@ -692,7 +692,7 @@ function GuestBackups({ g }) {
         <Table
           rows={st.data && st.data.backups.filter((bk) => where === 'all' || bk.storage === where)}
           rowKey={(b) => b.volid}
-          onContext={(e, b) => ui.menu(e, [
+          onContext={(b, e) => ui.menu(e, [
             { label: 'Restore', onClick: () => restore(b) },
             { label: 'Edit note', onClick: () => editNote(b) },
             { label: b.protected ? 'Remove protection' : 'Protect from removal', onClick: () => toggleProtect(b) },

@@ -43,6 +43,7 @@ More of the same idea:
   the old one), notes, protection and removal.
 - Tasks that ended with warnings say so, instead of looking like failures or successes.
 - TrueNAS release notes shown as readable text before you update, and a choice of update profile.
+- Right-click any row or card for a menu of what you can do with it, plus quick copies of names, addresses and paths.
 - Every table sorts by any column. Nothing scrolls sideways. Works on a phone.
 - `READ_ONLY=true` turns the whole thing into a safe status page, enforced by the server.
 
@@ -102,8 +103,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.1.1` | Exactly that release. Never changes |
-| `0.1` | The newest `0.1.x` release |
+| `0.2.0` | Exactly that release. Never changes |
+| `0.2` | The newest `0.2.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.

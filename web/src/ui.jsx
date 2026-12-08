@@ -121,7 +121,7 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, o
         </thead>
         <tbody>
           {shown.map((r, i) => (
-            <tr key={rowKey ? rowKey(r) : i} className={`${onRow ? 'click' : ''} ${rowClass ? rowClass(r) : ''}`} onClick={onRow ? () => onRow(r) : undefined} onContextMenu={onContext ? (e) => onContext(e, r) : undefined}>
+            <tr key={rowKey ? rowKey(r) : i} className={`${onRow ? 'click' : ''} ${rowClass ? rowClass(r) : ''}`} onClick={onRow ? () => onRow(r) : undefined} onContextMenu={onContext ? (e) => onContext(r, e) : undefined}>
               {(() => {
                 // a column may say "for this row I span n columns" (colSpan), and the next n-1 are skipped
                 const cells = [];
@@ -510,6 +510,84 @@ export function UIProvider({ children }) {
     };
   }, [menu]);
 
+  // Right-click anywhere sensible. A table row or card that has no menu of its
+  // own gets one built from what is already on it: its buttons, its links, and
+  // the name and addresses worth copying. So every row has a menu, and it can
+  // never offer something the page itself does not.
+  // Hold Shift to get the browser's own menu instead.
+  useEffect(() => {
+    const SCOPE = '.t tbody tr, .script-card, .pool-card, .stack-card, .bay, .figure, [data-ctx]';
+    const text = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim();
+    const short = (t, n = 34) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
+    const onCtx = (e) => {
+      if (e.defaultPrevented || e.shiftKey) return;
+      const t = e.target;
+      if (!t || !t.closest || t.closest('input, textarea, select, [contenteditable], .xterm, canvas, dialog, .ctx')) return;
+      if (String(window.getSelection && window.getSelection()).trim()) return;
+      const scope = t.closest(SCOPE);
+      if (!scope) return;
+      const mine = (el) => el.closest(SCOPE) === scope;
+      const items = [];
+      const seen = new Set();
+      const add = (label, onClick, extra) => {
+        if (!label || seen.has(label)) return;
+        seen.add(label);
+        items.push({ label, onClick, ...extra });
+      };
+      if (scope.matches('tr.click, .click, a.figure, button.bay, [role="link"]')) add(scope.getAttribute('data-ctx-open') || 'Open', () => scope.click());
+      const danger = [];
+      scope.querySelectorAll('button, a.btn').forEach((b) => {
+        if (!mine(b) || b.classList.contains('th-sort') || b.offsetParent === null) return;
+        const label = text(b) || b.getAttribute('aria-label') || b.title || '';
+        if (!label || label.length > 40) return;
+        const it = [label.replace(/\s*[▾▼]$/, ''), () => b.click(), { disabled: b.disabled, danger: /\b(danger|bad)\b/.test(b.className) }];
+        // ordinary things first, destructive ones last
+        if (it[2].danger) danger.push(it);
+        else add(...it);
+      });
+      let links = 0;
+      scope.querySelectorAll('a[href]').forEach((a) => {
+        if (!mine(a) || a === scope || a.classList.contains('btn') || links >= 4) return;
+        const label = text(a);
+        if (!label) return;
+        links++;
+        add(`Go to ${short(label, 28)}`, () => a.click());
+      });
+      const copies = [];
+      // the name alone, without the small print or tags that sit under it
+      const nameEl = scope.querySelector('td.name, .pool-title h2, .stack-head b, .script-top b');
+      let name = '';
+      if (nameEl && mine(nameEl)) {
+        const c = nameEl.cloneNode(true);
+        c.querySelectorAll('.sub, .tag, .muted, button, svg').forEach((x) => x.remove());
+        name = text(c);
+      }
+      if (name && name.length <= 120) copies.push([`Copy “${short(name, 24)}”`, name]);
+      scope.querySelectorAll('td.mono').forEach((c) => {
+        const v = text(c);
+        const what = (c.getAttribute('data-label') || '').toLowerCase();
+        if (c === nameEl || !v || v === '-' || v.length > 200 || !what || copies.length >= 4) return;
+        copies.push([`Copy ${what}`, v]);
+      });
+      const out = [...items];
+      if (copies.length) {
+        if (out.length) out.push('-');
+        copies.forEach(([label, v]) => !seen.has(label) && seen.add(label) && out.push({ label, onClick: () => copyText(v).then((ok) => toast(ok ? 'Copied' : 'Could not copy', ok ? 'good' : 'bad')) }));
+      }
+      if (danger.length) {
+        if (out.length) out.push('-');
+        danger.forEach(([label, onClick, extra]) => !seen.has(label) && seen.add(label) && out.push({ label, onClick, ...extra }));
+      }
+      if (!out.length) return;
+      e.preventDefault();
+      const w = 250;
+      const h = out.reduce((n, it) => n + (it === '-' ? 13 : 34), 16);
+      setMenu({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)), items: out });
+    };
+    document.addEventListener('contextmenu', onCtx);
+    return () => document.removeEventListener('contextmenu', onCtx);
+  }, []);
+
   const open = useCallback(
     (kind, spec) =>
       new Promise((resolve) => {
@@ -560,7 +638,15 @@ export function UIProvider({ children }) {
       e.stopPropagation();
       const w = 230;
       const h = list.length * 34 + 16;
-      setMenu({ x: Math.min(e.clientX, window.innerWidth - w - 8), y: Math.min(e.clientY, window.innerHeight - h - 8), items: list });
+      let x = e.clientX;
+      let y = e.clientY;
+      const at = e.currentTarget || e.target;
+      if (!x && !y && at && at.getBoundingClientRect) {
+        const r = at.getBoundingClientRect();
+        x = r.left;
+        y = r.bottom + 4;
+      }
+      setMenu({ x: Math.max(8, Math.min(x, window.innerWidth - w - 8)), y: Math.max(8, Math.min(y, window.innerHeight - h - 8)), items: list });
     },
   };
 

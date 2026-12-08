@@ -1654,3 +1654,7 @@ a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus);
 :root[data-skin='unifi'] .host > a.jump.block .chart { flex: none; }
 @media (max-width: 1300px) { :root[data-skin='unifi'] .host > a.jump.block { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1000px) { :root[data-skin='unifi'] .host > a.jump.block { display: block; } }
+
+/* right-click menus: long labels are cut, never wrapped */
+.ctx { max-width: 320px; }
+.ctx button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

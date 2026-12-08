@@ -99,6 +99,7 @@ export function Scripts() {
   const card = (it) => (
     <div
       className="script-card panel click"
+      data-ctx-open="Open on community-scripts.org"
       key={it.path}
       role="link"
       tabIndex={0}
