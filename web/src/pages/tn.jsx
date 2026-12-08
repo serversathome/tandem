@@ -1717,6 +1717,28 @@ export function Alerts() {
     await ui.act(() => tn(dismiss ? 'alert.dismiss' : 'alert.restore', a.uuid), dismiss ? 'Alert dismissed' : 'Alert restored');
     st.reload();
   };
+  const setAll = async (list, dismiss) => {
+    const serious = list.filter((a) => !/^(INFO|NOTICE)$/.test(String(a.level)));
+    if (dismiss && serious.length) {
+      const ok = await ui.confirm({
+        title: `Dismiss all ${list.length} alerts?`,
+        body: `${serious.length} of them ${serious.length === 1 ? 'is a warning or an error' : 'are warnings or errors'}, not just notices. Dismissing hides them; it does not fix what caused them.`,
+        action: 'Dismiss all',
+      });
+      if (!ok) return;
+    }
+    let failed = 0;
+    for (const a of list) {
+      try {
+        await tn(dismiss ? 'alert.dismiss' : 'alert.restore', a.uuid);
+      } catch {
+        failed += 1;
+      }
+    }
+    if (failed) ui.toast(`${list.length - failed} of ${list.length} ${dismiss ? 'dismissed' : 'restored'}; ${failed} could not be changed.`, 'bad');
+    else ui.toast(`${list.length} alert${list.length === 1 ? '' : 's'} ${dismiss ? 'dismissed' : 'restored'}`);
+    st.reload();
+  };
   const cols = (dismiss) => [
     { key: 'level', head: 'Level', width: 120, cell: (a) => <Status tone={ALERT_TONE[a.level] || 'off'}>{String(a.level).charAt(0) + String(a.level).slice(1).toLowerCase()}</Status> },
     { key: 'text', head: 'What TrueNAS says', cell: (a) => <span style={{ whiteSpace: 'pre-wrap' }}>{a.formatted}</span> },
@@ -1724,11 +1746,11 @@ export function Alerts() {
     { key: 'act', head: '', right: true, cell: (a) => <Btn sm onClick={() => set(a, dismiss)}>{dismiss ? 'Dismiss' : 'Restore'}</Btn> },
   ];
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Alerts" lede="Things TrueNAS wants you to know about. Dismissing an alert hides it; it does not fix the cause.">
+    <Page scope="tn" eyebrow="TrueNAS" title="Alerts" lede="Things TrueNAS wants you to know about. Dismissing an alert hides it; it does not fix the cause." actions={active.length > 1 ? <Btn onClick={() => setAll(active, true)}>Dismiss all {active.length}</Btn> : null}>
       <Loading state={st}>
         <Table rows={active} rowKey={(a) => a.uuid} empty="All clear" emptyHint="TrueNAS has nothing to report." cols={cols(true)} />
         {dismissed.length > 0 && (
-          <Section title="Dismissed">
+          <Section title="Dismissed" actions={dismissed.length > 1 ? <Btn sm onClick={() => setAll(dismissed, false)}>Restore all {dismissed.length}</Btn> : null}>
             <Table rows={dismissed} rowKey={(a) => a.uuid} cols={cols(false)} />
           </Section>
         )}
