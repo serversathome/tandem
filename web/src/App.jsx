@@ -8,28 +8,33 @@ import * as P from './pages/pve.jsx';
 import * as T from './pages/tn.jsx';
 import { DockerApps } from './pages/docker.jsx';
 import { Cron, Network } from './pages/tn2.jsx';
+import { BottomChrome, Ico, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PVE_NAV = [
-  ['/pve/guests', 'Virtual machines & containers'],
-  ['/pve/storage', 'Storage'],
-  ['/pve/backups', 'Backups'],
-  ['/pve/tasks', 'Activity'],
-  ['/pve/node', 'Host & updates'],
+  ['/pve/guests', 'Virtual machines & containers', 'guests'],
+  ['/pve/storage', 'Storage', 'storage'],
+  ['/pve/backups', 'Backups', 'backups'],
+  ['/pve/tasks', 'Activity', 'tasks'],
+  ['/pve/node', 'Host & updates', 'node'],
 ];
 const TN_NAV = [
-  ['/tn/storage', 'Pools & disks'],
-  ['/tn/datasets', 'Datasets & snapshots'],
-  ['/tn/files', 'Files'],
-  ['/tn/shares', 'Shares'],
-  ['/tn/protection', 'Data protection'],
-  ['/tn/apps', 'Apps'],
-  ['/tn/machines', 'Virtual machines & containers'],
-  ['/tn/cron', 'Scheduled tasks'],
-  ['/tn/network', 'Network'],
-  ['/tn/services', 'Services'],
-  ['/tn/alerts', 'Alerts'],
-  ['/tn/system', 'System & updates'],
+  ['/tn/storage', 'Pools & disks', 'pools'],
+  ['/tn/datasets', 'Datasets & snapshots', 'datasets'],
+  ['/tn/files', 'Files', 'files'],
+  ['/tn/shares', 'Shares', 'shares'],
+  ['/tn/protection', 'Data protection', 'protection'],
+  ['/tn/apps', 'Apps', 'apps'],
+  ['/tn/machines', 'Virtual machines & containers', 'machines'],
+  ['/tn/cron', 'Scheduled tasks', 'cron'],
+  ['/tn/network', 'Network', 'network'],
+  ['/tn/services', 'Services', 'services'],
+  ['/tn/alerts', 'Alerts', 'alerts'],
+  ['/tn/system', 'System & updates', 'system'],
 ];
+const navOn = (href, route) => {
+  const base = href.replace(/s$/, '');
+  return route === href || route.startsWith(href + '/') || (href !== '/' && route.startsWith(base + '/')) || (href === '/tn/datasets' && route.startsWith('/tn/snapshots'));
+};
 
 function resolve(route) {
   const seg = route.split('/').filter(Boolean).map(decodeURIComponent);
@@ -88,7 +93,7 @@ const MODES = [['light', 'Light'], ['auto', 'Match my device'], ['dark', 'Dark']
 
 function ThemePanel() {
   const root = document.documentElement;
-  const [skin, setSkin] = useState(() => localStorage.getItem('tandem-skin') || 'glass');
+  const [skin, setSkinState] = useState(() => localStorage.getItem('tandem-skin') || 'glass');
   const [pal, setPal] = useState(() => localStorage.getItem('tandem-palette') || 'health');
   const [mode, setMode] = useState(() => localStorage.getItem('tandem-theme') || 'auto');
   const isDark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -98,9 +103,8 @@ function ThemePanel() {
     localStorage.setItem('tandem-palette', id);
   };
   const applySkin = (s) => {
+    setSkinState(s.id);
     setSkin(s.id);
-    root.dataset.skin = s.id;
-    localStorage.setItem('tandem-skin', s.id);
     applyPal(s.pal); // each theme starts with the colors that suit it; change them below
   };
   const applyMode = (id) => {
@@ -200,15 +204,12 @@ function NavGroup({ cls, title, sub, items, route }) {
         </span>
       </div>
       <nav className="nav">
-        {items.map(([href, label]) => {
-          const base = href.replace(/s$/, '');
-          const on = route === href || route.startsWith(href + '/') || (href !== '/' && route.startsWith(base + '/')) || (href === '/tn/datasets' && route.startsWith('/tn/snapshots'));
-          return (
-            <a key={href} href={`#${href}`} className={on ? 'on' : ''}>
-              {label}
-            </a>
-          );
-        })}
+        {items.map(([href, label, icon]) => (
+          <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''} title={label}>
+            <span className="nav-ico"><Ico name={icon} /></span>
+            <span className="nav-lbl">{label}</span>
+          </a>
+        ))}
       </nav>
     </div>
   );
@@ -246,7 +247,36 @@ export default function App() {
   return (
     <StatusCtx.Provider value={status}>
       <UIProvider>
+        <Frame status={status} route={route} hasPve={hasPve} hasTn={hasTn} hasDocker={hasDocker} tnNav={tnNav} blocked={blocked} hideUpdate={hideUpdate} setHideUpdate={setHideUpdate} />
+      </UIProvider>
+    </StatusCtx.Provider>
+  );
+}
+
+// The frame around every page. Themes add their own chrome here (top bars,
+// window title bars, docks, taskbars); see chrome.jsx.
+function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUpdate, setHideUpdate }) {
+  const ui = useUI();
+  const skin = useSkin();
+  const openTheme = () => ui.view({ title: 'Appearance', content: <ThemePanel /> });
+  const groups = [
+    hasPve && { prefix: '/pve', title: 'Proxmox', items: PVE_NAV },
+    hasTn && { prefix: '/tn', title: 'TrueNAS', items: tnNav },
+  ].filter(Boolean);
+  const hit = [...PVE_NAV, ...TN_NAV].find(([href]) => navOn(href, route));
+  const title = route === '/' ? 'Overview' : hit ? hit[1] : 'Tandem';
+  const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
+  useEffect(() => {
+    const m = document.querySelector('.main');
+    if (m) m.scrollTop = 0;
+  }, [route]);
+  const hasBar = ['gnome', 'macos', 'xp', 'terminal'].includes(skin);
+
+  return (
+      <div className="desk">
+        <TopChrome skin={skin} title={title} section={section} openTheme={openTheme} />
         <div className="shell">
+          {hasBar && <div className="winhead"><WindowBar skin={skin} title={title} section={section} route={route} /></div>}
           <aside className="rail">
             <a className="brand" href="#/" style={{ textDecoration: 'none' }}>
               <span className="brand-rings" aria-hidden="true">
@@ -256,8 +286,9 @@ export default function App() {
               <span className="brand-mark">Tandem</span>
             </a>
             <nav className="nav">
-              <a href="#/" className={route === '/' ? 'on' : ''}>
-                Overview
+              <a href="#/" className={route === '/' ? 'on' : ''} title="Overview">
+                <span className="nav-ico"><Ico name="overview" /></span>
+                <span className="nav-lbl">Overview</span>
               </a>
             </nav>
             {hasPve && <NavGroup cls="pve" title="Proxmox" sub={hostOf(status.proxmox.url)} items={PVE_NAV} route={route} />}
@@ -309,7 +340,7 @@ export default function App() {
             )}
           </main>
         </div>
-      </UIProvider>
-    </StatusCtx.Provider>
+        <BottomChrome skin={skin} title={title} route={route} groups={groups} openTheme={openTheme} />
+      </div>
   );
 }
