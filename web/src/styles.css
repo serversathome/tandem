@@ -1634,7 +1634,8 @@ a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus);
 
 /* tree names (datasets, folders, files) never break in the middle of a word */
 @media (min-width: 1300px) {
-  .tree-cell > span:last-child { overflow-wrap: normal; word-break: normal; white-space: nowrap; }
+  /* wrap between words when a name is long, never inside a word, and never push the other columns off */
+  .tree-cell > span:last-child { overflow-wrap: normal; word-break: normal; white-space: normal; }
 }
 /* GNOME: a wider content column and tighter rows, so wide tables are not squeezed */
 :root[data-skin='gnome'] .main { max-width: 1280px; }
