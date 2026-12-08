@@ -1,0 +1,96 @@
+name: Bug report
+description: Something is broken, wrong, or looks off.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please **never paste API keys or tokens**. Blur or remove them from screenshots and logs.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead.
+      placeholder: "I opened Datasets, expanded tank/media, and ..."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tandem version
+      description: The first line of `docker logs tandem` says it, or give the image tag you pulled.
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      multiple: true
+      options:
+        - Overview
+        - Proxmox
+        - Proxmox script library
+        - TrueNAS
+        - Docker apps on TrueNAS
+        - Terminals or VM screen
+        - Themes or layout
+        - Install or configuration
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: proxmox
+    attributes:
+      label: Proxmox VE version
+      placeholder: "9.2 (leave empty if not used)"
+  - type: input
+    id: truenas
+    attributes:
+      label: TrueNAS version
+      placeholder: "25.10.8 (leave empty if not used)"
+  - type: dropdown
+    id: demo
+    attributes:
+      label: Does it also happen on the live demo?
+      description: https://tandem.serversatho.me
+      options:
+        - "Yes"
+        - "No"
+        - Not applicable (needs a real server)
+        - Did not check
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: "Firefox 133 on Windows 11, or Safari on iPhone"
+  - type: input
+    id: theme
+    attributes:
+      label: Theme
+      description: Only matters for visual problems.
+      placeholder: "UniFi, dark"
+  - type: textarea
+    id: settings
+    attributes:
+      label: Relevant settings
+      description: Which options you set, such as READ_ONLY, ENABLE_SHELL, a mounted Docker socket, a reverse proxy. No keys.
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots
+      description: Output of `docker logs tandem`, the browser console, or a screenshot. Remove anything secret first.

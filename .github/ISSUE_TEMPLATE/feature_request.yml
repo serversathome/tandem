@@ -1,0 +1,49 @@
+name: Feature request
+description: An idea for something Tandem should do or do better.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The job you want done, and what is awkward or missing today.
+      placeholder: "When I ..., I have to open the TrueNAS UI because ..."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Tandem to do?
+      description: Describe it however is easiest. A sketch or a screenshot from another tool helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      multiple: true
+      options:
+        - Overview
+        - Proxmox
+        - Proxmox script library
+        - TrueNAS
+        - Docker apps on TrueNAS
+        - Terminals or VM screen
+        - Themes or layout
+        - Install or configuration
+        - Something new
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do this today?
+      description: The native UI, a command, another app, or not at all.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched the open and closed issues and did not find this idea.
+          required: true

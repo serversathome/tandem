@@ -1,0 +1,30 @@
+name: Question or help
+description: Not sure it is a bug? Trouble setting it up? Ask here.
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please **never paste API keys or tokens**. The [setup guide](https://wiki.serversatho.me/tandem) and the README's Security section answer the most common questions.
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you need help with?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+  - type: input
+    id: version
+    attributes:
+      label: Tandem version
+      placeholder: "0.3.0"
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Proxmox and TrueNAS versions, where Tandem runs, and your compose file with the keys removed.
+      render: yaml
