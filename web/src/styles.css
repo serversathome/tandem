@@ -1563,3 +1563,12 @@ table.t th.r .th-sort { flex-direction: row-reverse; }
 .seg .count { opacity: 0.6; margin-left: 4px; font-variant-numeric: tabular-nums; }
 
 @media (min-width: 1081px) { table.t td.num { white-space: nowrap; } }
+
+.script-sec { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 10px; font-size: 15px; }
+.script-sec:first-child { margin-top: 4px; }
+.script-desc { margin: 0; font-size: 13px; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.script-flags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.tag.hot { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.tag.new { color: var(--good); border-color: color-mix(in srgb, var(--good) 50%, transparent); }
+
+@media (min-width: 1081px) { table.t td.nowrap { white-space: nowrap; overflow-wrap: normal; } }

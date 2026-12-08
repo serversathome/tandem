@@ -49,6 +49,51 @@ function parseHeader(path, text) {
   };
 }
 
+// Extra detail from the project's own public database and home page: descriptions,
+// categories, when each script was added and last changed, and which are installed most.
+// All of it is optional: if any of this fails the catalog still works without it.
+const DB = 'https://db.community-scripts.org/api/collections/';
+const SITE = 'https://community-scripts.org/';
+async function loadExtras() {
+  const bySlug = new Map();
+  const cats = new Map();
+  try {
+    const c = JSON.parse(await get(`${DB}script_categories/records?perPage=200&fields=id,name`));
+    for (const x of c.items || []) cats.set(x.id, x.name);
+  } catch {}
+  const fields = 'slug,description,logo,script_created,script_updated,categories,port,documentation,updateable,is_deleted,is_disabled,is_dev';
+  for (let page = 1; page <= 6; page++) {
+    const r = JSON.parse(await get(`${DB}script_scripts/records?perPage=500&page=${page}&fields=${fields}`));
+    for (const x of r.items || []) {
+      if (x.is_deleted) continue;
+      const logo = /selfhst\/icons[^/]*\/(?:webp|png|svg)\/([a-z0-9-]+)\.(?:webp|png|svg)$/i.exec(String(x.logo || ''));
+      bySlug.set(x.slug, {
+        description: String(x.description || '').replace(/\s+/g, ' ').trim().slice(0, 400),
+        categories: (x.categories || []).map((id) => cats.get(id)).filter(Boolean),
+        added: Date.parse(String(x.script_created || '').replace(' ', 'T')) || null,
+        updated: Date.parse(String(x.script_updated || '').replace(' ', 'T')) || null,
+        icon: logo ? logo[1].toLowerCase() : null,
+        port: x.port || null,
+        docs: /^https:\/\//.test(String(x.documentation || '')) ? x.documentation : null,
+        dev: !!x.is_dev,
+        disabled: !!x.is_disabled,
+      });
+    }
+    if (page >= (r.totalPages || 1)) break;
+  }
+  // "Most installed last 30 days" is only on the home page, so read it from there.
+  const popular = [];
+  try {
+    const html = await get(SITE, { 'User-Agent': 'Mozilla/5.0 (Tandem-script-catalog)' });
+    const i = html.indexOf('Most installed last 30 days');
+    const seg = i < 0 ? '' : html.slice(i, html.indexOf('</section>', i));
+    const slugs = [...new Set([...seg.matchAll(/href="\/scripts\/([a-z0-9-]+)\?from=home"/g)].map((m) => m[1]))];
+    const counts = [...seg.matchAll(/>([0-9][0-9,]{2,})</g)].map((m) => Number(m[1].replace(/,/g, '')));
+    slugs.slice(0, 20).forEach((slug, k) => popular.push({ slug, installs: counts.length === slugs.length ? counts[k] : null }));
+  } catch {}
+  return { bySlug, popular };
+}
+
 export function makeCommunity({ enabled }) {
   const state = { items: [], loading: false, done: 0, total: 0, fetchedAt: null, error: null };
   const paths = new Set();
@@ -78,6 +123,19 @@ export function makeCommunity({ enabled }) {
       };
       await Promise.all(Array.from({ length: 12 }, worker));
       items.sort((a, b) => a.name.localeCompare(b.name));
+      try {
+        const extra = await loadExtras();
+        const rank = new Map(extra.popular.map((p, k) => [p.slug, { rank: k + 1, installs: p.installs }]));
+        for (const it of items) {
+          const x = extra.bySlug.get(it.slug) || extra.bySlug.get(it.slug.replace(/-vm$/, ''));
+          if (x) Object.assign(it, x);
+          const r = rank.get(it.slug); // exact match only: docker-vm is not the docker everyone installs
+          if (r) Object.assign(it, r);
+        }
+        state.extras = extra.bySlug.size > 0;
+      } catch {
+        state.extras = false;
+      }
       state.items = items;
       paths.clear();
       for (const it of items) paths.add(it.path);
@@ -97,7 +155,7 @@ export function makeCommunity({ enabled }) {
       list: async () => {
         if (!enabled) return { disabled: true, items: [] };
         if (!state.loading && (!state.fetchedAt || Date.now() - state.fetchedAt > TTL)) refresh();
-        return { items: state.items, loading: state.loading, done: state.done, total: state.total, fetchedAt: state.fetchedAt, error: state.error, repo: REPO };
+        return { items: state.items, loading: state.loading, done: state.done, total: state.total, fetchedAt: state.fetchedAt, error: state.error, repo: REPO, extras: !!state.extras };
       },
       refresh: async () => {
         if (enabled) {
@@ -135,6 +193,6 @@ export function makeDemoCommunity() {
   return {
     has: (p) => paths.has(p),
     command: (p) => `bash -c "$(curl -fsSL ${RAW}${p})"`,
-    ops: { list: async () => ({ items, loading: false, done: items.length, total: items.length, fetchedAt: Date.now(), error: null, repo: REPO, demo: true }), refresh: async () => ({ started: true }) },
+    ops: { list: async () => ({ extras: true, items: items.map((it, k) => ({ ...it, description: `${it.name}, ready to run in its own ${it.kind === 'vm' ? 'virtual machine' : 'container'}. Sample description for the demo.`, categories: [it.tags[0] ? it.tags[0][0].toUpperCase() + it.tags[0].slice(1) : 'Other'], added: Date.now() - (k * 37 + 3) * 86400000, updated: Date.now() - ((k * 11) % 40) * 86400000, ...(k % 4 === 1 ? { rank: (k + 3) / 4, installs: 5200 - k * 190 } : {}) })), loading: false, done: items.length, total: items.length, fetchedAt: Date.now(), error: null, repo: REPO, demo: true }), refresh: async () => ({ started: true }) },
   };
 }

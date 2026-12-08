@@ -16,7 +16,7 @@ function ScriptIcon({ it }) {
   if (failed) return <span className="script-ava" aria-hidden="true">{it.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>;
   return (
     <span className="script-ava img" aria-hidden="true">
-      <img src={`/api/icon?slug=${encodeURIComponent(it.slug)}&name=${encodeURIComponent(it.name)}`} alt="" loading="lazy" width="30" height="30" onError={() => setFailed(true)} />
+      <img src={`/api/icon?slug=${encodeURIComponent(it.slug)}&name=${encodeURIComponent(it.name)}${it.icon ? `&icon=${encodeURIComponent(it.icon)}` : ''}`} alt="" loading="lazy" width="30" height="30" onError={() => setFailed(true)} />
     </span>
   );
 }
@@ -27,15 +27,32 @@ export function Scripts() {
   const [q, setQ] = useState('');
   const [kind, setKind] = useState('all');
   const [tag, setTag] = useState('');
+  const [order, setOrder] = useState('az');
   const st = useLive(() => catalog('list'), [], 4000);
   const nodes = useLive(() => pve.get('/nodes'), [], 0);
   const node = ((nodes.data || []).find((n) => n.status === 'online') || {}).node;
   const d = st.data || { items: [] };
   const all = d.items || [];
+  // Topics: the project's own categories when Tandem could read them, otherwise the tags in each script.
+  const topicsOf = (it) => (it.categories && it.categories.length ? it.categories : it.tags);
   const tagCount = {};
-  for (const it of all) for (const t of it.tags) tagCount[t] = (tagCount[t] || 0) + 1;
-  const topTags = Object.entries(tagCount).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([t]) => t);
-  const rows = all.filter((it) => (kind === 'all' || it.kind === kind) && (!tag || it.tags.includes(tag)) && (!q || `${it.name} ${it.slug} ${it.tags.join(' ')}`.toLowerCase().includes(q.toLowerCase())));
+  for (const it of all) for (const t of topicsOf(it)) tagCount[t] = (tagCount[t] || 0) + 1;
+  const topTags = Object.entries(tagCount).sort((a, b) => b[1] - a[1]).slice(0, d.extras ? 30 : 14).map(([t]) => t);
+  const NEW_DAYS = 21;
+  const isNew = (it) => it.added && Date.now() - it.added < NEW_DAYS * 86400000;
+  const sorters = {
+    az: (a, b) => a.name.localeCompare(b.name),
+    popular: (a, b) => (a.rank || 9999) - (b.rank || 9999) || a.name.localeCompare(b.name),
+    added: (a, b) => (b.added || 0) - (a.added || 0) || a.name.localeCompare(b.name),
+    updated: (a, b) => (b.updated || 0) - (a.updated || 0) || a.name.localeCompare(b.name),
+  };
+  const rows = all
+    .filter((it) => (kind === 'all' || it.kind === kind) && (!tag || topicsOf(it).includes(tag)) && (!q || `${it.name} ${it.slug} ${it.tags.join(' ')} ${(it.categories || []).join(' ')} ${it.description || ''}`.toLowerCase().includes(q.toLowerCase())))
+    .sort(sorters[order] || sorters.az);
+  const browsing = !q && !tag && kind === 'all' && order === 'az';
+  const popular = all.filter((it) => it.rank).sort((a, b) => a.rank - b.rank).slice(0, 10);
+  const fresh = all.filter((it) => it.added).sort((a, b) => b.added - a.added).slice(0, 5);
+  const dateWord = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
   const deploy = async (it) => {
     const command = `bash -c "$(curl -fsSL ${RAW}${it.path})"`;
@@ -58,7 +75,7 @@ export function Scripts() {
         content: (
           <>
             {info}
-            <div className="danger-note" style={{ marginTop: 14 }}>Tandem's terminal is switched off, so it cannot run this for you. Copy the command and paste it into the Proxmox host shell, or set ENABLE_SHELL=true.</div>
+            <div className="danger-note" style={{ marginTop: 14 }}>{status.readOnly ? 'Tandem is in read-only mode (READ_ONLY=true), so it cannot run this for you.' : "Tandem's terminal is switched off (ENABLE_SHELL is not true), so it cannot run this for you."} Copy the command and paste it into the Proxmox host shell yourself. The button below opens Proxmox's own shell in a new tab; it only works if this browser is already logged in to Proxmox at {status.proxmox.url}, otherwise Proxmox answers "Error 401: No ticket".</div>
             <div className="page-actions" style={{ marginTop: 12 }}>
               <Btn kind="primary" onClick={() => navigator.clipboard && navigator.clipboard.writeText(command).then(() => ui.toast('Command copied'))}>Copy the command</Btn>
               {node && <a className="btn" href={`${status.proxmox.url}/?console=shell&node=${encodeURIComponent(node)}&xtermjs=1`} target="_blank" rel="noreferrer noopener">Open the Proxmox shell</a>}
@@ -78,6 +95,33 @@ export function Scripts() {
     ui.view({ title: `Deploying ${it.name} on ${node}`, content: <><Term params={{ target: 'pve', kind: 'node', node, script: it.path }} /><p className="muted small" style={{ marginTop: 8 }}>Answer the installer's questions with the arrow keys, Tab and Enter. When it says it is finished, close this window; the new machine appears under Virtual machines & containers.</p></> });
   };
 
+  const card = (it) => (
+    <div className="script-card panel" key={it.path}>
+      <div className="script-top">
+        <ScriptIcon it={it} />
+        <div style={{ minWidth: 0 }}>
+          <b>{it.name}</b>
+          <span className="muted small">{topicsOf(it).slice(0, 2).join(', ') || (it.kind === 'vm' ? 'virtual machine' : 'container')}</span>
+        </div>
+        <KindBadge type={it.kind === 'vm' ? 'qemu' : 'lxc'} />
+      </div>
+      {it.description && <p className="script-desc">{it.description}</p>}
+      <div className="script-meta">{size(it) || 'The installer picks the size'}{osOf(it) ? ` · ${osOf(it)}` : ''}</div>
+      {(it.rank || isNew(it) || it.updated || it.dev) && (
+        <div className="script-flags">
+          {it.rank ? <span className="tag hot" title="Rank by installs in the last 30 days, from community-scripts.org">#{it.rank}{it.installs ? ` · ${it.installs.toLocaleString()} installs` : ''}</span> : null}
+          {isNew(it) ? <span className="tag new">New</span> : null}
+          {it.dev ? <span className="tag">In development</span> : null}
+          {it.updated ? <span className="muted small">Script updated {dateWord(it.updated)}</span> : null}
+        </div>
+      )}
+      <div className="page-actions">
+        <Btn sm kind="primary" onClick={() => deploy(it)}>Deploy</Btn>
+        {it.website && <a className="btn sm" href={it.website} target="_blank" rel="noreferrer noopener">About {it.name.length > 16 ? 'it' : it.name}</a>}
+      </div>
+    </div>
+  );
+
   return (
     <Page
       scope="pve"
@@ -93,7 +137,7 @@ export function Scripts() {
           {d.error && <div className="banner bad"><strong>Could not load the catalog:</strong> {d.error}. Tandem needs to reach github.com for this page.</div>}
           {d.loading && (
             <div className="panel" style={{ marginBottom: 14 }}>
-              <Meter label={`Reading the script list from GitHub (${d.done} of ${d.total || '…'})`} value={d.total ? (d.done / d.total) * 100 : 3} />
+              <Meter label={`Reading the script list from GitHub and community-scripts.org (${d.done} of ${d.total || '…'})`} value={d.total ? (d.done / d.total) * 100 : 3} />
             </div>
           )}
           <div className="toolbar">
@@ -102,6 +146,13 @@ export function Scripts() {
                 <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>
               ))}
             </div>
+            {d.extras && (
+              <div className="seg" role="group" aria-label="Order">
+                {[['az', 'A to Z'], ['popular', 'Most installed'], ['added', 'Newest'], ['updated', 'Recently updated']].map(([id, label]) => (
+                  <button key={id} type="button" aria-pressed={order === id} onClick={() => setOrder(id)}>{label}</button>
+                ))}
+              </div>
+            )}
             <Search value={q} onChange={setQ} placeholder="Search apps" />
           </div>
           {topTags.length > 0 && (
@@ -116,25 +167,22 @@ export function Scripts() {
             {rows.length === 0 ? (
               <div className="empty"><strong>{all.length ? 'Nothing matches' : d.loading ? 'Loading the catalog…' : 'The catalog is empty'}</strong>{all.length ? 'Try another search or topic.' : ''}</div>
             ) : (
-              <div className="script-grid">
-                {rows.map((it) => (
-                  <div className="script-card panel" key={it.path}>
-                    <div className="script-top">
-                      <ScriptIcon it={it} />
-                      <div style={{ minWidth: 0 }}>
-                        <b>{it.name}</b>
-                        <span className="muted small">{it.tags.slice(0, 3).join(', ') || (it.kind === 'vm' ? 'virtual machine' : 'container')}</span>
-                      </div>
-                      <KindBadge type={it.kind === 'vm' ? 'qemu' : 'lxc'} />
-                    </div>
-                    <div className="script-meta">{size(it) || 'The installer picks the size'}{osOf(it) ? ` · ${osOf(it)}` : ''}</div>
-                    <div className="page-actions">
-                      <Btn sm kind="primary" onClick={() => deploy(it)}>Deploy</Btn>
-                      {it.website && <a className="btn sm" href={it.website} target="_blank" rel="noreferrer noopener">About {it.name.length > 16 ? 'it' : it.name}</a>}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <>
+                {browsing && d.extras && popular.length > 0 && (
+                  <>
+                    <div className="script-sec"><b>Most installed in the last 30 days</b><span className="muted small">as counted by community-scripts.org</span></div>
+                    <div className="script-grid">{popular.slice(0, 5).map((it) => card(it))}</div>
+                  </>
+                )}
+                {browsing && d.extras && fresh.length > 0 && (
+                  <>
+                    <div className="script-sec"><b>Recently added</b></div>
+                    <div className="script-grid">{fresh.map((it) => card(it))}</div>
+                  </>
+                )}
+                {browsing && d.extras && <div className="script-sec"><b>All {all.length} scripts</b></div>}
+                <div className="script-grid">{rows.map((it) => card(it))}</div>
+              </>
             )}
           </Loading>
           <p className="muted small" style={{ marginTop: 18 }}>Scripts come from github.com/{d.repo || 'community-scripts/ProxmoxVE'} (MIT license). Tandem is not affiliated with that project.{d.fetchedAt ? ` List read ${new Date(d.fetchedAt).toLocaleString()}.` : ''}</p>

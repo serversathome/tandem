@@ -1003,7 +1003,7 @@ export function Files({ path }) {
           cols={[
             { key: 'name', head: 'Name', cls: 'name', cell: (e) => (<span className="tree-cell">{e.type === 'DIRECTORY' ? (e.is_mountpoint ? <DatasetIcon /> : <FolderIcon />) : <FileIcon />}<span>{e.name}</span></span>) },
             { key: 'kind', head: 'Kind', cell: (e) => (e.type === 'DIRECTORY' ? (e.is_mountpoint ? <span className="tag kind-ds">{atRoot ? 'Pool' : 'Dataset'}</span> : <span className="tag kind-dir">Folder</span>) : e.type === 'SYMLINK' ? 'Shortcut' : 'File') },
-            { key: 'size', head: 'Size', cls: 'num', right: true, cell: (e) => (e.type === 'FILE' ? bytes(e.size) : '') },
+            { key: 'size', head: 'Size', cls: 'num', right: true, sort: (e) => (e.type === 'FILE' ? e.size : null), cell: (e) => (e.type === 'FILE' ? bytes(e.size) : '') },
           ]}
         />
       </Loading>
@@ -1252,8 +1252,8 @@ export function Snapshots({ dataset }) {
           emptyHint="Take one by hand, or set up a schedule under Data protection in TrueNAS."
           cols={[
             { key: 'name', head: 'Snapshot', cls: 'name', cell: (s) => s.snapshot_name || s.name },
-            { key: 'created', head: 'Taken', cell: (s) => (created(s) ? (<>{when(created(s))}<span className="sub">{ago(created(s))}</span></>) : '-') },
-            { key: 'used', head: 'Space it holds', cls: 'num', right: true, cell: (s) => (s.properties && s.properties.used ? bytes(parsed(s.properties.used)) : '-') },
+            { key: 'created', head: 'Taken', sort: (s) => { const c = created(s); return c == null ? null : typeof c === 'object' ? c.$date : c; }, cell: (s) => (created(s) ? (<>{when(created(s))}<span className="sub">{ago(created(s))}</span></>) : '-') },
+            { key: 'used', head: 'Space it holds', cls: 'num', right: true, sort: (s) => (s.properties && s.properties.used ? parsed(s.properties.used) : null), cell: (s) => (s.properties && s.properties.used ? bytes(parsed(s.properties.used)) : '-') },
             { key: 'act', head: '', right: true, cell: (s) => (<div className="row-actions"><Btn sm onClick={() => rollback(s)}>Roll back</Btn><Btn sm kind="danger" onClick={() => remove(s)}>Delete</Btn></div>) },
           ]}
         />
@@ -1627,7 +1627,7 @@ export function Machines() {
             { key: 'name', head: 'Name', cls: 'name', cell: (r) => (<>{r.name}{r.note && <span className="sub">{r.note}</span>}</>) },
             { key: 'state', head: 'Status', cell: (r) => <Status tone={r.running ? 'good' : r.state === 'STOPPED' ? 'off' : 'warn'}>{r.running ? 'Running' : r.state === 'STOPPED' ? 'Stopped' : String(r.state || '').charAt(0) + String(r.state || '').slice(1).toLowerCase()}</Status> },
             { key: 'cpu', head: 'Processor', cls: 'num', cell: (r) => (r.cpus ? `${r.cpus} core${String(r.cpus) === '1' ? '' : 's'}` : <span className="muted" title="No limit set: it can use all of them">all</span>) },
-            { key: 'mem', head: 'Memory', cls: 'num', cell: (r) => (r.mem ? bytes(r.mem) : <span className="muted" title="No limit set">no limit</span>) },
+            { key: 'mem', head: 'Memory', cls: 'num', sort: (r) => r.mem || null, cell: (r) => (r.mem ? bytes(r.mem) : <span className="muted" title="No limit set">no limit</span>) },
             { key: 'addr', head: 'Address', cls: 'mono', cell: (r) => r.addr || <span className="muted">-</span> },
             { key: 'auto', head: 'Starts with TrueNAS', cell: (r) => (r.autostart ? 'Yes' : 'No') },
             {
@@ -1720,7 +1720,7 @@ export function Alerts() {
   const cols = (dismiss) => [
     { key: 'level', head: 'Level', width: 120, cell: (a) => <Status tone={ALERT_TONE[a.level] || 'off'}>{String(a.level).charAt(0) + String(a.level).slice(1).toLowerCase()}</Status> },
     { key: 'text', head: 'What TrueNAS says', cell: (a) => <span style={{ whiteSpace: 'pre-wrap' }}>{a.formatted}</span> },
-    { key: 'when', head: 'Since', cell: (a) => ago(a.datetime) },
+    { key: 'when', head: 'Since', sort: (a) => { const d = a.datetime; return d && typeof d === 'object' ? d.$date : d; }, cell: (a) => ago(a.datetime) },
     { key: 'act', head: '', right: true, cell: (a) => <Btn sm onClick={() => set(a, dismiss)}>{dismiss ? 'Dismiss' : 'Restore'}</Btn> },
   ];
   return (
@@ -1909,7 +1909,7 @@ export function System() {
             cols={[
               { key: 'method', head: 'Job', cls: 'name mono', cell: (j) => (<>{j.method}{j.progress && j.progress.description && j.state === 'RUNNING' && <span className="sub">{j.progress.description}</span>}{j.error && <span className="sub" style={{ color: 'var(--bad)' }}>{String(j.error).slice(0, 200)}</span>}</>) },
               { key: 'state', head: 'Result', cell: (j) => (j.state === 'RUNNING' && j.progress && j.progress.percent != null ? <Meter compact value={j.progress.percent} /> : <JobState state={j.state} />) },
-              { key: 'start', head: 'Started', cell: (j) => when(j.time_started) },
+              { key: 'start', head: 'Started', sort: (j) => { const d = j.time_started; return d && typeof d === 'object' ? d.$date : d; }, cell: (j) => when(j.time_started) },
               { key: 'dur', head: 'Took', cls: 'num', right: true, cell: (j) => (j.time_finished && j.time_started ? duration((toDate(j.time_finished) - toDate(j.time_started)) / 1000) : '…') },
             ]}
           />

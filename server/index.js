@@ -269,7 +269,7 @@ const server = http.createServer((req, res) => {
     // Read-only and public artwork, so no custom header is needed (an <img> cannot send one).
     if (!config.communityScripts || !config.scriptIcons) return send(res, 404, { error: 'Icons are switched off' });
     const q = new URL(req.url, 'http://x').searchParams;
-    return scriptIcon(q.get('slug'), q.get('name'))
+    return scriptIcon(q.get('slug'), q.get('name'), q.get('icon'))
       .then((buf) => (buf ? send(res, 200, buf, { 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' }) : send(res, 404, { error: 'No icon' }, { 'Cache-Control': 'public, max-age=21600' })))
       .catch(() => send(res, 404, { error: 'No icon' }));
   }

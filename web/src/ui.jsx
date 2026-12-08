@@ -46,10 +46,26 @@ export function Loading({ state, children }) {
 /* ---------- Data display ---------- */
 
 // cols: [{ key, head, cell(row), right, width }]
-// A column can be sorted when it has `sort` (a function row -> value, or true to use
-// row[key]), or when it is a plain column with no custom cell. Click a heading to sort
-// ascending, again for descending, a third time to go back to the original order.
-const sortValue = (c) => (typeof c.sort === 'function' ? c.sort : c.sort === true || (!c.cell && c.sort !== false && c.head) ? (r) => r[c.key] : null);
+// Every column with a heading can be sorted. What it sorts by, in order of preference:
+// the column's own `sort` function; the raw value in the row under the column's key (so
+// sizes and dates sort as numbers, not as "151 MB"); otherwise the text the cell shows.
+// `sort: false` switches a column off.
+function textOf(node) {
+  if (node == null || node === false || node === true) return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join(' ');
+  if (node.props) return [node.props.text, textOf(node.props.children)].filter(Boolean).join(' ');
+  return '';
+}
+const sortValue = (c) => {
+  if (c.sort === false || !c.head) return null;
+  if (typeof c.sort === 'function') return c.sort;
+  return (r) => {
+    const raw = r == null ? undefined : r[c.key];
+    if (raw != null && typeof raw !== 'object') return raw;
+    return c.cell ? textOf(c.cell(r)).trim() : raw;
+  };
+};
 function compare(a, b) {
   const an = a == null || a === '';
   const bn = b == null || b === '';

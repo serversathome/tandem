@@ -534,7 +534,7 @@ function GuestSnapshots({ g, base }) {
           emptyHint="Take one before you change something risky."
           cols={[
             { key: 'name', head: 'Name', cls: 'name', cell: (s) => (<>{s.name}{s.description && <span className="sub">{s.description}</span>}</>) },
-            { key: 'time', head: 'Taken', cell: (s) => when(s.snaptime) },
+            { key: 'time', head: 'Taken', sort: (s) => s.snaptime, cell: (s) => when(s.snaptime) },
             { key: 'ram', head: 'Memory', cell: (s) => (s.vmstate ? 'Included' : '-') },
             { key: 'act', head: '', right: true, cell: (s) => (<div className="row-actions"><Btn sm onClick={() => rollback(s)}>Roll back</Btn><Btn sm kind="danger" onClick={() => remove(s)}>Delete</Btn></div>) },
           ]}
@@ -588,8 +588,77 @@ function GuestBackups({ g }) {
     await ui.act(() => pve.post(`/nodes/${g.node}/vzdump`, { vmid: String(g.vmid), storage: v.storage, mode: v.mode, compress: 'zstd' }), 'Backup started. Follow it under Activity.');
   };
 
+  const volPath = (b) => `/nodes/${g.node}/storage/${b.storage}/content/${enc(b.volid)}`;
+  const editNote = async (b) => {
+    const v = await ui.ask({ title: 'Note on this backup', body: `Backup of ${name} taken ${when(b.ctime)}.`, fields: [{ name: 'notes', label: 'Note', type: 'textarea', rows: 4, value: b.notes || '', placeholder: 'Before the big upgrade' }], action: 'Save note' });
+    if (!v) return;
+    await ui.act(() => pve.put(volPath(b), { notes: v.notes }), 'Note saved');
+    st.reload();
+  };
+  const toggleProtect = async (b) => {
+    await ui.act(() => pve.put(volPath(b), { protected: b.protected ? 0 : 1 }), b.protected ? 'Protection removed' : 'Protected: this backup cannot be removed or pruned');
+    st.reload();
+  };
+  const showConfig = async (b) => {
+    let text = null;
+    if (!(await ui.act(async () => { text = await pve.get(`/nodes/${g.node}/vzdump/extractconfig`, { volume: b.volid }); }))) return;
+    ui.view({ title: `Settings stored in the backup of ${when(b.ctime)}`, content: <><p className="muted small">This is how {name} was configured when the backup was taken. Restoring brings these settings back along with the disks.</p><pre className="log">{String(text || '').trim()}</pre></> });
+  };
+  const removeBackup = async (b) => {
+    if (b.protected) return ui.toast('This backup is protected. Remove the protection first.', 'bad');
+    const ok = await ui.confirm({ title: 'Remove this backup?', body: `The backup of ${name} taken ${when(b.ctime)} on ${b.storage} (${bytes(b.size)}) will be deleted.`, warning: 'There is no undo. The other backups of this machine are not affected.', action: 'Remove backup', danger: true });
+    if (!ok) return;
+    await ui.act(async () => waitTask(g.node, await pve.del(volPath(b)), 120000), 'Backup removed');
+    st.reload();
+  };
+  const restore = async (b) => {
+    let nextid = '';
+    let stores = [];
+    let ctStore = '';
+    try {
+      const [n, all] = await Promise.all([pve.get('/cluster/nextid'), pve.get(`/nodes/${g.node}/storage`, { enabled: 1 })]);
+      nextid = String(n);
+      const need = g.type === 'lxc' ? 'rootdir' : 'images';
+      stores = all.filter((x) => String(x.content || '').split(',').includes(need) && x.active !== 0);
+      if (g.type === 'lxc') {
+        const cfg = await pve.get(`/nodes/${g.node}/lxc/${g.vmid}/config`).catch(() => ({}));
+        const cur = String(cfg.rootfs || '').split(':')[0];
+        ctStore = stores.some((x) => x.storage === cur) ? cur : (stores[0] && stores[0].storage) || '';
+      }
+    } catch (e) {
+      return ui.toast(e.message, 'bad');
+    }
+    const kind = g.type === 'lxc' ? 'container' : 'virtual machine';
+    const v = await ui.ask({
+      title: `Restore the backup of ${when(b.ctime)}`,
+      body: `Brings ${name} back exactly as it was when this backup was taken: its disks and its settings.`,
+      fields: [
+        { name: 'how', label: 'Restore it as', type: 'select', value: 'new', options: [['new', `A new ${kind}, next to the existing one (safe)`], ['replace', `Replace ${name} (its current disks are destroyed)`]] },
+        { name: 'vmid', label: 'ID for the new one', type: 'number', min: 100, value: nextid, required: true, show: (f) => f.how === 'new', help: 'The next free ID is filled in. It gets new network addresses (MAC) so it does not clash with the original.' },
+        { name: 'storage', label: 'Put its disks on', type: 'select', value: g.type === 'lxc' ? ctStore : '', options: [...(g.type === 'lxc' ? [] : [['', 'The same storage as when it was backed up']]), ...stores.map((x) => [x.storage, `${x.storage}${x.avail != null ? ` (${bytes(x.avail)} free)` : ''}`])] },
+        { name: 'start', type: 'checkbox', label: 'Start it when the restore is finished', value: false, help: (f) => (f.how === 'new' ? 'Leave this off if the original is still running: two copies of the same machine on one network usually conflict.' : undefined) },
+      ],
+      action: 'Continue',
+    });
+    if (!v) return;
+    const replace = v.how === 'replace';
+    if (replace) {
+      if (g.status === 'running') return ui.toast(`${name} is running. Shut it down first, then restore over it.`, 'bad');
+      const ok = await ui.confirm({ title: `Replace ${name} with this backup?`, body: `Everything in ${name} as it is now is destroyed and replaced by the backup of ${when(b.ctime)}.`, warning: 'Anything changed since that backup is lost. There is no undo.', typed: String(name), action: 'Replace it', danger: true });
+      if (!ok) return;
+    } else if (!(Number(v.vmid) >= 100)) {
+      return ui.toast('The ID must be a whole number, 100 or higher.', 'bad');
+    }
+    const body = g.type === 'lxc' ? { vmid: replace ? g.vmid : Number(v.vmid), ostemplate: b.volid, restore: 1 } : { vmid: replace ? g.vmid : Number(v.vmid), archive: b.volid };
+    if (replace) body.force = 1;
+    else body.unique = 1;
+    if (v.storage) body.storage = v.storage;
+    if (v.start) body.start = 1;
+    await ui.act(() => pve.post(`/nodes/${g.node}/${g.type}`, body), replace ? `Restoring over ${name}. Follow it under Activity.` : `Restoring as ID ${body.vmid}. Follow it under Activity; it appears in the list when done.`);
+  };
+
   return (
-    <Section title="Backups" hint="Full copies kept on backup storage. Restoring one is done from Proxmox itself for now." actions={<Btn kind="primary" onClick={backup}>Back up now</Btn>}>
+    <Section title="Backups" hint="Full copies kept on backup storage. Restore one as a new machine, or over the existing one." actions={<Btn kind="primary" onClick={backup}>Back up now</Btn>}>
       <Loading state={st}>
         {st.data && st.data.stores.length > 1 && (
           <div className="seg" role="group" aria-label="Backup storage" style={{ marginBottom: 12 }}>
@@ -610,13 +679,36 @@ function GuestBackups({ g }) {
         <Table
           rows={st.data && st.data.backups.filter((bk) => where === 'all' || bk.storage === where)}
           rowKey={(b) => b.volid}
+          onContext={(e, b) => ui.menu(e, [
+            { label: 'Restore', onClick: () => restore(b) },
+            { label: 'Edit note', onClick: () => editNote(b) },
+            { label: b.protected ? 'Remove protection' : 'Protect from removal', onClick: () => toggleProtect(b) },
+            { label: 'Show its settings', onClick: () => showConfig(b) },
+            '-',
+            { label: 'Remove backup', danger: true, disabled: !!b.protected, onClick: () => removeBackup(b) },
+          ])}
           empty={where === 'all' ? 'No backups of this one yet' : `No backups of this one on ${where}`}
           cols={[
-            { key: 'ctime', head: 'Taken', cls: 'name', sort: (b) => b.ctime, cell: (b) => (<>{when(b.ctime)}<span className="sub">{ago(b.ctime)}</span></>) },
+            { key: 'ctime', head: 'Taken', cls: 'name', sort: (b) => b.ctime, cell: (b) => (<>{when(b.ctime)}{b.protected ? <span className="tag" style={{ marginLeft: 8 }} title="Protected: cannot be removed or pruned">Protected</span> : null}<span className="sub">{ago(b.ctime)}</span></>) },
             { key: 'storage', head: 'Stored on' },
             { key: 'size', head: 'Size', cls: 'num', right: true, sort: (b) => b.size, cell: (b) => bytes(b.size) },
             { key: 'notes', head: 'Note', sort: (b) => b.notes, cell: (b) => b.notes || <span className="muted">-</span> },
             { key: 'ver', head: 'Verified', cell: (b) => (b.verification ? <Status tone={b.verification.state === 'ok' ? 'good' : 'bad'}>{b.verification.state === 'ok' ? 'Passed' : 'Failed'}</Status> : <span className="muted">-</span>) },
+            {
+              key: 'act', head: '', right: true,
+              cell: (b) => (
+                <div className="row-actions">
+                  <Btn sm onClick={() => restore(b)}>Restore</Btn>
+                  <Btn sm onClick={(e) => ui.menu(e, [
+                    { label: 'Edit note', onClick: () => editNote(b) },
+                    { label: b.protected ? 'Remove protection' : 'Protect from removal', onClick: () => toggleProtect(b) },
+                    { label: 'Show its settings', onClick: () => showConfig(b) },
+                    '-',
+                    { label: 'Remove backup', danger: true, disabled: !!b.protected, onClick: () => removeBackup(b) },
+                  ])}>More</Btn>
+                </div>
+              ),
+            },
           ]}
         />
       </Loading>
@@ -1140,7 +1232,7 @@ export function Storage() {
             { key: 'storage', head: 'Name', cls: 'name', cell: (s) => (<>{s.storage}<span className="sub">{s.plugintype}{s.shared ? ' · shared' : ''} · {s.node}</span></>) },
             { key: 'status', head: 'Status', cell: (s) => <Status tone={s.status === 'available' ? 'good' : 'bad'}>{s.status === 'available' ? 'Available' : 'Unavailable'}</Status> },
             { key: 'content', head: 'Holds', cell: (s) => String(s.content || '').split(',').filter(Boolean).map((c) => CONTENT_WORDS[c] || c).join(', ') },
-            { key: 'use', head: 'Used', width: 240, cell: (s) => (s.maxdisk ? <Meter compact metric="disk" value={pct(s.disk, s.maxdisk)} text={`${bytes(s.disk)} / ${bytes(s.maxdisk)}`} /> : <span className="muted">-</span>) },
+            { key: 'use', head: 'Used', width: 240, sort: (s) => (s.maxdisk ? s.disk / s.maxdisk : null), cell: (s) => (s.maxdisk ? <Meter compact metric="disk" value={pct(s.disk, s.maxdisk)} text={`${bytes(s.disk)} / ${bytes(s.maxdisk)}`} /> : <span className="muted">-</span>) },
           ]}
         />
       </Loading>
@@ -1179,7 +1271,7 @@ export function StorageContent({ node, storage }) {
           rowKey={(v) => v.volid}
           empty="Nothing stored here"
           cols={[
-            { key: 'volid', head: 'File', cls: 'name', cell: (v) => (<>{v.volid.split(/[:/]/).pop()}<span className="sub">{CONTENT_WORDS[v.content] || v.content}{v.vmid ? ` · ID ${v.vmid}` : ''}{v.notes ? ` · ${v.notes}` : ''}</span></>) },
+            { key: 'volid', head: 'File', cls: 'name', sort: (v) => v.volid.split(/[:/]/).pop(), cell: (v) => (<>{v.volid.split(/[:/]/).pop()}<span className="sub">{CONTENT_WORDS[v.content] || v.content}{v.vmid ? ` · ID ${v.vmid}` : ''}{v.notes ? ` · ${v.notes}` : ''}</span></>) },
             { key: 'format', head: 'Format' },
             { key: 'ctime', head: 'Created', cell: (v) => (v.ctime ? when(v.ctime) : '-') },
             { key: 'size', head: 'Size', cls: 'num', right: true, cell: (v) => bytes(v.size) },
@@ -1241,7 +1333,9 @@ const TASK_WORDS = {
 
 function taskTone(t) {
   if (!t.endtime) return 'warn';
-  return t.status === 'OK' || /^WARNINGS/.test(t.status || '') ? 'good' : 'bad';
+  if (t.status === 'OK') return 'good';
+  // Proxmox ends a task with "WARNINGS: n" when it finished its job but had something to say.
+  return /^WARNINGS/.test(String(t.status || '')) ? 'note' : 'bad';
 }
 
 function TaskLog({ node, upid }) {
@@ -1259,11 +1353,11 @@ function TaskTable({ node, rows, empty }) {
       empty={empty || 'Nothing has happened yet'}
       cols={[
         { key: 'type', head: 'What', cls: 'name', cell: (t) => (<>{TASK_WORDS[t.type] || t.type}{t.id && <span className="sub">ID {t.id}</span>}</>) },
-        { key: 'status', head: 'Result', cell: (t) => <Status tone={taskTone(t)}>{!t.endtime ? 'Running' : taskTone(t) === 'good' ? 'Done' : 'Failed'}</Status> },
-        { key: 'detail', head: 'Detail', cell: (t) => (t.endtime && taskTone(t) === 'bad' ? t.status : <span className="muted">-</span>) },
-        { key: 'user', head: 'By', cell: (t) => t.user },
-        { key: 'start', head: 'Started', cell: (t) => when(t.starttime) },
-        { key: 'dur', head: 'Took', cls: 'num', right: true, cell: (t) => (t.endtime ? duration(t.endtime - t.starttime) : '…') },
+        { key: 'status', head: 'Result', cell: (t) => <Status tone={taskTone(t) === 'note' ? 'warn' : taskTone(t)}>{!t.endtime ? 'Running' : taskTone(t) === 'good' ? 'Done' : taskTone(t) === 'note' ? 'Done, with warnings' : 'Failed'}</Status> },
+        { key: 'detail', head: 'Detail', cell: (t) => (t.endtime && taskTone(t) === 'bad' ? t.status : t.endtime && taskTone(t) === 'note' ? <span className="muted">{String(t.status).replace(/^WARNINGS: (\d+)$/, (m, n) => `${n} warning${n === '1' ? '' : 's'}; open it to read ${n === '1' ? 'it' : 'them'}`)}</span> : <span className="muted">-</span>) },
+        { key: 'user', head: 'By', cls: 'nowrap', cell: (t) => t.user },
+        { key: 'start', head: 'Started', sort: (t) => t.starttime, cell: (t) => when(t.starttime) },
+        { key: 'dur', head: 'Took', cls: 'num', right: true, sort: (t) => (t.endtime ? t.endtime - t.starttime : null), cell: (t) => (t.endtime ? duration(t.endtime - t.starttime) : '…') },
       ]}
     />
   );
@@ -1278,7 +1372,7 @@ export function Tasks() {
       <div className="toolbar">
         <div className="seg" role="group" aria-label="Filter">
           <button type="button" aria-pressed={!onlyErr} onClick={() => setOnlyErr(false)}>Everything</button>
-          <button type="button" aria-pressed={onlyErr} onClick={() => setOnlyErr(true)}>Failures only</button>
+          <button type="button" aria-pressed={onlyErr} onClick={() => setOnlyErr(true)}>Failures and warnings</button>
         </div>
       </div>
       <Loading state={st}>

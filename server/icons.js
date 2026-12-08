@@ -38,22 +38,22 @@ const clean = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').r
 
 // Scripts are named like "homeassistant" while icons are named like
 // "home-assistant", so try the display name first, then the script name.
-function candidates(slug, name) {
+function candidates(slug, name, icon) {
   const s = clean(slug).replace(/-vm$/, '');
   const n = clean(name);
-  const out = [n, s, n.replace(/-(server|lxc|vm|ce|oss)$/, ''), s.replace(/-(server|ce|oss)$/, ''), n.replace(/-/g, '')];
+  const out = [clean(icon), n, s, n.replace(/-(server|lxc|vm|ce|oss)$/, ''), s.replace(/-(server|ce|oss)$/, ''), n.replace(/-/g, '')];
   return [...new Set(out.filter(Boolean))].slice(0, 5);
 }
 
-export async function scriptIcon(slug, name) {
-  const key = `${clean(slug)}|${clean(name)}`;
-  if (key === '|') return null;
+export async function scriptIcon(slug, name, icon) {
+  const key = `${clean(slug)}|${clean(name)}|${clean(icon)}`;
+  if (key === '||') return null;
   const hit = cache.get(key);
   if (hit && (hit.buf || Date.now() - hit.miss < MISS_TTL)) return hit.buf || null;
   if (waiting.has(key)) return waiting.get(key);
   const job = (async () => {
     let buf = null;
-    for (const c of candidates(slug, name)) {
+    for (const c of candidates(slug, name, icon)) {
       buf = await fetchOne(c);
       if (buf && buf.length) break;
       buf = null;

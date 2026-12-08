@@ -167,8 +167,12 @@ export function makeMock() {
     if (r === 'storage' && method === 'GET') return storages.filter((x) => !body.content || x.content.split(',').includes(body.content)).map((x) => ({ storage: x.storage, type: x.plugintype, content: x.content, active: 1, enabled: 1, avail: x.maxdisk - x.disk, total: x.maxdisk, used: x.disk }));
     if (r === 'network' && method === 'GET') return [{ iface: 'vmbr0', type: 'bridge', active: 1 }];
     if ((r === 'lxc' || r === 'qemu') && method === 'POST') {
-      const nm = body.hostname || body.name;
-      if (guests.some((g) => String(g.vmid) === String(body.vmid))) throw fail(`VM ${body.vmid} already exists`, 500);
+      const src = body.archive || (body.restore && body.ostemplate) ? guests.find((x) => String(body.archive || body.ostemplate).includes(`-${x.vmid}-`)) : null;
+      const nm = body.hostname || body.name || (src ? `${src.name}-restored` : `restored-${body.vmid}`);
+      if (guests.some((g) => String(g.vmid) === String(body.vmid))) {
+        if (Number(body.force) && (body.archive || body.restore)) return addTask(r === 'lxc' ? 'vzrestore' : 'qmrestore', body.vmid, { dur: 30 });
+        throw fail(`VM ${body.vmid} already exists`, 500);
+      }
       const disk = String(body.rootfs || body.scsi0 || body.sata0 || ':8').split(':')[1];
       const g = guest(r, Number(body.vmid), nm, Number(body.start) ? 'running' : 'stopped', Number(body.cores) || 1, (Number(body.memory) || 512) / 1024, parseInt(disk, 10) || 8, 0.03, 0.2, { ostype: r === 'lxc' ? 'debian' : body.ostype });
       g.onboot = Number(body.onboot) ? 1 : 0;
@@ -201,6 +205,7 @@ export function makeMock() {
     if (r === 'apt/update' && method === 'POST') return addTask('aptupdate', '', { dur: 4 });
     if (r === 'services') return services;
     if (rest[0] === 'services' && rest[2] === 'restart') return addTask('srvrestart', rest[1], { dur: 1 });
+    if (r === 'vzdump/extractconfig') return 'boot: order=scsi0\ncores: 2\nmemory: 4096\nname: demo\nnet0: virtio=BC:24:11:00:00:01,bridge=vmbr0\nostype: l26\nscsi0: local-lvm:vm-100-disk-0,size=32G\n#qmdump#map:scsi0:drive-scsi0:local-lvm:raw:\n';
     if (r === 'vzdump' && method === 'POST') {
       const g = guests.find((x) => String(x.vmid) === String(body.vmid));
       if (!g) throw fail('no such guest', 400);
@@ -212,6 +217,13 @@ export function makeMock() {
       const list = content[rest[1]];
       if (!list) throw fail(`storage '${rest[1]}' does not exist`, 500);
       if (method === 'GET' && rest.length === 3) return list.filter((v) => (!body.content || v.content === body.content) && (!body.vmid || String(v.vmid) === String(body.vmid)));
+      if (method === 'PUT' && rest[3]) {
+        const vv = list.find((x) => x.volid === rest[3]);
+        if (!vv) throw fail('no such volume', 404);
+        if (body.notes !== undefined) vv.notes = body.notes;
+        if (body.protected !== undefined) vv.protected = Number(body.protected) ? 1 : 0;
+        return null;
+      }
       if (method === 'DELETE' && rest[3]) {
         const i = list.findIndex((v) => v.volid === rest[3]);
         if (i < 0) throw fail('no such volume', 404);
