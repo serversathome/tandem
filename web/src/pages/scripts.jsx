@@ -92,7 +92,7 @@ export function Scripts() {
       action: 'Open terminal and run it',
     });
     if (!ok) return;
-    ui.view({ title: `Deploying ${it.name} on ${node}`, content: <><Term params={{ target: 'pve', kind: 'node', node, script: it.path }} /><p className="muted small" style={{ marginTop: 8 }}>If Proxmox asks for a login first, sign in as root; the installer starts by itself once you are in. Answer its questions with the arrow keys, Tab and Enter. When it says it is finished, close this window; the new machine appears under Virtual machines & containers.</p></> });
+    ui.view({ title: `Deploying ${it.name} on ${node}`, content: <><Term params={{ target: 'pve', kind: 'node', node, script: it.path }} /><p className="muted small" style={{ marginTop: 8 }}>If Proxmox asks for a login first, sign in as root; the installer starts by itself once you are in. The installer asks two kinds of questions. A line ending in a colon, like "Select [default=debian]:", wants you to type the word shown in the list (or just press Enter for the default); arrow keys do nothing there and show up as ^[[A. Boxed menus are moved through with the arrow keys and Tab, and confirmed with Enter. When it says it is finished, close this window; the new machine appears under Virtual machines & containers.</p></> });
   };
 
   const pageOf = (it) => `https://community-scripts.org/scripts/${it.slug}`;
