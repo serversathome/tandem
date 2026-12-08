@@ -201,7 +201,24 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
       nvme: nv ? { used: nv.percentage_used, spare: nv.available_spare, mediaErrors: nv.media_errors, warning: nv.critical_warning } : null,
       testRemaining: running != null ? running : null,
       tests: tests.length ? tests : nvTests,
-      attrs: table.map((a) => ({ id: a.id, name: a.name, value: a.value, worst: a.worst, thresh: a.thresh, raw: a.raw.string, failed: a.when_failed && a.when_failed !== '' ? a.when_failed : null })),
+      attrs: table.map((a) => ({ id: a.id, name: a.name, value: a.value, worst: a.worst, thresh: a.thresh, raw: a.raw.string, rawValue: a.raw.value, prefail: !!(a.flags && a.flags.prefailure), failed: a.when_failed && a.when_failed !== '' ? a.when_failed : null })),
+      // the drive's Device Statistics log: a second, standardized set of counters
+      stats: (((j.ata_device_statistics || {}).pages) || []).flatMap((p) => (p.table || []).filter((t) => !t.flags || t.flags.valid !== false).map((t) => ({ group: p.name, name: t.name, value: t.value, normalized: !!(t.flags && t.flags.normalized), alarm: !!(t.flags && t.flags.monitored_condition_met) }))),
+      link: ((j.sata_phy_event_counters || {}).table || []).map((t) => ({ id: t.id, name: t.name, value: t.value })),
+      nvmeLog: nv ? Object.fromEntries(Object.entries(nv).filter(([, v]) => typeof v === 'number')) : null,
+      errors: j.ata_smart_error_log ? ((j.ata_smart_error_log.extended || j.ata_smart_error_log.summary || {}).count ?? null) : null,
+      about: {
+        family: j.model_family || null,
+        form: j.form_factor ? j.form_factor.name : null,
+        rpm: j.rotation_rate != null ? j.rotation_rate : null,
+        speed: j.interface_speed && j.interface_speed.current ? j.interface_speed.current.string : null,
+        speedMax: j.interface_speed && j.interface_speed.max ? j.interface_speed.max.string : null,
+        sata: j.sata_version ? j.sata_version.string : null,
+        sector: j.logical_block_size ? `${j.logical_block_size} / ${j.physical_block_size || j.logical_block_size}` : null,
+        tempMin: j.temperature && j.temperature.lifetime_min ? j.temperature.lifetime_min : null,
+        tempMax: j.temperature && j.temperature.lifetime_max ? j.temperature.lifetime_max : null,
+        tempLimit: j.temperature && j.temperature.op_limit_max ? j.temperature.op_limit_max : null,
+      },
     };
   }
 
@@ -209,7 +226,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     if (!force && smartCache && Date.now() - smartCache.t < 180000) return smartCache.data;
     const disks = (await raw('disk.query', [])).map((d) => d.name).filter((n) => DISK_RE.test(n));
     if (!disks.length) return [];
-    const cmd = `stty -echo; ${SUDO} for d in ${disks.join(' ')}; do printf '\\nTANDEM_DISK %s\\n' $d; $S smartctl -a -j /dev/$d 2>&1; done; printf '\\nTANDEM_END\\n'; exit\n`;
+    const cmd = `stty -echo; ${SUDO} for d in ${disks.join(' ')}; do printf '\\nTANDEM_DISK %s\\n' $d; $S smartctl -x --json=c /dev/$d 2>&1; done; printf '\\nTANDEM_END\\n'; exit\n`;
     const text = await runShell(cmd, 90000);
     const from = text.indexOf('\nTANDEM_DISK');
     const parts = (from >= 0 ? text.slice(from) : '').split('\nTANDEM_END')[0].split(/\nTANDEM_DISK (\S+)\n/);

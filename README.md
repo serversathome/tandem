@@ -30,7 +30,7 @@ docker run -d --name tandem -p 3040:8080 -e DEMO_MODE=true ghcr.io/serversathome
 - **Every app on TrueNAS in one place**: catalog apps and every other container (Dockge, Portainer, plain compose, `docker run`), grouped by stack, with live usage, logs, shell, start / stop / restart
 - **Datasets and folders in one tree**, clearly told apart, with how each dataset is shared
 - **A file browser for TrueNAS**: walk pools, datasets and folders; create datasets and folders where you are
-- **Disk health (SMART) is back on TrueNAS**: a plain verdict per disk, age, bad-sector counts, self-test history, and buttons to run a short or long test
+- **Disk health (SMART) is back on TrueNAS**: a plain verdict per disk, every attribute and statistic the drive reports in plain words, the key failure predictors marked, anything out of spec highlighted, self-test history, and short or long tests on demand
 - **New datasets always get permissions on purpose**: TrueNAS's presets, with a simple grid for Unix permissions or the actual access-list entries
 - **Step-by-step wizards** for new virtual machines and containers, with Windows presets and a review of exactly what is sent
 - **Consoles without a second login**: a shell into containers and both hosts, and the screen of a virtual machine, inside Tandem
@@ -103,8 +103,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.2.1` | Exactly that release. Never changes |
-| `0.2` | The newest `0.2.x` release |
+| `0.3.0` | Exactly that release. Never changes |
+| `0.3` | The newest `0.3.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.

@@ -527,13 +527,35 @@ export function makeMock() {
           { type: 'Extended offline', status: 'Completed without error', passed: true, hours: hours - 410 },
         ],
         attrs: d.name.startsWith('nvme') ? [] : [
-          { id: 5, name: 'Reallocated_Sector_Ct', value: 100, worst: 100, thresh: 10, raw: String(realloc), failed: null },
-          { id: 9, name: 'Power_On_Hours', value: 53, worst: 53, thresh: 0, raw: String(hours), failed: null },
-          { id: 194, name: 'Temperature_Celsius', value: 36, worst: 49, thresh: 0, raw: String(d.temp), failed: null },
-          { id: 197, name: 'Current_Pending_Sector', value: 100, worst: 100, thresh: 0, raw: '0', failed: null },
-          { id: 198, name: 'Offline_Uncorrectable', value: 100, worst: 100, thresh: 0, raw: '0', failed: null },
-          { id: 199, name: 'UDMA_CRC_Error_Count', value: 200, worst: 200, thresh: 0, raw: '0', failed: null },
+          [1, 'Raw_Read_Error_Rate', 78, 64, 44, 34349016 + k], [3, 'Spin_Up_Time', 93, 92, 0, 0], [4, 'Start_Stop_Count', 100, 100, 20, 52 + k],
+          [5, 'Reallocated_Sector_Ct', 100, 100, 10, realloc], [7, 'Seek_Error_Rate', 88, 60, 45, 703341925], [9, 'Power_On_Hours', 53, 53, 0, hours],
+          [10, 'Spin_Retry_Count', 100, 100, 97, 0], [12, 'Power_Cycle_Count', 100, 100, 20, 41 + k], [184, 'End-to-End_Error', 100, 100, 99, 0],
+          [187, 'Reported_Uncorrect', 100, 100, 0, 0], [188, 'Command_Timeout', 100, 100, 0, 0], [189, 'High_Fly_Writes', 100, 100, 0, 0],
+          [190, 'Airflow_Temperature_Cel', 100 - d.temp, 51, 40, d.temp], [191, 'G-Sense_Error_Rate', 100, 100, 0, 0], [192, 'Power-Off_Retract_Count', 100, 100, 0, 612],
+          [193, 'Load_Cycle_Count', 99, 99, 0, 3310], [194, 'Temperature_Celsius', d.temp, 49, 0, d.temp], [197, 'Current_Pending_Sector', 100, 100, 0, 0],
+          [198, 'Offline_Uncorrectable', 100, 100, 0, 0], [199, 'UDMA_CRC_Error_Count', 200, 200, 0, d.name === 'sdb' ? 1 : 0],
+          [240, 'Head_Flying_Hours', 100, 253, 0, hours - 300], [241, 'Total_LBAs_Written', 100, 253, 0, 98123456789], [242, 'Total_LBAs_Read', 100, 253, 0, 612345678901],
+        ].map(([id, name, value, worst, thresh, rawValue]) => ({ id, name, value, worst, thresh, raw: String(rawValue), rawValue, prefail: [1, 3, 5, 7, 10].includes(id), failed: null })),
+        stats: d.name.startsWith('nvme') ? [] : [
+          ['General Statistics', 'Lifetime Power-On Resets', 41 + k], ['General Statistics', 'Power-on Hours', hours], ['General Statistics', 'Logical Sectors Written', 98123456789],
+          ['General Statistics', 'Logical Sectors Read', 612345678901], ['Rotating Media Statistics', 'Spindle Motor Power-on Hours', hours - 20],
+          ['Rotating Media Statistics', 'Head Flying Hours', hours - 300], ['Rotating Media Statistics', 'Head Load Events', 3310],
+          ['Rotating Media Statistics', 'Number of Reallocated Logical Sectors', realloc], ['Rotating Media Statistics', 'Read Recovery Attempts', 12],
+          ['Rotating Media Statistics', 'Number of Mechanical Start Failures', 0], ['Rotating Media Statistics', 'Number of Reallocation Candidate Logical Sectors', 0],
+          ['General Errors Statistics', 'Number of Reported Uncorrectable Errors', 0], ['General Errors Statistics', 'Resets Between Cmd Acceptance and Completion', 0],
+          ['Temperature Statistics', 'Current Temperature', d.temp], ['Temperature Statistics', 'Highest Temperature', 51], ['Temperature Statistics', 'Lowest Temperature', 18],
+          ['Temperature Statistics', 'Time in Over-Temperature', 0], ['Temperature Statistics', 'Specified Maximum Operating Temperature', 70],
+          ['Transport Statistics', 'Number of Hardware Resets', 96], ['Transport Statistics', 'Number of ASR Events', 0], ['Transport Statistics', 'Number of Interface CRC Errors', d.name === 'sdb' ? 1 : 0],
+        ].map(([group, name, value]) => ({ group, name, value, normalized: false, alarm: false })),
+        link: d.name.startsWith('nvme') ? [] : [
+          { id: 10, name: 'Device-to-host register FISes sent due to a COMRESET', value: 16 }, { id: 1, name: 'Command failed due to ICRC error', value: d.name === 'sdb' ? 1 : 0 },
+          { id: 3, name: 'R_ERR response for device-to-host data FIS', value: 0 }, { id: 4, name: 'R_ERR response for host-to-device data FIS', value: 0 },
         ],
+        nvmeLog: d.name.startsWith('nvme') ? { critical_warning: 0, temperature: d.temp, available_spare: 100, available_spare_threshold: 10, percentage_used: 7, data_units_read: 18234567, data_units_written: 9123456, host_reads: 412345678, host_writes: 298765432, controller_busy_time: 1420, power_cycles: 41 + k, power_on_hours: hours, unsafe_shutdowns: 6, media_errors: 0, num_err_log_entries: 0, warning_temp_time: 0, critical_comp_time: 0 } : null,
+        errors: d.name.startsWith('nvme') ? null : 0,
+        about: d.name.startsWith('nvme')
+          ? { family: null, form: 'M.2', rpm: 0, speed: null, speedMax: null, sata: null, sector: '512 / 512', tempMin: null, tempMax: null, tempLimit: null }
+          : { family: d.type === 'SSD' ? 'SATA SSD' : 'NAS hard drive', form: d.type === 'SSD' ? '2.5 inches' : '3.5 inches', rpm: d.type === 'SSD' ? 0 : 7200, speed: '6.0 Gb/s', speedMax: '6.0 Gb/s', sata: 'SATA 3.3', sector: '512 / 4096', tempMin: 18, tempMax: 51, tempLimit: 70 },
       };
     }),
     'tandem.smarttest': (disk, kind) => {

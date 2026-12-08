@@ -1658,3 +1658,14 @@ a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus);
 /* right-click menus: long labels are cut, never wrapped */
 .ctx { max-width: 320px; }
 .ctx button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- SMART details: point the eye at what matters ---------- */
+.tag.key { margin-left: 8px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); vertical-align: 1px; }
+.smart-legend { margin: 16px 0 0; line-height: 1.7; }
+.smart-legend .tag.key { margin: 0 2px; }
+table.t tr.row-key td:first-child { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+table.t tr.row-warn td { background: color-mix(in srgb, var(--warn) 11%, transparent); }
+table.t tr.row-bad td { background: color-mix(in srgb, var(--bad) 13%, transparent); }
+table.t tr.row-warn td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+table.t tr.row-bad td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
+table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t tr.row-bad td:first-child { padding-left: 12px; }

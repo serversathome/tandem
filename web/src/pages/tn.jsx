@@ -9,6 +9,7 @@ import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, 
 import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
 import { KindBadge } from './pve.jsx';
+import { ataRows, nvmeRows, smartIssues, statRows } from '../smart.js';
 
 const rate = (v) => `${bytes(v)}/s`;
 
@@ -72,15 +73,12 @@ function smartVerdict(m) {
   if (!m.ok) return { tone: 'off', word: 'No SMART data', why: m.error || '' };
   if (m.supported === false || (m.passed == null && !(m.attrs && m.attrs.length) && !m.nvme)) return { tone: 'off', word: 'No health report', why: 'This disk does not report SMART data. That is normal for virtual disks and some USB adapters.' };
   if (m.passed === false) return { tone: 'bad', word: 'Failing', why: 'The drive itself reports that it is failing. Replace it.' };
-  const worries = [];
-  if (m.realloc > 0) worries.push(`${m.realloc} reallocated sector${m.realloc === 1 ? '' : 's'}`);
-  if (m.pending > 0) worries.push(`${m.pending} sector${m.pending === 1 ? '' : 's'} waiting to be remapped`);
-  if (m.uncorr > 0) worries.push(`${m.uncorr} unreadable sector${m.uncorr === 1 ? '' : 's'}`);
-  if (m.nvme && m.nvme.mediaErrors > 0) worries.push(`${m.nvme.mediaErrors} media errors`);
-  if (m.nvme && m.nvme.used >= 90) worries.push(`${m.nvme.used}% of its rated life used`);
+  const issues = smartIssues(m);
+  if (issues.bad.length) return { tone: 'bad', word: 'Failing', why: `Out of spec: ${issues.bad.join(', ')}. Plan to replace this drive and make sure your backups are current.` };
+  const worries = [...issues.warn];
   const lastFail = (m.tests || []).find((t) => !t.passed && !/in progress|aborted|interrupted/i.test(t.status || ''));
   if (lastFail) worries.push('a self-test failed');
-  if (worries.length) return { tone: 'warn', word: 'Watch', why: `${worries.join(', ')}. Not failing yet, but keep an eye on it and make sure your backups are current.` };
+  if (worries.length) return { tone: 'warn', word: 'Watch', why: `${worries.join(', ').replace(/^./, (c) => c.toUpperCase())}. Not failing yet, but keep an eye on it and make sure your backups are current.` };
   return { tone: 'good', word: 'Healthy', why: 'No bad sectors and every recent self-test passed.' };
 }
 
@@ -110,7 +108,12 @@ function SmartDetails({ name, onDone }) {
     st.reload();
     onDone && onDone();
   };
-  const KEY = { 5: 'Sectors the drive had to replace', 9: 'Hours powered on', 187: 'Errors it could not correct', 190: 'Airflow temperature', 194: 'Temperature', 197: 'Sectors waiting to be replaced', 198: 'Sectors it cannot read', 199: 'Cable or connection errors' };
+  const attrs = m && m.ok ? ataRows(m) : [];
+  const nv = m && m.ok ? nvmeRows(m) : [];
+  const stats = m && m.ok ? statRows(m) : [];
+  const about = (m && m.about) || {};
+  const rowTone = (r) => `${r.st.tone === 'bad' ? 'row-bad' : r.st.tone === 'warn' ? 'row-warn' : ''} ${r.key ? 'row-key' : ''}`;
+  const stCell = (r) => (r.st.tone ? <Status tone={r.st.tone}>{r.st.word}</Status> : <span className="muted">-</span>);
   return (
     <Loading state={st}>
       {m && m.ok ? (
@@ -128,6 +131,12 @@ function SmartDetails({ name, onDone }) {
               m.nvme ? ['Rated life used', `${m.nvme.used}%`] : ['Replaced sectors', m.realloc != null ? String(m.realloc) : null],
               m.nvme ? ['Spare space left', `${m.nvme.spare}%`] : ['Waiting / unreadable sectors', m.pending != null ? `${m.pending} / ${m.uncorr}` : null],
               m.testRemaining != null && m.testRemaining > 0 ? ['Self-test running', `${100 - m.testRemaining}% done`] : null,
+              about.family || m.firmware ? ['Family and firmware', [about.family, m.firmware].filter(Boolean).join(' · ')] : null,
+              about.form || about.rpm != null ? ['Kind', [about.form, about.rpm === 0 ? 'solid state' : about.rpm ? `${about.rpm.toLocaleString()} rpm` : null].filter(Boolean).join(' · ')] : null,
+              about.speed ? ['Connection', `${[about.sata, about.speed].filter(Boolean).join(' · ')}${about.speedMax && about.speedMax !== about.speed ? ` (the drive can do ${about.speedMax})` : ''}`] : null,
+              about.tempMax ? ['Temperature over its life', `${about.tempMin != null ? `${about.tempMin} to ` : 'up to '}${about.tempMax} °C${about.tempLimit ? ` · rated to ${about.tempLimit} °C` : ''}`] : null,
+              m.cycles != null ? ['Times powered on', m.cycles.toLocaleString()] : null,
+              m.errors != null ? ['Errors in its log', String(m.errors)] : null,
             ]}
           />
           <div className="page-actions" style={{ margin: '16px 0 6px' }}>
@@ -146,16 +155,67 @@ function SmartDetails({ name, onDone }) {
               { key: 'when', head: 'When', cell: (t) => (m.hours != null && t.hours != null ? (m.hours - t.hours < 1 ? 'Within the last hour' : m.hours - t.hours < 48 ? `${m.hours - t.hours} hours ago` : `${Math.round((m.hours - t.hours) / 24)} days ago`) : '-') },
             ]}
           />
-          {m.attrs.length > 0 && (
+          {(attrs.length > 0 || nv.length > 0 || stats.length > 0) && (
+            <p className="muted small smart-legend">
+              Everything the drive reports is listed below. <span className="tag key">Key indicator</span> marks the counts that most often come before a failure. Anything out of spec is highlighted and listed first.
+            </p>
+          )}
+          {attrs.length > 0 && (
             <>
-              <div className="panel-title" style={{ marginTop: 18 }}>What the drive reports about itself</div>
+              <div className="panel-title" style={{ marginTop: 14 }}>Health attributes ({attrs.length})</div>
               <Table
-                rows={m.attrs.filter((a) => KEY[a.id] || a.failed)}
+                rows={attrs}
+                rowKey={(a) => a.id}
+                rowClass={rowTone}
+                cols={[
+                  { key: 'label', head: 'Measure', cls: 'name', sort: (a) => a.label, cell: (a) => (<>{a.label}{a.key && <span className="tag key">Key indicator</span>}<span className="sub">#{a.id} {a.name}</span></>) },
+                  { key: 'raw', head: 'Reading', cls: 'mono', sort: (a) => a.rawValue, cell: (a) => a.raw },
+                  { key: 'value', head: 'Drive’s own score', sort: (a) => a.value, cell: (a) => (a.value != null ? <span title="The drive scores each attribute itself. Higher is better; at or below the limit means the maker considers it failed.">{a.value}<span className="sub">worst {a.worst} · {a.thresh > 0 ? `limit ${a.thresh}` : 'no limit set'}</span></span> : '-') },
+                  { key: 'st', head: 'Status', sort: (a) => a.st.rank, cell: stCell },
+                ]}
+              />
+            </>
+          )}
+          {nv.length > 0 && (
+            <>
+              <div className="panel-title" style={{ marginTop: 14 }}>Health log ({nv.length})</div>
+              <Table
+                rows={nv}
+                rowKey={(a) => a.id}
+                rowClass={rowTone}
+                cols={[
+                  { key: 'label', head: 'Measure', cls: 'name', sort: (a) => a.label, cell: (a) => (<>{a.label}{a.key && <span className="tag key">Key indicator</span>}<span className="sub">{a.id}</span></>) },
+                  { key: 'shown', head: 'Reading', cls: 'mono' },
+                  { key: 'st', head: 'Status', sort: (a) => a.st.rank, cell: stCell },
+                ]}
+              />
+            </>
+          )}
+          {stats.length > 0 && (
+            <>
+              <div className="panel-title" style={{ marginTop: 18 }}>Lifetime statistics ({stats.length})</div>
+              <Table
+                rows={stats}
+                rowKey={(a) => a.k}
+                rowClass={rowTone}
+                cols={[
+                  { key: 'name', head: 'Measure', cls: 'name', cell: (a) => (<>{a.name}{a.key && <span className="tag key">Key indicator</span>}<span className="sub">{a.group}</span></>) },
+                  { key: 'shown', head: 'Reading', cls: 'mono', sort: (a) => a.value },
+                  { key: 'st', head: 'Status', sort: (a) => a.st.rank, cell: stCell },
+                ]}
+              />
+            </>
+          )}
+          {(m.link || []).length > 0 && (
+            <>
+              <div className="panel-title" style={{ marginTop: 18 }}>Connection counters ({m.link.length})</div>
+              <p className="muted small" style={{ margin: '0 0 8px' }}>Counted by the cable link, not the disk surface. Numbers that keep climbing point at a cable, port or power problem.</p>
+              <Table
+                rows={m.link}
                 rowKey={(a) => a.id}
                 cols={[
-                  { key: 'name', head: 'Measure', cell: (a) => (<>{KEY[a.id] || a.name}<span className="sub">#{a.id} {a.name}</span></>) },
-                  { key: 'raw', head: 'Reading', cls: 'mono', cell: (a) => a.raw },
-                  { key: 'ok', head: '', cell: (a) => (a.failed ? <Status tone="bad">Crossed its limit ({a.failed})</Status> : [5, 187, 197, 198].includes(a.id) && parseInt(a.raw, 10) > 0 ? <Status tone="warn">Should be 0</Status> : <Status tone="good">Fine</Status>) },
+                  { key: 'name', head: 'Event', cls: 'name' },
+                  { key: 'value', head: 'Count', cls: 'mono' },
                 ]}
               />
             </>
