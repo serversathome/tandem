@@ -1538,3 +1538,5 @@ a.nav-head { text-decoration: none; color: inherit; }
 :root[data-skin='unifi'] :is(.seg button[aria-pressed='true'], .tabs button[aria-selected='true']) { background: var(--glass-strong); color: var(--accent); }
 :root[data-skin='unifi'] dialog.dlg { background: light-dark(#ffffff, #1b1d20); border: 1px solid var(--glass-border); }
 :root[data-skin='unifi'] .banner { background: var(--glass); }
+
+.perm-grid.edit .perm-box { display: grid; place-items: center; }

@@ -401,7 +401,7 @@ function PermGrid({ trio, onChange, list }) {
     }
     onChange(trio.map((x, k) => (k === row ? n : x)));
   };
-  const cols = list ? [[4, 'Read'], [2, 'Change']] : [[4, 'Read'], [2, 'Change'], [1, 'Enter folders']];
+  const cols = list ? [[4, 'Read'], [2, 'Write']] : [[4, 'Read'], [2, 'Write'], [1, 'Execute']];
   return (
     <div className={`perm-grid edit ${list ? 'two' : ''}`}>
       <span />
@@ -467,7 +467,7 @@ function NewDatasetDialog({ parentId, users, groups, close }) {
           <div className="field span">
             <label>Who may do what</label>
             <PermGrid trio={trio} onChange={setTrio} list={list} />
-            <div className="help">{list ? 'Reading includes going into folders. With this preset the ticks are stored as entries of the access list.' : '"Enter folders" is needed to go into a folder at all, so it normally goes together with Read.'}</div>
+            <div className="help">{list ? 'Reading includes going into folders. With this preset the ticks are stored as entries of the access list.' : 'Execute on a folder means being allowed to go into it, so it normally goes together with Read. On a file it means the file may be run as a program.'}</div>
           </div>
         </div>
       </div>
@@ -497,7 +497,7 @@ function PermsDialog({ dataset, stat, trio0, hasAcl, kindId, close }) {
             <div className="field span">
               <label>Who may do what</label>
               <PermGrid trio={trio} onChange={setTrio} />
-              <div className="help">"Enter folders" is needed to go into a folder at all, so it normally goes together with Read.</div>
+              <div className="help">Execute on a folder means being allowed to go into it, so it normally goes together with Read. On a file it means the file may be run as a program.</div>
             </div>
           )}
           <div className="field check span">
@@ -1061,7 +1061,7 @@ function DatasetInfo({ dataset }) {
               )}
               {kind.modeEdit && (
                 <div className="perm-grid">
-                  <span /><span className="h">Read</span><span className="h">Change</span><span className="h">Enter folders</span>
+                  <span /><span className="h">Read</span><span className="h">Write</span><span className="h">Execute</span>
                   {[['Owner', trio[0]], ['Group', trio[1]], ['Everyone else', trio[2]]].map(([who, n]) => (
                     <React.Fragment key={who}>
                       <span>{who}</span>
@@ -1070,7 +1070,7 @@ function DatasetInfo({ dataset }) {
                   ))}
                 </div>
               )}
-              {kind.modeEdit && <p className="muted small" style={{ marginTop: 8 }}>"Enter folders" is the Unix execute permission. Without it a folder cannot be gone into, even when Read is Yes; on a program file it means the file may be run.</p>}
+              {kind.modeEdit && <p className="muted small" style={{ marginTop: 8 }}>Execute on a folder means being allowed to go into it: without it the folder cannot be opened even when Read is Yes. On a file it means the file may be run as a program.</p>}
               <p className="muted small" style={{ marginTop: 12 }}>
                 {hasAcl ? 'Tandem can change the owner and group here. It never edits, replaces or removes the access list; ' : 'Tandem never adds or removes an access list; '}
                 <a href={`${status.truenas.url}/ui/datasets/${encodeURIComponent(dataset)}`} target="_blank" rel="noreferrer noopener">open this dataset in TrueNAS</a> for the full permissions editor.
