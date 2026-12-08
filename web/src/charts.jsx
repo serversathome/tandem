@@ -138,14 +138,14 @@ export function AreaChart({ title, series, times, format = (v) => String(v), max
                 s.values[shown] != null ? <div key={s.name} className="chart-dot" style={{ left: `${(shown / (n - 1)) * 100}%`, top: y(s.values[shown]), background: s.color }} /> : null
               )}
               <div className="chart-tip" style={(shown / (n - 1)) > 0.6 ? { right: `${100 - (shown / (n - 1)) * 100}%`, marginRight: 10 } : { left: `${(shown / (n - 1)) * 100}%`, marginLeft: 10 }}>
-                {new Date(times[shown]).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: times[n - 1] - times[0] < 20 * 60000 ? '2-digit' : undefined })}
+                {times[n - 1] - times[0] > 20 * 3600000 ? new Date(times[shown]).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : new Date(times[shown]).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: times[n - 1] - times[0] < 20 * 60000 ? '2-digit' : undefined })}
               </div>
             </>
           )}
         </div>
       )}
       <div className="chart-axis">
-        <span>{n > 1 ? new Date(times[0]).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+        <span>{n > 1 ? (times[n - 1] - times[0] > 20 * 3600000 ? new Date(times[0]).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: times[n - 1] - times[0] > 200 * 86400000 ? 'numeric' : undefined }) : new Date(times[0]).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })) : ''}</span>
         <span className="muted">peak {all.length ? format(Math.max(...all)) : '-'}</span>
         <span>{n > 1 ? 'now' : ''}</span>
       </div>

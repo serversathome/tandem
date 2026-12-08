@@ -369,17 +369,50 @@ function GuestsSummary({ all }) {
   );
 }
 
-function GuestCharts({ base }) {
-  const st = useLive(() => pve.get(`${base}/rrddata`, { timeframe: 'hour' }), [base], 30000);
+const RANGES = [['hour', 'Hour'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
+const RANGE_WORD = { hour: 'last hour', day: 'last day', week: 'last week', month: 'last month', year: 'last year' };
+
+function GuestCharts({ base, isVm }) {
+  const [tf, setTf] = useState('hour');
+  const [cf, setCf] = useState('AVERAGE');
+  const st = useLive(() => pve.get(`${base}/rrddata`, { timeframe: tf, cf }), [base, tf, cf], tf === 'hour' ? 30000 : 120000);
   const d = st.data || [];
   const t = d.map((x) => x.time * 1000);
+  const w = RANGE_WORD[tf];
+  const pctf = (v) => `${v.toFixed(v < 10 ? 2 : 0)}%`;
+  const has = (k) => d.some((x) => x[k] != null);
+  const maxmem = d.length ? Math.max(...d.map((x) => x.maxmem || 0)) || undefined : undefined;
   return (
-    <div className="panel-grid two">
-      <div className="panel"><AreaChart title="Processor, last hour" times={t} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: d.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} /></div>
-      <div className="panel"><AreaChart title="Memory, last hour" times={t} max={d.length ? Math.max(...d.map((x) => x.maxmem || 0)) || undefined : undefined} format={bytes} series={[{ name: 'Memory', color: 'var(--m-mem)', values: d.map((x) => x.mem) }]} /></div>
-      <div className="panel"><AreaChart title="Network, last hour" times={t} format={rate} series={[{ name: 'In', color: 'var(--m-net-in)', values: d.map((x) => x.netin) }, { name: 'Out', color: 'var(--m-net-out)', values: d.map((x) => x.netout) }]} /></div>
-      <div className="panel"><AreaChart title="Disk activity, last hour" times={t} format={rate} series={[{ name: 'Read', color: 'var(--m-io-r)', values: d.map((x) => x.diskread) }, { name: 'Write', color: 'var(--m-io-w)', values: d.map((x) => x.diskwrite) }]} /></div>
-    </div>
+    <>
+      <div className="toolbar" style={{ marginTop: 4 }}>
+        <div className="seg" role="group" aria-label="Time range">
+          {RANGES.map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={tf === id} onClick={() => setTf(id)}>{label}</button>
+          ))}
+        </div>
+        <div className="seg" role="group" aria-label="Average or maximum" title="Each point on a longer graph stands for many measurements. Average smooths them; Maximum shows the peaks.">
+          <button type="button" aria-pressed={cf === 'AVERAGE'} onClick={() => setCf('AVERAGE')}>Average</button>
+          <button type="button" aria-pressed={cf === 'MAX'} onClick={() => setCf('MAX')}>Maximum</button>
+        </div>
+      </div>
+      <div className="panel-grid two">
+        <div className="panel"><AreaChart title={`Processor, ${w}`} times={t} max={100} format={pctf} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: d.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} /></div>
+        <div className="panel"><AreaChart title={`Memory, ${w}`} times={t} max={maxmem} format={bytes} series={[{ name: 'Used', color: 'var(--m-mem)', values: d.map((x) => x.mem) }, ...(isVm && has('memhost') ? [{ name: 'Taken from the host', color: 'var(--series-4)', values: d.map((x) => x.memhost) }] : [])]} /></div>
+        <div className="panel"><AreaChart title={`Network, ${w}`} times={t} format={rate} series={[{ name: 'In', color: 'var(--m-net-in)', values: d.map((x) => x.netin) }, { name: 'Out', color: 'var(--m-net-out)', values: d.map((x) => x.netout) }]} /></div>
+        <div className="panel"><AreaChart title={`Disk activity, ${w}`} times={t} format={rate} series={[{ name: 'Read', color: 'var(--m-io-r)', values: d.map((x) => x.diskread) }, { name: 'Write', color: 'var(--m-io-w)', values: d.map((x) => x.diskwrite) }]} /></div>
+      </div>
+      {(has('pressurecpusome') || has('pressureiosome') || has('pressurememorysome')) && (
+        <Section title="Waiting time (pressure)" hint="How much of the time this machine had work ready but was held up waiting for processor, disk or memory. Near zero is healthy. 'Some' means part of it was waiting; 'All' means everything in it was stalled.">
+          <div className="panel-grid">
+            {[['cpu', 'Waiting for processor'], ['io', 'Waiting for disk'], ['memory', 'Waiting for memory']].map(([k, title]) => (
+              <div className="panel" key={k}>
+                <AreaChart title={`${title}, ${w}`} times={t} format={pctf} height={90} series={[{ name: 'Some', color: 'var(--warn)', values: d.map((x) => (x[`pressure${k}some`] != null ? x[`pressure${k}some`] * 100 : null)) }, ...(has(`pressure${k}full`) ? [{ name: 'All', color: 'var(--bad)', values: d.map((x) => (x[`pressure${k}full`] != null ? x[`pressure${k}full`] * 100 : null)) }] : [])]} />
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+    </>
   );
 }
 
@@ -452,7 +485,7 @@ export function Guest({ node, kind, vmid }) {
                 ['summary', 'Summary'],
                 ['snapshots', 'Snapshots'],
                 ['backups', 'Backups'],
-                ['settings', 'Resources & disks'],
+                ['settings', kind === 'qemu' ? 'Hardware' : 'Resources'],
                 ['options', 'Options'],
               ]}
             />
@@ -470,6 +503,17 @@ export function Guest({ node, kind, vmid }) {
 
 function GuestSummary({ g, cfg, base }) {
   const running = g.status === 'running';
+  // Addresses: containers report theirs directly; virtual machines only through the guest agent.
+  const ips = useLive(async () => {
+    if (!running) return [];
+    if (g.type === 'lxc') {
+      const l = await pve.get(`${base}/interfaces`).catch(() => []);
+      return l.filter((i) => i.name !== 'lo').map((i) => String(i.inet || '').split('/')[0]).filter(Boolean);
+    }
+    const r = await pve.get(`${base}/agent/network-get-interfaces`).catch(() => null);
+    if (!r || !r.result) return null;
+    return r.result.filter((i) => i.name !== 'lo').flatMap((i) => (i['ip-addresses'] || []).filter((a) => a['ip-address-type'] === 'ipv4').map((a) => a['ip-address']));
+  }, [base, running], 30000);
   const facts = [
     ['Processor cores', cfg.cores || g.cpus],
     ['Memory', bytes(g.maxmem)],
@@ -478,6 +522,7 @@ function GuestSummary({ g, cfg, base }) {
     ['Starts with the host', Number(cfg.onboot) ? 'Yes' : 'No'],
     ['Runs', OS_WORDS[cfg.ostype] || cfg.ostype],
     ['Host', g.node],
+    ['Addresses', !running ? null : ips.data === null ? 'Unknown (guest agent not running)' : ips.data && ips.data.length ? ips.data.join(', ') : null],
     ['Tags', cfg.tags],
     ['Notes', cfg.description],
   ].filter((x) => x && x[1] != null && x[1] !== '');
@@ -505,7 +550,7 @@ function GuestSummary({ g, cfg, base }) {
           ))}
         </dl>
       </div>
-      {running && <GuestCharts base={base} />}
+      <GuestCharts base={base} isVm={g.type === 'qemu'} />
     </>
   );
 }
@@ -630,43 +675,74 @@ function parseDisk(slot, value) {
   return { slot, storage: c > 0 ? vol.slice(0, c) : '', volume: c > 0 ? vol.slice(c + 1) : vol, size: opts.size || '', mp: opts.mp || '', kind, cdrom: opts.media === 'cdrom', passthrough: c < 0 || vol.startsWith('/') };
 }
 
+const CPU_TYPES = [['x86-64-v2-AES', 'x86-64-v2-AES (safe default)'], ['host', 'host (fastest, same as the real processor)'], ['x86-64-v3', 'x86-64-v3'], ['x86-64-v4', 'x86-64-v4'], ['max', 'max'], ['kvm64', 'kvm64 (oldest, most compatible)'], ['qemu64', 'qemu64']];
+const VGA_TYPES = [['', 'Default'], ['std', 'Standard VGA'], ['virtio', 'VirtIO-GPU'], ['qxl', 'SPICE (qxl)'], ['vmware', 'VMware compatible'], ['serial0', 'Serial terminal'], ['none', 'None']];
+const SCSI_TYPES = [['virtio-scsi-single', 'VirtIO SCSI single (recommended)'], ['virtio-scsi-pci', 'VirtIO SCSI'], ['lsi', 'LSI 53C895A'], ['megasas', 'MegaRAID SAS'], ['pvscsi', 'VMware PVSCSI']];
+const NIC_MODELS = [['virtio', 'VirtIO (fastest)'], ['e1000', 'Intel E1000 (works without drivers)'], ['e1000e', 'Intel E1000E'], ['rtl8139', 'Realtek RTL8139'], ['vmxnet3', 'VMware vmxnet3']];
+const wordOf = (list, v) => (list.find(([id]) => id === (v || '')) || [null, v || 'Default'])[1];
+
+// "virtio=BC:24:11:D6:51:61,bridge=vmbr0,firewall=1,tag=10" (VM) or
+// "name=eth0,bridge=vmbr0,hwaddr=..,ip=dhcp,gw=..,tag=10" (container)
+function parseNet(value, isCt) {
+  const o = kv(value);
+  if (isCt) return { ...o, mac: o.hwaddr };
+  const model = NIC_MODELS.map(([id]) => id).find((m) => o[m] != null) || Object.keys(o)[0];
+  return { ...o, model, mac: o[model] };
+}
+
 function GuestSettings({ g, cfg, base, reload }) {
   const ui = useUI();
   const isCt = g.type === 'lxc';
   const name = g.name || g.vmid;
-
-  const edit = async () => {
-    const fields = [
-      { name: 'name', label: isCt ? 'Hostname' : 'Name', value: (isCt ? cfg.hostname : cfg.name) || '', required: true },
-      { name: 'cores', label: 'Processor cores', type: 'number', min: 1, value: cfg.cores || 1, required: true, help: isCt ? undefined : cfg.sockets > 1 ? `This machine has ${cfg.sockets} processor sockets, so it sees ${cfg.sockets} x this number.` : undefined },
-      { name: 'cpulimit', label: 'Processor limit (optional)', type: 'number', min: 0, value: cfg.cpulimit || '', placeholder: 'No limit', help: 'How many cores worth of processor time it may use in total. 0.5 means half of one core. Leave empty for no limit.' },
-      { name: 'memory', label: 'Memory (MB)', type: 'number', min: 16, value: parseInt(cfg.memory, 10) || 512, required: true, help: '1024 MB is 1 GB.' },
-    ];
-    if (isCt) fields.push({ name: 'swap', label: 'Swap (MB)', type: 'number', min: 0, value: cfg.swap ?? 0, help: 'Disk space used as overflow memory. 0 switches it off.' });
-    else fields.push({ name: 'balloon', label: 'Minimum memory (MB, optional)', type: 'number', min: 0, value: cfg.balloon || '', placeholder: 'Same as memory', help: 'If set lower than Memory, Proxmox may take memory back from the machine down to this amount when the host runs short.' });
-    fields.push({ name: 'onboot', type: 'checkbox', label: 'Start automatically when the host boots', value: !!Number(cfg.onboot) });
-    const v = await ui.ask({ title: `Resources for ${name}`, body: isCt ? 'Container changes apply straight away.' : 'Core and memory changes on a running virtual machine apply after its next full shutdown and start.', fields });
-    if (!v) return;
-    const body = { cores: Number(v.cores), onboot: v.onboot ? 1 : 0 };
-    const del = [];
-    if (v.cpulimit === '' || Number(v.cpulimit) === 0) { if (cfg.cpulimit) del.push('cpulimit'); } else body.cpulimit = Number(v.cpulimit);
-    if (isCt) {
-      body.hostname = v.name.trim();
-      body.memory = Number(v.memory);
-      body.swap = Number(v.swap || 0);
-    } else {
-      body.name = v.name.trim();
-      body.memory = String(v.memory);
-      if (v.balloon === '') { if (cfg.balloon != null) del.push('balloon'); } else body.balloon = Math.min(Number(v.balloon), Number(v.memory));
-    }
-    if (del.length) body.delete = del.join(',');
-    await ui.act(() => pve.put(`${base}/config`, body), 'Resources saved');
+  const put = async (body, msg) => {
+    const ok = await ui.act(() => pve.put(`${base}/config`, body), msg);
     reload();
+    return ok;
+  };
+  const restartNote = isCt ? 'Container changes apply straight away.' : 'On a running virtual machine this takes effect after its next full shutdown and start.';
+
+  /* ---- processor and memory ---- */
+  const editCpu = async () => {
+    const fields = isCt
+      ? [
+          { name: 'cores', label: 'Processor cores', type: 'number', min: 1, value: cfg.cores || 1, required: true },
+          { name: 'cpulimit', label: 'Processor limit (optional)', type: 'number', min: 0, value: cfg.cpulimit || '', placeholder: 'No limit', help: 'How many cores worth of processor time it may use in total. Leave empty for no limit.' },
+        ]
+      : [
+          { name: 'sockets', label: 'Sockets', type: 'number', min: 1, value: cfg.sockets || 1, required: true, help: 'Almost always 1.' },
+          { name: 'cores', label: 'Cores per socket', type: 'number', min: 1, value: cfg.cores || 1, required: true },
+          { name: 'cpu', label: 'Processor type', type: 'select', value: String(cfg.cpu || 'x86-64-v2-AES').split(',')[0], options: CPU_TYPES.some(([id]) => id === String(cfg.cpu || 'x86-64-v2-AES').split(',')[0]) ? CPU_TYPES : [[String(cfg.cpu).split(',')[0], String(cfg.cpu).split(',')[0]], ...CPU_TYPES] },
+          { name: 'cpulimit', label: 'Processor limit (optional)', type: 'number', min: 0, value: cfg.cpulimit || '', placeholder: 'No limit' },
+        ];
+    const v = await ui.ask({ title: `Processors for ${name}`, body: restartNote, fields });
+    if (!v) return;
+    const body = { cores: Number(v.cores) };
+    const del = [];
+    if (!isCt) { body.sockets = Number(v.sockets); body.cpu = v.cpu; }
+    if (v.cpulimit === '' || Number(v.cpulimit) === 0) { if (cfg.cpulimit) del.push('cpulimit'); } else body.cpulimit = Number(v.cpulimit);
+    if (del.length) body.delete = del.join(',');
+    await put(body, 'Processors saved');
+  };
+  const editMem = async () => {
+    const fields = [{ name: 'memory', label: 'Memory (MB)', type: 'number', min: 16, value: parseInt(cfg.memory, 10) || 512, required: true, help: '1024 MB is 1 GB.' }];
+    if (isCt) fields.push({ name: 'swap', label: 'Swap (MB)', type: 'number', min: 0, value: cfg.swap ?? 0, help: 'Disk space used as overflow memory. 0 switches it off.' });
+    else fields.push({ name: 'balloon', label: 'Minimum memory (MB, optional)', type: 'number', min: 0, value: cfg.balloon || '', placeholder: 'Same as memory', help: 'If lower than Memory, Proxmox may take memory back down to this amount when the host runs short.' });
+    const v = await ui.ask({ title: `Memory for ${name}`, body: restartNote, fields });
+    if (!v) return;
+    const body = isCt ? { memory: Number(v.memory), swap: Number(v.swap || 0) } : { memory: String(v.memory) };
+    if (!isCt) { if (v.balloon === '') { if (cfg.balloon != null) body.delete = 'balloon'; } else body.balloon = Math.min(Number(v.balloon), Number(v.memory)); }
+    await put(body, 'Memory saved');
+  };
+  const editSelect = async (key, title, options, warning) => {
+    const cur = String(cfg[key] || '').split(',')[0];
+    const v = await ui.ask({ title: `${title} for ${name}`, body: `${warning ? warning + ' ' : ''}${restartNote}`, fields: [{ name: 'v', label: title, type: 'select', value: cur, options: options.some(([id]) => id === cur) ? options : [[cur, cur || 'Default'], ...options] }] });
+    if (!v || v.v === cur) return;
+    await put(v.v === '' ? { delete: key } : { [key]: v.v }, `${title} saved`);
   };
 
-  const disks = Object.entries(cfg).filter(([k]) => /^(rootfs|mp\d+|scsi\d+|virtio\d+|sata\d+|ide\d+|efidisk\d+|tpmstate\d+|unused\d+)$/.test(k)).map(([k, v]) => parseDisk(k, v)).filter((d) => !d.cdrom);
-  const growable = (d) => !d.passthrough && !/^(efidisk|tpmstate|unused)/.test(d.slot);
-
+  /* ---- disks ---- */
+  const disks = Object.entries(cfg).filter(([k]) => /^(rootfs|mp\d+|scsi\d+|virtio\d+|sata\d+|ide\d+|efidisk\d+|tpmstate\d+|unused\d+)$/.test(k)).map(([k, v]) => parseDisk(k, v));
+  const growable = (d) => !d.cdrom && !d.passthrough && !/^(efidisk|tpmstate|unused)/.test(d.slot);
   const grow = async (d) => {
     const v = await ui.ask({
       title: `Make ${d.slot} of ${name} bigger`,
@@ -705,7 +781,7 @@ function GuestSettings({ g, cfg, base, reload }) {
     await ui.act(() => (isCt ? pve.post(`${base}/move_volume`, { volume: d.slot, storage: v.storage, delete: v.delete ? 1 : 0 }) : pve.post(`${base}/move_disk`, { disk: d.slot, storage: v.storage, delete: v.delete ? 1 : 0 })), 'Move started. Follow it under Activity; big disks take a while.');
     setTimeout(reload, 2500);
   };
-  const add = async () => {
+  const addDisk = async () => {
     let cx;
     try {
       cx = await createContext(ui);
@@ -719,67 +795,176 @@ function GuestSettings({ g, cfg, base, reload }) {
       { name: 'storage', label: 'Keep it on', type: 'select', value: targets[0][0], options: targets },
     ];
     if (isCt) fields.push({ name: 'mp', label: 'Where it appears inside the container', required: true, value: '/mnt/data', help: 'A folder path. The container sees the new space there.' });
-    const v = await ui.ask({ title: `Add a disk to ${name}`, body: isCt ? 'Adds extra storage to the container, separate from its system disk.' : 'Adds a second, empty disk. The system inside the virtual machine still has to format it before use.', fields, action: 'Add disk' });
+    const v = await ui.ask({ title: `Add a disk to ${name}`, body: isCt ? 'Adds extra storage to the container, separate from its system disk.' : 'Adds another, empty disk. The system inside the virtual machine still has to format it before use.', fields, action: 'Add disk' });
     if (!v) return;
     const size = Math.floor(Number(v.size));
     if (!(size >= 1)) return ui.toast('Enter a whole number of GB, 1 or more.', 'bad');
-    const used = new Set(Object.keys(cfg));
-    let slot = null;
-    for (let n = 0; n < 30 && !slot; n++) if (!used.has(isCt ? `mp${n}` : `scsi${n}`)) slot = isCt ? `mp${n}` : `scsi${n}`;
+    const slot = freeSlot(isCt ? 'mp' : 'scsi');
     if (!slot) return ui.toast('This machine has no free disk slot left.', 'bad');
     if (isCt && !/^\/[\w./-]+$/.test(v.mp.trim())) return ui.toast('The path must start with / and contain no spaces.', 'bad');
-    const value = isCt ? `${v.storage}:${size},mp=${v.mp.trim()}` : `${v.storage}:${size},discard=on,iothread=1`;
-    await ui.act(() => pve.put(`${base}/config`, { [slot]: value }), `Added a ${size} GB disk as ${slot}`);
-    reload();
+    await put({ [slot]: isCt ? `${v.storage}:${size},mp=${v.mp.trim()}` : `${v.storage}:${size},discard=on,iothread=1` }, `Added a ${size} GB disk as ${slot}`);
+  };
+  const freeSlot = (prefix, max = 30) => {
+    for (let n = 0; n < max; n++) if (cfg[`${prefix}${n}`] == null) return `${prefix}${n}`;
+    return null;
+  };
+  const detach = async (d) => {
+    const unused = /^unused/.test(d.slot);
+    const ok = await ui.confirm(
+      unused
+        ? { title: `Delete the detached disk ${d.volume}?`, body: 'This destroys the disk and everything on it.', warning: 'There is no undo.', typed: 'delete', action: 'Delete disk', danger: true }
+        : { title: `Detach ${d.slot} from ${name}?`, body: `The ${isCt ? 'container' : 'virtual machine'} no longer sees this disk. Its data is kept: it stays listed here as a detached disk, and you can delete it from there.`, warning: g.status === 'running' && !isCt ? 'The machine is running. Detaching a disk it is using will crash whatever is on it.' : undefined, action: 'Detach', danger: true }
+    );
+    if (!ok) return;
+    await put({ delete: d.slot }, unused ? 'Disk deleted' : `${d.slot} detached`);
   };
 
-  const nets = Object.entries(cfg).filter(([k]) => /^net\d+$/.test(k));
+  /* ---- CD/DVD ---- */
+  const editCd = async (d) => {
+    let cx;
+    let isos = [];
+    try {
+      cx = await createContext(ui);
+      isos = await cx.files('iso');
+    } catch (e) {
+      return ui.toast(e.message, 'bad');
+    }
+    const cur = d && !/^none/.test(String(cfg[d.slot])) ? `${d.storage}:${d.volume}` : '';
+    const v = await ui.ask({
+      title: d ? `Disc in the ${d.slot} drive of ${name}` : `Add a CD/DVD drive to ${name}`,
+      body: 'An install image (ISO file) appears to the virtual machine as a disc in a CD/DVD drive.',
+      fields: [{ name: 'iso', label: 'Disc', type: 'select', value: cur, options: [['', 'No disc (empty drive)'], ...isos.map((t) => [t.volid, t.volid.split('/').pop()])] }],
+    });
+    if (!v) return;
+    const slot = d ? d.slot : freeSlot('ide', 4);
+    if (!slot) return ui.toast('No free CD/DVD slot.', 'bad');
+    await put({ [slot]: `${v.iso || 'none'},media=cdrom` }, v.iso ? 'Disc inserted' : 'Drive is now empty');
+  };
+
+  /* ---- network ---- */
+  const nets = Object.entries(cfg).filter(([k]) => /^net\d+$/.test(k)).map(([k, v]) => ({ slot: k, ...parseNet(v, isCt) }));
+  const editNet = async (n) => {
+    let cx;
+    try {
+      cx = await createContext(ui);
+    } catch (e) {
+      return ui.toast(e.message, 'bad');
+    }
+    const fields = [{ name: 'bridge', label: 'Connect it to', type: 'select', value: (n && n.bridge) || cx.bridgeOptions[0][0], options: cx.bridgeOptions, help: 'The Proxmox network bridge. vmbr0 is normally your home network.' }];
+    if (isCt) {
+      const manual = n && n.ip && n.ip !== 'dhcp' && n.ip !== 'manual';
+      fields.push(
+        { name: 'mode', label: 'Address', type: 'select', value: manual ? 'static' : 'dhcp', options: [['dhcp', 'Automatic (DHCP, from your router)'], ['static', 'Fixed address (fill in below)']] },
+        { name: 'ip', label: 'Fixed address with prefix', value: manual ? n.ip : '', placeholder: '192.168.1.50/24', help: 'Only for a fixed address. /24 is the usual home network size.' },
+        { name: 'gw', label: 'Gateway (your router)', value: (n && n.gw) || '', placeholder: '192.168.1.1' }
+      );
+    } else {
+      fields.push({ name: 'model', label: 'Card type', type: 'select', value: (n && n.model) || 'virtio', options: NIC_MODELS });
+    }
+    fields.push(
+      { name: 'tag', label: 'VLAN tag (optional)', type: 'number', min: 1, value: (n && n.tag) || '', placeholder: 'None' },
+      { name: 'firewall', type: 'checkbox', label: 'Use the Proxmox firewall on this card', value: n ? n.firewall === '1' : false }
+    );
+    const v = await ui.ask({ title: n ? `Network card ${n.slot} of ${name}` : `Add a network card to ${name}`, body: isCt ? 'Changes apply straight away, so the container may briefly drop off the network. If you reach it by its address, a new address means reconnecting there.' : 'Changes apply straight away to a running machine.', fields, action: n ? 'Save' : 'Add card' });
+    if (!v) return;
+    const slot = n ? n.slot : freeSlot('net', 10);
+    if (!slot) return ui.toast('No free network slot.', 'bad');
+    const parts = [];
+    if (isCt) {
+      parts.push(`name=${(n && n.name) || `eth${slot.slice(3)}`}`, `bridge=${v.bridge}`);
+      if (n && n.mac) parts.push(`hwaddr=${n.mac}`);
+      if (v.mode === 'static') {
+        if (!/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(v.ip.trim())) return ui.toast('A fixed address needs the form 192.168.1.50/24.', 'bad');
+        parts.push(`ip=${v.ip.trim()}`);
+        if (v.gw.trim()) {
+          if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(v.gw.trim())) return ui.toast('The gateway is not a valid address.', 'bad');
+          parts.push(`gw=${v.gw.trim()}`);
+        }
+      } else parts.push('ip=dhcp');
+      for (const k of ['ip6', 'gw6', 'mtu', 'rate', 'type']) if (n && n[k]) parts.push(`${k}=${n[k]}`);
+    } else {
+      parts.push(n && n.mac && n.model === v.model ? `${v.model}=${n.mac}` : n && n.mac ? `${v.model}=${n.mac}` : v.model, `bridge=${v.bridge}`);
+      for (const k of ['mtu', 'rate', 'queues', 'link_down']) if (n && n[k]) parts.push(`${k}=${n[k]}`);
+    }
+    if (v.tag !== '') parts.push(`tag=${Math.floor(Number(v.tag))}`);
+    if (v.firewall) parts.push('firewall=1');
+    if (isCt && n && v.mode === 'static' && v.ip.trim() !== n.ip) {
+      const ok = await ui.confirm({ title: `Change the address of ${name}?`, body: `It moves from ${n.ip === 'dhcp' ? 'an automatic address' : n.ip} to ${v.ip.trim()}.`, warning: 'Anything that points at the old address (port forwards, tunnels, bookmarks, other servers) stops reaching it until you update it too.', action: 'Change address', danger: true });
+      if (!ok) return;
+    }
+    await put({ [slot]: parts.join(',') }, n ? 'Network card saved' : 'Network card added');
+  };
+  const removeNet = async (n) => {
+    const ok = await ui.confirm({ title: `Remove network card ${n.slot} from ${name}?`, body: 'It loses that connection immediately.', warning: nets.length === 1 ? 'This is its only network card: it will be unreachable over the network.' : undefined, action: 'Remove card', danger: true });
+    if (ok) await put({ delete: n.slot }, 'Network card removed');
+  };
+  const removeDevice = async (slot, what) => {
+    const ok = await ui.confirm({ title: `Remove ${what} (${slot}) from ${name}?`, body: restartNote, action: 'Remove', danger: true });
+    if (ok) await put({ delete: slot }, `${what} removed`);
+  };
+
+  /* ---- one hardware list, like Proxmox's own ---- */
+  const B = (label, onClick, kind) => <Btn sm kind={kind} onClick={onClick}>{label}</Btn>;
+  const rows = [];
+  rows.push({ k: 'mem', what: 'Memory', value: `${(parseInt(cfg.memory, 10) / 1024).toFixed(parseInt(cfg.memory, 10) % 1024 ? 2 : 0)} GB${!isCt && cfg.balloon ? ` (may shrink to ${cfg.balloon} MB)` : ''}${isCt && cfg.swap != null ? ` · swap ${cfg.swap} MB` : ''}`, act: B('Edit', editMem) });
+  rows.push({ k: 'cpu', what: 'Processors', value: isCt ? `${cfg.cores || 'all'} core${Number(cfg.cores) === 1 ? '' : 's'}${cfg.cpulimit ? ` · limited to ${cfg.cpulimit}` : ''}` : `${(cfg.sockets || 1) * (cfg.cores || 1)} (${cfg.sockets || 1} socket${(cfg.sockets || 1) > 1 ? 's' : ''}, ${cfg.cores || 1} core${(cfg.cores || 1) > 1 ? 's' : ''}) · type ${String(cfg.cpu || 'default').split(',')[0]}${cfg.cpulimit ? ` · limited to ${cfg.cpulimit}` : ''}`, act: B('Edit', editCpu) });
+  if (!isCt) {
+    rows.push({ k: 'bios', what: 'Firmware (BIOS)', value: cfg.bios === 'ovmf' ? 'UEFI (OVMF)' : 'Default (SeaBIOS)', act: B('Edit', () => editSelect('bios', 'Firmware', [['', 'Default (SeaBIOS)'], ['seabios', 'SeaBIOS'], ['ovmf', 'UEFI (OVMF)']], 'Changing firmware on an installed system usually stops it booting.')) });
+    rows.push({ k: 'vga', what: 'Display', value: wordOf(VGA_TYPES, String(cfg.vga || '').split(',')[0]), act: B('Edit', () => editSelect('vga', 'Display', VGA_TYPES)) });
+    rows.push({ k: 'machine', what: 'Machine', value: cfg.machine || 'Default (i440fx)', act: B('Edit', () => editSelect('machine', 'Machine', [['', 'Default (i440fx)'], ['q35', 'q35']], 'Changing the machine type can stop Windows from booting.')) });
+    rows.push({ k: 'scsihw', what: 'Disk controller', value: wordOf(SCSI_TYPES, cfg.scsihw), act: B('Edit', () => editSelect('scsihw', 'Disk controller', SCSI_TYPES, 'The system inside needs a driver for the controller you pick.')) });
+  }
+  for (const d of disks) {
+    if (d.cdrom) {
+      const empty = /^none/.test(String(cfg[d.slot]));
+      rows.push({ k: d.slot, what: 'CD/DVD drive', sub: d.slot, value: empty ? 'Empty' : d.volume.split('/').pop(), act: <>{B('Change disc', () => editCd(d))}{B('Remove', () => removeDevice(d.slot, 'CD/DVD drive'), 'danger')}</> });
+      continue;
+    }
+    const unused = /^unused/.test(d.slot);
+    rows.push({
+      k: d.slot, what: d.kind === 'Disk' ? 'Hard disk' : d.kind, sub: `${d.slot}${d.mp ? ` · appears at ${d.mp}` : ''}`,
+      value: d.passthrough ? `${d.volume} (passed through from the host)` : `${d.size ? d.size.replace(/([KMGT])$/, ' $1B') : ''} on ${d.storage}`, mono: d.passthrough ? '' : d.volume,
+      act: <>{growable(d) && B('Make bigger', () => grow(d))}{!d.passthrough && !unused && B('Move', () => move(d))}{d.slot !== 'rootfs' && !/^(efidisk|tpmstate)/.test(d.slot) && B(unused ? 'Delete' : 'Detach', () => detach(d), 'danger')}</>,
+    });
+  }
+  for (const n of nets) {
+    rows.push({
+      k: n.slot, what: 'Network card', sub: n.slot,
+      value: isCt ? `${n.name || n.slot} on ${n.bridge || '?'} · ${!n.ip ? 'no address' : n.ip === 'dhcp' ? 'automatic address (DHCP)' : `fixed ${n.ip}${n.gw ? ` via ${n.gw}` : ''}`}${n.tag ? ` · VLAN ${n.tag}` : ''}` : `${wordOf(NIC_MODELS, n.model).split(' (')[0]} on ${n.bridge || '?'}${n.tag ? ` · VLAN ${n.tag}` : ''}${n.firewall === '1' ? ' · firewall on' : ''}`,
+      mono: n.mac || '',
+      act: <>{B('Edit', () => editNet(n))}{B('Remove', () => removeNet(n), 'danger')}</>,
+    });
+  }
+  for (const [k, v] of Object.entries(cfg)) {
+    if (/^usb\d+$/.test(k)) rows.push({ k, what: 'USB device', sub: k, value: String(v), act: B('Remove', () => removeDevice(k, 'USB device'), 'danger') });
+    else if (/^hostpci\d+$/.test(k)) rows.push({ k, what: 'PCI device (passed through)', sub: k, value: String(v), act: B('Remove', () => removeDevice(k, 'PCI device'), 'danger') });
+    else if (/^serial\d+$/.test(k)) rows.push({ k, what: 'Serial port', sub: k, value: String(v), act: B('Remove', () => removeDevice(k, 'Serial port'), 'danger') });
+    else if (/^dev\d+$/.test(k)) rows.push({ k, what: 'Device passed through', sub: k, value: String(v), act: B('Remove', () => removeDevice(k, 'Device'), 'danger') });
+  }
+
   return (
-    <>
-      <Section title="Processor and memory" actions={<Btn kind="primary" onClick={edit}>Change</Btn>}>
-        <Facts
-          items={[
-            [isCt ? 'Hostname' : 'Name', isCt ? cfg.hostname : cfg.name],
-            ['Processor cores', cfg.sockets > 1 ? `${cfg.cores} x ${cfg.sockets} sockets` : cfg.cores],
-            ['Processor limit', cfg.cpulimit ? `${cfg.cpulimit} cores worth` : 'None'],
-            ['Memory', cfg.memory ? `${parseInt(cfg.memory, 10)} MB` : null],
-            isCt ? ['Swap', cfg.swap != null ? `${cfg.swap} MB` : null] : ['Minimum memory', cfg.balloon ? `${cfg.balloon} MB` : 'Same as memory'],
-            ['Starts when the host boots', Number(cfg.onboot) ? 'Yes' : 'No'],
-          ]}
-        />
-      </Section>
-      <Section title="Disks" hint="Grow a disk when it runs out of room, move it to different storage, or add another one. Disks can never be made smaller." actions={<Btn onClick={add}>Add disk</Btn>}>
-        {isCt && g.maxdisk > 0 && g.status === 'running' && (
-          <div className="panel" style={{ marginBottom: 12 }}>
-            <Meter label="System disk in use" metric="disk" value={pct(g.disk, g.maxdisk)} text={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} />
-          </div>
-        )}
-        <Table
-          rows={disks}
-          rowKey={(d) => d.slot}
-          empty="No disks"
-          onContext={(d, e) => ui.menu(e, [growable(d) && { label: 'Make bigger', onClick: () => grow(d) }, !d.passthrough && !/^unused/.test(d.slot) && { label: 'Move to other storage', onClick: () => move(d) }])}
-          cols={[
-            { key: 'slot', head: 'Disk', cls: 'name', cell: (d) => (<>{d.kind}<span className="sub">{d.slot}{d.mp ? ` · appears at ${d.mp}` : ''}</span></>) },
-            { key: 'size', head: 'Size', cls: 'num', cell: (d) => (d.size ? d.size.replace(/([KMGT])$/, ' $1B') : '-') },
-            { key: 'storage', head: 'Stored on', cell: (d) => (d.passthrough ? <span className="muted">Passed through from the host</span> : d.storage) },
-            { key: 'vol', head: 'Volume', cls: 'mono', cell: (d) => d.volume },
-            {
-              key: 'act', head: '', right: true,
-              cell: (d) => (
-                <div className="row-actions">
-                  {growable(d) && <Btn sm onClick={() => grow(d)}>Make bigger</Btn>}
-                  {!d.passthrough && !/^unused/.test(d.slot) && <Btn sm onClick={() => move(d)}>Move</Btn>}
-                </div>
-              ),
-            },
-          ]}
-        />
-      </Section>
-      <Section title="Network" hint="Shown for reference.">
-        <Table rows={nets} rowKey={(d) => d[0]} empty="No network cards" cols={[{ key: 'k', head: 'Card', cls: 'name', cell: (d) => d[0] }, { key: 'v', head: 'Definition', cls: 'mono', cell: (d) => String(d[1]) }]} />
-      </Section>
-    </>
+    <Section
+      title={isCt ? 'Resources' : 'Hardware'}
+      hint={isCt ? 'What this container may use: memory, processors, disks and network.' : 'The virtual hardware of this machine: memory, processors, firmware, disks, drives and network cards.'}
+      actions={
+        <Btn kind="primary" onClick={(e) => ui.menu(e, [{ label: isCt ? 'Storage (mount point)' : 'Hard disk', onClick: addDisk }, !isCt && { label: 'CD/DVD drive', onClick: () => editCd(null) }, { label: 'Network card', onClick: () => editNet(null) }])}>Add</Btn>
+      }
+    >
+      {isCt && g.maxdisk > 0 && g.status === 'running' && (
+        <div className="panel" style={{ marginBottom: 12 }}>
+          <Meter label="System disk in use" metric="disk" value={pct(g.disk, g.maxdisk)} text={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} />
+        </div>
+      )}
+      <Table
+        rows={rows}
+        rowKey={(r) => r.k}
+        cols={[
+          { key: 'what', head: 'Hardware', cls: 'name', width: '24%', cell: (r) => (<>{r.what}{r.sub && <span className="sub">{r.sub}</span>}</>) },
+          { key: 'value', head: 'Value', cell: (r) => (<>{r.value}{r.mono && <span className="sub mono">{r.mono}</span>}</>) },
+          { key: 'act', head: '', right: true, cell: (r) => <div className="row-actions">{r.act}</div> },
+        ]}
+      />
+    </Section>
   );
 }
 

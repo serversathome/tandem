@@ -109,13 +109,20 @@ export function makeMock() {
 
   // Smooth fake history: a slow wave plus noise, stable between calls.
   const wave = (t, base, amp, period, phase = 0) => Math.max(0, base + amp * Math.sin(t / period + phase) + amp * 0.35 * Math.sin(t / (period / 3.7) + phase * 2) + (Math.sin(t * 12.9898 + phase) * 43758.5453 % 1) * amp * 0.12);
-  const rrd = (seed, kind) => {
+  const rrd = (seed, kind, timeframe = 'hour', cf = 'AVERAGE') => {
     const out = [];
-    const end = Math.floor(now() / 60) * 60;
-    for (let i = 59; i >= 0; i--) {
-      const t = end - i * 60;
-      if (kind === 'node') out.push({ time: t, cpu: wave(t, 0.17, 0.07, 900, seed) , maxcpu: 16, memused: (17 + wave(t, 0, 1.2, 1500, seed)) * GB, memtotal: 64 * GB, netin: wave(t, 2.2e6, 1.6e6, 700, seed), netout: wave(t, 0.9e6, 0.7e6, 500, seed + 1), iowait: wave(t, 0.012, 0.01, 800, seed + 2) });
-      else out.push({ time: t, cpu: wave(t, seed.cpuBase, seed.cpuBase * 0.6, 800, seed.vmid), maxcpu: seed.cores, mem: seed.maxmem * (seed.memUse + wave(t, 0, 0.03, 1300, seed.vmid) - 0.015), maxmem: seed.maxmem, netin: wave(t, 3e5, 2.5e5, 600, seed.vmid), netout: wave(t, 1.2e5, 1e5, 450, seed.vmid + 3), diskread: wave(t, 2e5, 2e5, 900, seed.vmid + 5), diskwrite: wave(t, 4e5, 3e5, 700, seed.vmid + 7) });
+    const step = { hour: 60, day: 1800, week: 10800, month: 43200, year: 604800 }[timeframe] || 60;
+    const n = { hour: 60, day: 48, week: 56, month: 60, year: 52 }[timeframe] || 60;
+    const end = Math.floor(now() / step) * step;
+    const k = cf === 'MAX' ? 1.5 : 1;
+    const P = step / 60; // stretch the waves so longer ranges still look like history
+    for (let i = n - 1; i >= 0; i--) {
+      const t = end - i * step;
+      if (kind === 'node') out.push({ time: t, cpu: k * wave(t, 0.17, 0.07, 900 * P, seed), maxcpu: 16, memused: (17 + wave(t, 0, 1.2, 1500 * P, seed)) * GB, memtotal: 64 * GB, netin: k * wave(t, 2.2e6, 1.6e6, 700 * P, seed), netout: k * wave(t, 0.9e6, 0.7e6, 500 * P, seed + 1), iowait: wave(t, 0.012, 0.01, 800 * P, seed + 2) });
+      else {
+        const mem = seed.maxmem * (seed.memUse + wave(t, 0, 0.03, 1300 * P, seed.vmid) - 0.015);
+        out.push({ time: t, cpu: Math.min(1, k * wave(t, seed.cpuBase, seed.cpuBase * 0.6, 800 * P, seed.vmid)), maxcpu: seed.cores, mem, maxmem: seed.maxmem, ...(seed.type === 'qemu' ? { memhost: mem * 1.12 } : {}), netin: k * wave(t, 3e5, 2.5e5, 600 * P, seed.vmid), netout: k * wave(t, 1.2e5, 1e5, 450 * P, seed.vmid + 3), diskread: k * wave(t, 2e5, 2e5, 900 * P, seed.vmid + 5), diskwrite: k * wave(t, 4e5, 3e5, 700 * P, seed.vmid + 7), pressurecpusome: Math.max(0, wave(t, 0.002, 0.004, 500 * P, seed.vmid + 9) - 0.003), pressureiosome: Math.max(0, wave(t, 0.004, 0.012, 300 * P, seed.vmid + 11) - 0.008), pressureiofull: Math.max(0, wave(t, 0.002, 0.008, 300 * P, seed.vmid + 11) - 0.007), pressurememorysome: 0, pressurememoryfull: 0 });
+      }
     }
     return out;
   };
@@ -170,7 +177,7 @@ export function makeMock() {
       content['local-lvm'].push({ volid: `local-lvm:vm-${g.vmid}-disk-0`, content: r === 'qemu' ? 'images' : 'rootdir', format: 'raw', size: g.maxdisk, vmid: g.vmid });
       return addTask(r === 'lxc' ? 'vzcreate' : 'qmcreate', g.vmid, { dur: 9 });
     }
-    if (r === 'rrddata') return rrd(1, 'node');
+    if (r === 'rrddata') return rrd(1, 'node', body.timeframe, body.cf);
     if (r === 'status' && method === 'POST') return null;
     if (r === 'tasks' && method === 'GET') {
       let list = tasks;
@@ -222,7 +229,8 @@ export function makeMock() {
         guests.splice(guests.indexOf(g), 1);
         return addTask(`${p}destroy`, g.vmid, { dur: 2 });
       }
-      if (sub === 'rrddata') return g.status === 'running' ? rrd(g, 'guest') : [];
+      if (sub === 'rrddata') return g.status === 'running' || (body.timeframe && body.timeframe !== 'hour') ? rrd(g, 'guest', body.timeframe, body.cf) : [];
+      if (sub === 'interfaces') return [{ name: 'lo', inet: '127.0.0.1/8' }, { name: 'eth0', inet: `192.168.1.${g.vmid}/24`, hwaddr: 'BC:24:11:00:00:01' }];
       if (sub === 'resize' && method === 'PUT') {
         const addGb = parseInt(String(body.size).replace('+', ''), 10) || 0;
         const e = (g.extra || []).find((x) => x.slot === body.disk);
@@ -248,6 +256,9 @@ export function makeMock() {
         if (type === 'lxc') Object.assign(common, { arch: 'amd64', unprivileged: 1, cmode: 'tty', tty: 2, features: g.features != null ? g.features : 'nesting=1' });
         else Object.assign(common, { boot: 'order=scsi0;ide2;net0', scsihw: 'virtio-scsi-single', cpu: 'x86-64-v2-AES' });
         if (common.features === '') delete common.features;
+        for (const k of ['sockets', 'cpu', 'bios', 'vga', 'machine', 'scsihw']) if (g[k]) common[k] = g[k];
+        if (type === 'qemu' && !(g.devs && 'ide2' in g.devs)) common.ide2 = g.vmid === 101 ? 'local:iso/ubuntu-26.04-live-server-amd64.iso,media=cdrom' : 'none,media=cdrom';
+        for (const [k, v] of Object.entries(g.devs || {})) { if (v == null) delete common[k]; else common[k] = v; }
         return type === 'qemu'
           ? { name: g.name, sockets: 1, memory: String(g.maxmem / 1024 ** 2), ...(g.balloon ? { balloon: g.balloon } : {}), scsi0: `${st}:vm-${g.vmid}-disk-0,iothread=1,size=${Math.round(g.maxdisk / GB)}G`, ...extra, ...common }
           : { hostname: g.name, memory: g.maxmem / 1024 ** 2, swap: g.swap ?? 512, rootfs: `${st}:vm-${g.vmid}-disk-0,size=${Math.round(g.maxdisk / GB)}G`, ...extra, ...common };
@@ -262,7 +273,14 @@ export function makeMock() {
         if (body.balloon != null) g.balloon = Number(body.balloon);
         if (body.swap != null) g.swap = Number(body.swap);
         for (const k of ['startup', 'protection', 'tags', 'features', 'agent', 'ostype', 'description']) if (body[k] != null) g[k] = body[k];
-        for (const k of String(body.delete || '').split(',').filter(Boolean)) { if (k === 'features') g.features = ''; else delete g[k]; }
+        for (const k of String(body.delete || '').split(',').filter(Boolean)) {
+          if (k === 'features') g.features = '';
+          else if (/^(net|ide)\d+$/.test(k)) g.devs = { ...(g.devs || {}), [k]: null };
+          else if (/^(scsi|mp)\d+$/.test(k)) g.extra = (g.extra || []).filter((e) => e.slot !== k);
+          else delete g[k];
+        }
+        for (const k of ['sockets', 'cpu', 'bios', 'vga', 'machine', 'scsihw']) if (body[k] != null) g[k] = body[k];
+        for (const [k, v] of Object.entries(body)) if (/^(net|ide)\d+$/.test(k)) g.devs = { ...(g.devs || {}), [k]: v };
         for (const [k, v] of Object.entries(body)) {
           if (/^(scsi|mp)\d+$/.test(k)) {
             const [stor, rest] = String(v).split(':');

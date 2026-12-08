@@ -20,8 +20,10 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
   installer, and you answer its questions there (needs `ENABLE_SHELL=true`; otherwise it gives
   you the command to copy)
 - Snapshots: take, roll back, delete. Backups: list, back up now
-- Resources and disks: cores, processor limit, memory, minimum memory, swap, start at boot;
-  grow a disk, move it to other storage, add a disk
+- Hardware (VMs) / Resources (containers): memory, processors (sockets, cores, type, limit),
+  firmware, display, machine, disk controller; hard disks (grow, move, add, detach, delete),
+  CD/DVD drives (insert or change a disc), network cards (bridge, type, VLAN, firewall, and for
+  containers DHCP or a fixed address); passed-through USB, PCI and serial devices are listed
 - Options: start at boot, start order and delay, protection, container features (nesting,
   keyctl, FUSE), guest agent, system type, tags, notes
 - Storage and its contents, backup schedules (on/off), activity log with full task output
