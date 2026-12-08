@@ -559,8 +559,9 @@ function GuestBackups({ g }) {
       stores.map((s) => pve.get(`/nodes/${g.node}/storage/${s.storage}/content`, { content: 'backup', vmid: g.vmid }).then((l) => l.map((x) => ({ ...x, storage: s.storage })), (e) => { failed.push(`${s.storage}: ${e.message}`); return []; }))
     );
     const backups = lists.flat().sort((a, b) => (b.ctime || 0) - (a.ctime || 0));
-    // Proxmox quietly hides backups from an API token that lacks the VM.Backup permission on the
-    // guest (or Datastore.Allocate on the storage), so an empty list is not always the truth.
+    // Proxmox quietly hides backups from an API token that lacks VM.Backup on the guest plus
+    // Datastore.AllocateSpace on the storage (PVE::Storage::check_volume_access), so an empty
+    // list is not always the truth.
     let hidden = false;
     if (!backups.length && stores.length) {
       const perms = await pve.get('/access/permissions', { path: `/vms/${g.vmid}` }).catch(() => null);
@@ -603,7 +604,7 @@ function GuestBackups({ g }) {
         {st.data && st.data.failed.length > 0 && <div className="banner" style={{ marginBottom: 12 }}><span><strong>Some backup storage could not be read.</strong> {st.data.failed.join('; ')}</span></div>}
         {st.data && st.data.hidden && (
           <div className="banner" style={{ marginBottom: 12 }}>
-            <span><strong>Backups may exist that Tandem is not allowed to see.</strong> The API token Tandem uses has no backup permission (VM.Backup) on this machine, and Proxmox hides backups from such a token instead of reporting an error. A root-level token sees them.</span>
+            <span><strong>Backups may exist that Tandem is not allowed to see.</strong> Proxmox only lists a backup for an API token that holds VM.Backup on the machine and Datastore.AllocateSpace on the backup storage (or Datastore.Allocate on the storage). The token Tandem uses does not, and Proxmox answers with an empty list instead of an error. A root-level token sees them.</span>
           </div>
         )}
         <Table
