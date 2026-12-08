@@ -26,6 +26,10 @@ const LONG_JOBS = new Set([
   'virt.instance.update',
   'container.stop',
   'cronjob.run',
+  'filesystem.setperm',
+  'filesystem.chown',
+  'pool.export',
+  'pool.expand',
 ]);
 const LONG_JOB_WAIT_MS = 6000;
 

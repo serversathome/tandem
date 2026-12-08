@@ -3,7 +3,7 @@ import { StatusCtx } from '../ctx.js';
 import { pve } from '../api.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, when } from '../format.js';
-import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
+import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
 
 import { AreaChart, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
@@ -489,7 +489,7 @@ export function Guest({ node, kind, vmid }) {
                 ['options', 'Options'],
               ]}
             />
-            {tab === 'summary' && <GuestSummary g={g} cfg={cfg} base={base} />}
+            {tab === 'summary' && <GuestSummary g={g} cfg={cfg} base={base} reload={st.reload} />}
             {tab === 'snapshots' && <GuestSnapshots g={g} base={base} />}
             {tab === 'backups' && <GuestBackups g={g} />}
             {tab === 'settings' && <GuestSettings g={g} cfg={cfg} base={base} reload={st.reload} />}
@@ -501,8 +501,19 @@ export function Guest({ node, kind, vmid }) {
   );
 }
 
-function GuestSummary({ g, cfg, base }) {
+function GuestSummary({ g, cfg, base, reload }) {
+  const ui = useUI();
   const running = g.status === 'running';
+  const editNotes = async () => {
+    const v = await ui.ask({
+      title: `Notes for ${g.name || g.vmid}`,
+      body: 'Anything worth remembering about this machine: what it is for, where its web page is, logins to look up. Markdown works: # headings, - lists, **bold**, and links.',
+      fields: [{ name: 'notes', label: 'Notes', type: 'textarea', value: cfg.description || '', placeholder: '# What this is\n\n- Web page: http://192.168.1.50:8096\n- Set up on 2026-12-08' }],
+    });
+    if (!v) return;
+    await ui.act(() => pve.put(`${base}/config`, v.notes.trim() ? { description: v.notes } : { delete: 'description' }), 'Notes saved');
+    reload && reload();
+  };
   // Addresses: containers report theirs directly; virtual machines only through the guest agent.
   const ips = useLive(async () => {
     if (!running) return [];
@@ -523,8 +534,7 @@ function GuestSummary({ g, cfg, base }) {
     ['Runs', OS_WORDS[cfg.ostype] || cfg.ostype],
     ['Host', g.node],
     ['Addresses', !running ? null : ips.data === null ? 'Unknown (guest agent not running)' : ips.data && ips.data.length ? ips.data.join(', ') : null],
-    ['Tags', cfg.tags],
-    ['Notes', cfg.description],
+    ['Tags', cfg.tags ? String(cfg.tags).replace(/;/g, ', ') : null],
   ].filter((x) => x && x[1] != null && x[1] !== '');
   return (
     <>
@@ -549,6 +559,13 @@ function GuestSummary({ g, cfg, base }) {
             </div>
           ))}
         </dl>
+      </div>
+      <div className="panel" style={{ marginBottom: 16 }}>
+        <div className="section-head" style={{ marginBottom: 6 }}>
+          <div className="panel-title" style={{ margin: 0 }}>Notes</div>
+          <Btn sm onClick={editNotes}>{cfg.description ? 'Edit' : 'Add notes'}</Btn>
+        </div>
+        {cfg.description ? <Md text={cfg.description} /> : <p className="muted small">No notes yet. Write down what this machine is for and how to reach it.</p>}
       </div>
       <GuestCharts base={base} isVm={g.type === 'qemu'} />
     </>

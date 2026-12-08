@@ -347,7 +347,7 @@ export function makeMock() {
     { id: 1, name: 'tank', status: 'ONLINE', healthy: true, status_detail: null, size: 29 * TB, allocated: 24.1 * TB, free: 4.9 * TB, topology: { data: [vdev('RAIDZ1', ['sda', 'sdb', 'sdc', 'sdd'])], cache: [], log: [], spare: [], special: [], dedup: [] }, scan: { function: 'SCRUB', state: 'FINISHED', end_time: ms(3 * 86400), errors: 0, percentage: 100 } },
     { id: 2, name: 'fast', status: 'ONLINE', healthy: true, status_detail: null, size: 0.9 * TB, allocated: 0.38 * TB, free: 0.52 * TB, topology: { data: [vdev('MIRROR', ['sde', 'sdf'])], cache: [], log: [], spare: [], special: [], dedup: [] }, scan: { function: 'SCRUB', state: 'FINISHED', end_time: ms(6 * 86400), errors: 0, percentage: 100 } },
   ];
-  const ds = (id, used, avail, type = 'FILESYSTEM') => ({ id, name: id, pool: id.split('/')[0], type, used: { parsed: used }, available: { parsed: avail }, compression: { value: 'LZ4', parsed: 'lz4' }, readonly: { parsed: false }, mountpoint: type === 'FILESYSTEM' ? '/mnt/' + id : null });
+  const ds = (id, used, avail, type = 'FILESYSTEM') => ({ id, name: id, pool: id.split('/')[0], type, used: { parsed: used }, available: { parsed: avail }, compression: { value: 'LZ4', parsed: 'lz4' }, compressratio: { value: '1.38x' }, sync: { value: 'STANDARD' }, atime: { value: 'OFF' }, deduplication: { value: 'OFF' }, casesensitivity: { value: id.includes('photos') || id.includes('documents') ? 'INSENSITIVE' : 'SENSITIVE' }, quota: { parsed: id === 'tank/documents' ? 500 * GB : null }, encrypted: false, readonly: { parsed: false, value: 'OFF' }, mountpoint: type === 'FILESYSTEM' ? '/mnt/' + id : null });
   let datasets = [
     ds('tank', 24.1 * TB, 4.9 * TB), ds('tank/media', 17.2 * TB, 4.9 * TB), ds('tank/media/movies', 11.0 * TB, 4.9 * TB), ds('tank/media/tv', 6.2 * TB, 4.9 * TB),
     ds('tank/photos', 2.4 * TB, 4.9 * TB), ds('tank/documents', 0.3 * TB, 4.9 * TB), ds('tank/backups', 4.2 * TB, 4.9 * TB), ds('tank/backups/proxmox', 1.9 * TB, 4.9 * TB),
@@ -368,6 +368,7 @@ export function makeMock() {
     { id: 3, description: 'Old cleanup script', command: '/mnt/tank/scripts/cleanup-old.sh', user: 'root', schedule: { minute: '0', hour: '*/6', dom: '*', month: '*', dow: '*' }, enabled: false, stdout: true, stderr: true },
   ];
   const netCfg = { id: 1, hostname: 'truenas', domain: 'local', ipv4gateway: '192.168.1.1', nameserver1: '1.1.1.1', nameserver2: '9.9.9.9', nameserver3: '8.8.8.8' };
+  const perms = {};
   const smartRunning = {};
   const updateCfg = { id: 1, autocheck: true, profile: 'GENERAL' };
   const plainDirs = { '/mnt/tank/media/movies': ['4K', 'Kids', 'Documentaries'], '/mnt/tank/media/tv': ['Comedy', 'Drama'], '/mnt/tank/photos': ['2023', '2024', '2025', '2026', 'Scans'], '/mnt/tank/photos/2026': ['01 January', '02 February', 'Holiday'], '/mnt/tank/documents': ['Taxes', 'House', 'Manuals'], '/mnt/tank/documents/Taxes': ['2024', '2025'], '/mnt/fast/apps': ['plex', 'immich', 'nextcloud'] };
@@ -531,7 +532,7 @@ export function makeMock() {
     'update.profile_choices': () => ({ DEVELOPER: { name: 'Developer', footnote: '', description: 'Developer software with new features and bugs alike. Allows users to contribute directly to the development process.', available: true }, EARLY_ADOPTER: { name: 'Early Adopter', footnote: '', description: 'Pre-release access to new features and functionality of TrueNAS software. Some issues may need workarounds, bug reports or patience.', available: true }, GENERAL: { name: 'General', footnote: '(Default)', description: 'Field tested software with mature features. Few issues are expected.', available: true } }),
     'update.config': () => updateCfg,
     'update.update': (data) => Object.assign(updateCfg, data),
-    'pool.dataset.query': () => datasets,
+    'pool.dataset.query': (filters = []) => { const f = filters.find((x) => x[0] === 'id'); return f ? datasets.filter((d) => d.id === f[2]) : datasets; },
     'pool.dataset.create': (data) => {
       if (datasets.some((d) => d.id === data.name)) throw fail(`[EEXIST] pool_dataset_create.name: Path ${data.name} already exists`);
       const parent = datasets.find((d) => d.id === data.name.split('/').slice(0, -1).join('/'));
@@ -602,6 +603,17 @@ export function makeMock() {
     'virt.instance.start': (id) => void (byId(tnVirt, id, 'Instance').status = 'RUNNING'),
     'virt.instance.stop': (id) => void (byId(tnVirt, id, 'Instance').status = 'STOPPED'),
     'virt.instance.restart': (id) => void (byId(tnVirt, id, 'Instance').status = 'RUNNING'),
+    'iscsi.extent.query': () => [{ id: 1, name: 'vm-disk', path: 'zvol/fast/vm-disk', enabled: true }],
+    'filesystem.stat': (path) => {
+      const pm = perms[path] || (perms[path] = { user: path.includes('media') ? 'apps' : 'root', group: path.includes('media') ? 'apps' : 'root', mode: path.includes('documents') ? 0o770 : 0o755 });
+      return { user: pm.user, group: pm.group, uid: pm.user === 'root' ? 0 : 568, gid: pm.group === 'root' ? 0 : 568, mode: 0o40000 | pm.mode, acl: path === '/mnt/tank/photos', type: 'DIRECTORY', is_mountpoint: true };
+    },
+    'filesystem.getacl': (path) => (path === '/mnt/tank/photos' ? { acltype: 'NFS4', trivial: false, acl: [{ tag: 'owner@', type: 'ALLOW', perms: { BASIC: 'FULL_CONTROL' }, who: null, id: -1 }, { tag: 'group@', type: 'ALLOW', perms: { BASIC: 'MODIFY' }, who: null, id: -1 }, { tag: 'GROUP', type: 'ALLOW', perms: { BASIC: 'READ' }, who: 'family', id: 3000 }] } : { acltype: 'POSIX1E', trivial: true, acl: [] }),
+    'filesystem.setperm': (data) => { const pm = perms[data.path] || (perms[data.path] = {}); Object.assign(pm, { user: data.user || pm.user || 'root', group: data.group || pm.group || 'root', mode: data.mode ? parseInt(data.mode, 8) : pm.mode }); return null; },
+    'filesystem.chown': (data) => { const pm = perms[data.path] || (perms[data.path] = { mode: 0o770 }); Object.assign(pm, { user: data.user || pm.user, group: data.group || pm.group }); return null; },
+    'pool.attachments': (id) => (id === 1 ? [{ type: 'SMB Share', service: 'cifs', attachments: ['media', 'photos', 'documents'] }, { type: 'NFS Share', service: 'nfs', attachments: ['/mnt/tank/backups/proxmox'] }, { type: 'Snapshot Task', service: null, attachments: ['tank/photos', 'tank/documents'] }] : [{ type: 'Apps', service: 'docker', attachments: ['plex', 'tailscale'] }]),
+    'pool.expand': (id) => { byId(pools, id, 'Pool'); addJob('pool.expand'); return null; },
+    'pool.export': (id) => { const pl = byId(pools, id, 'Pool'); pools.splice(pools.indexOf(pl), 1); datasets = datasets.filter((d) => d.pool !== pl.name); addJob('pool.export'); return null; },
     'cronjob.query': () => crons,
     'cronjob.create': (data) => { const j = { id: seq++, stdout: true, stderr: true, enabled: true, ...data }; crons.push(j); return j; },
     'cronjob.update': (id, data) => Object.assign(byId(crons, id, 'Cron job'), data),

@@ -174,6 +174,61 @@ export function Btn({ kind = '', sm, onClick, children, ...rest }) {
   );
 }
 
+/* ---------- Markdown (small and safe: builds elements, never raw HTML) ---------- */
+function mdInline(text, keyBase) {
+  const out = [];
+  const re = /(\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)]+))/g;
+  let last = 0;
+  let m;
+  let k = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const key = `${keyBase}-${k++}`;
+    if (m[2] || m[3]) out.push(<strong key={key}>{m[2] || m[3]}</strong>);
+    else if (m[4]) out.push(<em key={key}>{m[4]}</em>);
+    else if (m[5]) out.push(<code key={key}>{m[5]}</code>);
+    else if (m[6]) out.push(<a key={key} href={m[7]} target="_blank" rel="noreferrer noopener">{m[6]}</a>);
+    else if (m[8]) out.push(<a key={key} href={m[8]} target="_blank" rel="noreferrer noopener">{m[8]}</a>);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+export function Md({ text }) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      blocks.push(<pre key={blocks.length} className="log" style={{ maxHeight: 'none' }}>{buf.join('\n')}</pre>);
+    } else if (/^#{1,6}\s/.test(l)) {
+      const lvl = l.match(/^#+/)[0].length;
+      blocks.push(React.createElement(`h${Math.min(6, lvl + 2)}`, { key: blocks.length, className: 'md-h' }, mdInline(l.replace(/^#+\s+/, ''), `h${i}`)));
+      i++;
+    } else if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {
+      const ordered = /^\s*\d+[.)]\s+/.test(l);
+      const items = [];
+      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*+]|\d+[.)])\s+/, ''));
+      blocks.push(React.createElement(ordered ? 'ol' : 'ul', { key: blocks.length }, items.map((it, k) => <li key={k}>{mdInline(it, `l${i}-${k}`)}</li>)));
+    } else if (/^\s*(---+|\*\*\*+)\s*$/.test(l)) {
+      blocks.push(<hr key={blocks.length} />);
+      i++;
+    } else if (l.trim() === '') {
+      i++;
+    } else {
+      const buf = [];
+      while (i < lines.length && lines[i].trim() !== '' && !/^(#{1,6}\s|```|\s*([-*+]|\d+[.)])\s+)/.test(lines[i])) buf.push(lines[i++]);
+      blocks.push(<p key={blocks.length}>{buf.flatMap((b, k) => (k ? [<br key={`br${k}`} />, ...mdInline(b, `p${i}-${k}`)] : mdInline(b, `p${i}-${k}`)))}</p>);
+    }
+  }
+  return <div className="md">{blocks}</div>;
+}
+
 /* ---------- Dialogs, forms, toasts ---------- */
 
 const Ctx = createContext(null);
@@ -266,7 +321,9 @@ function FormDialog({ spec, done }) {
             ) : (
               <div className="field" key={f.name}>
                 <label htmlFor={`f-${f.name}`}>{f.label}</label>
-                {f.type === 'select' ? (
+                {f.type === 'textarea' ? (
+                  <textarea id={`f-${f.name}`} rows={f.rows || 9} placeholder={f.placeholder} value={vals[f.name]} onChange={(e) => set(f.name, e.target.value)} style={{ fontFamily: 'var(--mono)', fontSize: 13, resize: 'vertical' }} />
+                ) : f.type === 'select' ? (
                   <select id={`f-${f.name}`} value={vals[f.name]} onChange={(e) => set(f.name, e.target.value)}>
                     {f.options.map(([v, l]) => (
                       <option key={v} value={v}>

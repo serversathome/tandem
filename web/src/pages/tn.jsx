@@ -202,6 +202,39 @@ export function Pools() {
       })
     );
 
+  const status = useContext(StatusCtx);
+  const expand = async (p) => {
+    const ok = await ui.confirm({ title: `Expand ${p.name} to fill its disks?`, body: 'If you replaced the disks in this pool with bigger ones, this lets the pool use the extra room. If the disks are already fully used, nothing changes.', action: 'Expand pool' });
+    if (!ok) return;
+    await ui.act(() => tn('pool.expand', p.id), 'Expanding. Follow it under System, Recent jobs.');
+    setTimeout(pools.reload, 3000);
+  };
+  const exportPool = async (p) => {
+    const att = await tn('pool.attachments', p.id).catch(() => []);
+    const uses = (att || []).filter((a) => a.attachments && a.attachments.length).map((a) => `${a.type}: ${a.attachments.slice(0, 6).join(', ')}${a.attachments.length > 6 ? ` and ${a.attachments.length - 6} more` : ''}`);
+    let hit = [];
+    if (status.proxmox.configured) {
+      const deps = await nasDependents(status.truenas.url).catch(() => []);
+      hit = [...new Set(deps.filter((d) => String(d.source).startsWith(`/mnt/${p.name}/`) || d.source === `/mnt/${p.name}`).flatMap((d) => [d.storage, ...d.guests.map((g) => g.name)]))];
+    }
+    const ok = await ui.confirm({
+      title: `Disconnect the pool ${p.name}?`,
+      body: (
+        <>
+          <p>TrueNAS stops using this pool and forgets it, so the disks can be moved to another machine or pulled safely. <b>The data on the disks is kept</b>, and you can bring the pool back later with Import in TrueNAS.</p>
+          {uses.length > 0 && <p style={{ marginTop: 8 }}>These use the pool and will stop working: {uses.join('; ')}.</p>}
+          {hit.length > 0 && <p style={{ marginTop: 8 }}>Proxmox depends on it too: {hit.join(', ')}.</p>}
+        </>
+      ),
+      warning: 'Everything stored on this pool becomes unavailable immediately: shares, apps, virtual machines, backups.',
+      typed: p.name,
+      action: 'Disconnect pool',
+      danger: true,
+    });
+    if (!ok) return;
+    await ui.act(() => tn('pool.export', p.id, { cascade: false, restart_services: true, destroy: false }), `Disconnecting ${p.name}. Follow it under System, Recent jobs.`);
+    setTimeout(pools.reload, 4000);
+  };
   const scrub = async (p) => {
     const running = p.scan && p.scan.state === 'SCANNING';
     const ok = await ui.confirm(
@@ -225,7 +258,11 @@ export function Pools() {
                 <h2>{p.name}</h2>
                 <Status tone={poolTone(p)}>{p.status === 'ONLINE' && !p.healthy ? 'Needs attention' : POOL_WORD[p.status] || p.status}</Status>
                 <span className="muted small">{scrubLine(p.scan)}</span>
-                <Btn sm onClick={() => scrub(p)}>{p.scan && p.scan.state === 'SCANNING' ? 'Stop check' : 'Check for errors'}</Btn>
+                <span className="pool-btns">
+                  <Btn sm onClick={() => scrub(p)}>{p.scan && p.scan.state === 'SCANNING' ? 'Stop check' : 'Check for errors'}</Btn>
+                  <Btn sm onClick={() => expand(p)}>Expand</Btn>
+                  <Btn sm kind="danger" onClick={() => exportPool(p)}>Export / disconnect</Btn>
+                </span>
               </div>
               <StackBar segments={breakdown(p)} total={p.size} format={bytes} />
             </div>
@@ -315,11 +352,46 @@ async function newFolder(ui, parent) {
   return ui.act(() => tn('filesystem.mkdir', { path: `${parent}/${name}` }), `Folder "${name}" created`);
 }
 
+// Every share TrueNAS serves, in one list: { proto, name, path, enabled }.
+async function allShares() {
+  const [smb, nfs, iscsi] = await Promise.all([tn('sharing.smb.query').catch(() => []), tn('sharing.nfs.query').catch(() => []), tn('iscsi.extent.query').catch(() => [])]);
+  return [
+    ...smb.map((x) => ({ proto: 'smb', name: x.name, path: x.path, enabled: x.enabled })),
+    ...nfs.map((x) => ({ proto: 'nfs', name: x.comment || x.path, path: x.path, enabled: x.enabled })),
+    ...iscsi.map((x) => ({ proto: 'iscsi', name: x.name, path: x.path && !String(x.path).startsWith('/') ? `/dev/${x.path}` : x.path, zvol: String(x.path || '').replace(/^zvol\//, ''), enabled: x.enabled !== false })),
+  ];
+}
+const PROTO = { smb: 'SMB', nfs: 'NFS', iscsi: 'iSCSI' };
+// Which shares point straight at this dataset, and which point somewhere inside it.
+function sharesOf(d, shares) {
+  const mount = parsed(d.mountpoint);
+  const direct = shares.filter((x) => (x.proto === 'iscsi' ? x.zvol === d.id : mount && x.path === mount));
+  const inside = shares.filter((x) => (x.proto === 'iscsi' ? x.zvol.startsWith(d.id + '/') : mount && String(x.path).startsWith(mount + '/')));
+  return { direct, inside };
+}
+function ShareTags({ d, shares }) {
+  const { direct, inside } = sharesOf(d, shares);
+  if (!direct.length && !inside.length) return <span className="muted">-</span>;
+  const protos = [...new Set(direct.map((x) => x.proto))];
+  return (
+    <span className="share-tags">
+      {protos.map((p) => {
+        const list = direct.filter((x) => x.proto === p);
+        const on = list.some((x) => x.enabled);
+        return <span key={p} className={`tag proto ${p} ${on ? '' : 'off'}`} title={`${PROTO[p]} share${list.length > 1 ? 's' : ''}: ${list.map((x) => x.name).join(', ')}${on ? '' : ' (switched off)'}`}>{PROTO[p]}</span>;
+      })}
+      {!direct.length && inside.length > 0 && <span className="tag proto inside" title={`Shared from inside it: ${inside.map((x) => `${PROTO[x.proto]} ${x.name}`).join(', ')}`}>{[...new Set(inside.map((x) => PROTO[x.proto]))].join(' + ')} inside</span>}
+    </span>
+  );
+}
+
 export function Datasets() {
   const ui = useUI();
   const [showInternal, setShowInternal] = useState(false);
   const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, retrieve_children: false, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
   const rows = (st.data || []).filter((d) => showInternal || !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
+  const sh = useLive(allShares, [], 30000);
+  const shares = sh.data || [];
 
   // Plain folders are loaded only when their parent is opened. `counts` says how
   // many sub-folders a path has, so the arrow only appears where it leads somewhere.
@@ -438,7 +510,7 @@ export function Datasets() {
   const menuFor = (r) =>
     r.kind === 'dataset'
       ? [
-          { label: 'See snapshots', onClick: () => (window.location.hash = `/tn/snapshots/${r.d.id}`) },
+          { label: 'Details, permissions and snapshots', onClick: () => (window.location.hash = `/tn/snapshots/${r.d.id}`) },
           r.mount && { label: 'Browse files', onClick: () => (window.location.href = filesHref(r.mount)) },
           '-',
           { label: 'Take snapshot', onClick: () => snapshot(r.d) },
@@ -455,7 +527,7 @@ export function Datasets() {
         : [];
 
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Datasets & snapshots" lede="Datasets organize what is stored in a pool. Use an arrow to see the folders inside, choose a dataset to see its snapshots, or right-click anything for more.">
+    <Page scope="tn" eyebrow="TrueNAS" title="Datasets & snapshots" lede="Datasets organize what is stored in a pool. Use an arrow to see the folders inside, choose a dataset for its details, sharing, permissions and snapshots, or right-click anything for more.">
       <div className="kind-legend">
         <div className="legend-item"><DatasetIcon /><p><b>Dataset</b> has its own snapshots, space limits, compression and sharing.</p></div>
         <div className="legend-item"><FolderIcon /><p><b>Folder</b> is an ordinary directory inside a dataset. It shares that dataset's snapshots and space.</p></div>
@@ -498,6 +570,7 @@ export function Datasets() {
               ),
             },
             { key: 'kind', head: 'Kind', cell: (r) => (r.kind === 'dataset' ? <span className="tag kind-ds">{r.depth === 0 ? 'Pool' : r.d.type === 'VOLUME' ? 'Volume' : 'Dataset'}</span> : r.kind === 'dir' ? <span className="tag kind-dir">Folder</span> : null) },
+            { key: 'shared', head: 'Shared as', cell: (r) => (r.kind === 'dataset' ? <ShareTags d={r.d} shares={shares} /> : null) },
             { key: 'used', head: 'Used', cls: 'num', right: true, cell: (r) => (r.kind === 'dataset' ? bytes(parsed(r.d.used)) : r.kind === 'dir' ? <span className="muted" title="A folder's size is part of its dataset">part of dataset</span> : null) },
             { key: 'avail', head: 'Free', cls: 'num', right: true, cell: (r) => (r.kind === 'dataset' ? bytes(parsed(r.d.available)) : null) },
             { key: 'comp', head: 'Compression', cell: (r) => (r.kind === 'dataset' ? String(parsed(r.d.compression) || '-').toLowerCase() : null) },
@@ -596,6 +669,141 @@ export function Files({ path }) {
   );
 }
 
+const PERM_WORD = { 7: 'Read, write and open', 6: 'Read and write', 5: 'Read and open', 4: 'Read only', 3: 'Write and open', 2: 'Write only', 1: 'Open only', 0: 'No access' };
+const ACL_WHO = { 'owner@': 'The owner', 'group@': 'The owning group', 'everyone@': 'Everyone else', USER_OBJ: 'The owner', GROUP_OBJ: 'The owning group', OTHER: 'Everyone else' };
+const ACL_PERM = { FULL_CONTROL: 'Full control', MODIFY: 'Read and change', READ: 'Read only', TRAVERSE: 'Pass through only' };
+
+function DatasetInfo({ dataset }) {
+  const ui = useUI();
+  const st = useLive(async () => {
+    const list = await tn('pool.dataset.query', [['id', '=', dataset]], { extra: { retrieve_children: false } });
+    const d = list[0];
+    if (!d) throw new Error('That dataset no longer exists.');
+    const mount = parsed(d.mountpoint);
+    const [stat, acl, shares] = await Promise.all([mount ? tn('filesystem.stat', mount).catch(() => null) : null, mount ? tn('filesystem.getacl', mount, true, true).catch(() => null) : null, allShares()]);
+    return { d, mount, stat, acl, shares };
+  }, [dataset], 30000);
+  const x = st.data;
+  if (!x) return <Loading state={st}><span /></Loading>;
+  const { d, mount, stat, acl } = x;
+  const val = (p) => (p && typeof p === 'object' ? p.value : p);
+  const { direct, inside } = sharesOf(d, x.shares);
+  const hasAcl = !!(stat && stat.acl && acl && acl.trivial === false);
+  const bits = stat ? stat.mode & 0o777 : 0;
+  const trio = [(bits >> 6) & 7, (bits >> 3) & 7, bits & 7];
+
+  const editPerms = async () => {
+    const opts = [7, 5, 0, 6, 4].map((n) => [String(n), PERM_WORD[n]]);
+    const sel = (n) => (opts.some(([v]) => v === String(n)) ? opts : [[String(n), PERM_WORD[n]], ...opts]);
+    const v = await ui.ask({
+      title: `Permissions for ${dataset}`,
+      body: hasAcl ? 'This dataset uses an access list, so only the owner and group can be changed here. Edit the list itself in TrueNAS.' : 'Who may open and change the files in this dataset.',
+      fields: [
+        { name: 'user', label: 'Owner (user name)', required: true, value: (stat && stat.user) || 'root' },
+        { name: 'group', label: 'Owning group', required: true, value: (stat && stat.group) || 'root' },
+        ...(hasAcl ? [] : [
+          { name: 'u', label: 'The owner may', type: 'select', value: String(trio[0]), options: sel(trio[0]) },
+          { name: 'g', label: 'The group may', type: 'select', value: String(trio[1]), options: sel(trio[1]) },
+          { name: 'o', label: 'Everyone else may', type: 'select', value: String(trio[2]), options: sel(trio[2]) },
+        ]),
+        { name: 'recursive', type: 'checkbox', label: 'Also apply to every file and folder inside', value: false, help: 'Can take a long time on a large dataset, and overwrites any different permissions set deeper down.' },
+      ],
+    });
+    if (!v) return;
+    if (v.recursive) {
+      const ok = await ui.confirm({ title: 'Apply to everything inside?', body: `Every file and folder under ${dataset} gets these permissions.`, warning: 'Apps that rely on their own file ownership inside this dataset can stop working.', action: 'Apply to everything', danger: true });
+      if (!ok) return;
+    }
+    const options = { recursive: !!v.recursive, traverse: false };
+    await ui.act(
+      () => (hasAcl ? tn('filesystem.chown', { path: mount, user: v.user.trim(), group: v.group.trim(), options }) : tn('filesystem.setperm', { path: mount, user: v.user.trim(), group: v.group.trim(), mode: `${v.u}${v.g}${v.o}`, options: { ...options, stripacl: false } })),
+      v.recursive ? 'Permissions are being applied. Follow it under System, Recent jobs.' : 'Permissions saved'
+    );
+    setTimeout(st.reload, 1200);
+  };
+
+  return (
+    <>
+      <div className="panel-grid">
+        <div className="panel">
+          <div className="panel-title">Details</div>
+          <dl className="guest-facts">
+            {[
+              ['Used', bytes(parsed(d.used))],
+              ['Free', bytes(parsed(d.available))],
+              ['Compression', `${String(val(d.compression) || '-').toLowerCase()}${val(d.compressratio) ? ` (saves ${val(d.compressratio)})` : ''}`],
+              ['Space limit', parsed(d.quota) ? bytes(parsed(d.quota)) : 'None'],
+              ['Read-only', val(d.readonly) === 'ON' ? 'Yes' : 'No'],
+              ['Encrypted', d.encrypted ? 'Yes' : 'No'],
+              ['Safe writes (sync)', String(val(d.sync) || '-').toLowerCase()],
+              ['Duplicate removal', String(val(d.deduplication) || 'off').toLowerCase()],
+              ['Upper/lower case', val(d.casesensitivity) === 'INSENSITIVE' ? 'Ignored (good for Windows)' : 'Matters'],
+              ['Folder', mount || 'None (a volume)'],
+            ].map(([k, v]) => (
+              <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+            ))}
+          </dl>
+        </div>
+        <div className="panel">
+          <div className="section-head" style={{ marginBottom: 6 }}>
+            <div className="panel-title" style={{ margin: 0 }}>Sharing</div>
+            <a className="btn sm" href="#/tn/shares">Manage shares</a>
+          </div>
+          {direct.length + inside.length === 0 ? (
+            <p className="muted small">Not shared. Other computers cannot reach this dataset over the network.</p>
+          ) : (
+            <ul className="list">
+              {[...direct, ...inside].map((sh, k) => (
+                <li key={k}>
+                  <span className={`tag proto ${sh.proto} ${sh.enabled ? '' : 'off'}`}>{PROTO[sh.proto]}</span>
+                  <span className="grow">{sh.name}<span className="sub mono" style={{ display: 'block', fontSize: 12, color: 'var(--muted)' }}>{sh.path}{direct.includes(sh) ? '' : ' (a folder or dataset inside this one)'}</span></span>
+                  <Status tone={sh.enabled ? 'good' : 'off'}>{sh.enabled ? 'On' : 'Off'}</Status>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="panel">
+          <div className="section-head" style={{ marginBottom: 6 }}>
+            <div className="panel-title" style={{ margin: 0 }}>Permissions</div>
+            {stat && <Btn sm onClick={editPerms}>Edit</Btn>}
+          </div>
+          {!stat ? (
+            <p className="muted small">{mount ? 'Could not read the permissions.' : 'A volume has no file permissions.'}</p>
+          ) : (
+            <>
+              <p style={{ marginBottom: 10 }}>Owned by <b>{stat.user || stat.uid}</b>, group <b>{stat.group || stat.gid}</b></p>
+              {hasAcl ? (
+                <>
+                  <p className="muted small" style={{ marginBottom: 8 }}>Uses an access list ({acl.acltype === 'NFS4' ? 'Windows-style' : 'POSIX'}), which is how SMB shares usually control access:</p>
+                  <ul className="list">
+                    {(acl.acl || []).slice(0, 12).map((e, k) => (
+                      <li key={k}>
+                        <span className="grow">{ACL_WHO[e.tag] || `${e.tag === 'GROUP' ? 'Group' : e.tag === 'USER' ? 'User' : e.tag} ${e.who || e.id}`}</span>
+                        <span className={e.type === 'DENY' ? 'perm-no' : 'perm-yes'}>{e.type === 'DENY' ? 'Denied: ' : ''}{e.perms && e.perms.BASIC ? ACL_PERM[e.perms.BASIC] || e.perms.BASIC : e.perms ? Object.entries(e.perms).filter(([, on]) => on === true).map(([k2]) => k2.toLowerCase()).join(', ') || 'special' : ''}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <div className="perm-grid">
+                  <span /><span className="h">Read</span><span className="h">Write</span><span className="h">Open</span>
+                  {[['Owner', trio[0]], ['Group', trio[1]], ['Everyone else', trio[2]]].map(([who, n]) => (
+                    <React.Fragment key={who}>
+                      <span>{who}</span>
+                      {[4, 2, 1].map((b) => <span key={b} className={n & b ? 'perm-yes' : 'perm-no'}>{n & b ? 'Yes' : 'No'}</span>)}
+                    </React.Fragment>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function Snapshots({ dataset }) {
   const ui = useUI();
   const st = useLive(() => tn('pool.snapshot.query', [['dataset', '=', dataset]], { order_by: ['-createtxg'] }), [dataset], 20000);
@@ -626,7 +834,9 @@ export function Snapshots({ dataset }) {
     st.reload();
   };
   return (
-    <Page scope="tn" crumb={<a href="#/tn/datasets">Datasets & snapshots</a>} eyebrow="Snapshots of" title={dataset} actions={<Btn kind="primary" onClick={create}>Take snapshot</Btn>}>
+    <Page scope="tn" crumb={<a href="#/tn/datasets">Datasets & snapshots</a>} eyebrow="Dataset" title={dataset} actions={<Btn kind="primary" onClick={create}>Take snapshot</Btn>}>
+      <DatasetInfo dataset={dataset} />
+      <div className="section-head" style={{ marginTop: 22 }}><h2>Snapshots</h2></div>
       <Loading state={st}>
         <Table
           rows={st.data}

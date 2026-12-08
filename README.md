@@ -24,6 +24,7 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
   firmware, display, machine, disk controller; hard disks (grow, move, add, detach, delete),
   CD/DVD drives (insert or change a disc), network cards (bridge, type, VLAN, firewall, and for
   containers DHCP or a fixed address); passed-through USB, PCI and serial devices are listed
+- Notes on every VM and container, written in Markdown
 - Options: start at boot, start order and delay, protection, container features (nesting,
   keyctl, FUSE), guest agent, system type, tags, notes
 - Storage and its contents, backup schedules (on/off), activity log with full task output
@@ -31,13 +32,16 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
   a reminder when a restart is needed to finish a kernel update, services, restart / shut down
 
 **TrueNAS** (25.04 and newer, including 27)
-- Pools with health, usage, what is using the space, and a drive-bay view; scrub now
+- Pools with health, usage, what is using the space, and a drive-bay view; scrub now, expand
+  to fill bigger disks, export / disconnect (never destroys data)
 - **Disk health (SMART) is back**: a plain verdict per disk, age, bad-sector counts, self-test
   history, and buttons to run a short or long self-test. TrueNAS removed this from its own UI and
   API, so Tandem reads it with `smartctl` through the TrueNAS shell (the API key's user must be
   root or have passwordless sudo)
 - Datasets: create, delete, snapshot, and browse the plain folders inside each one, with
-  datasets and folders clearly told apart. Snapshots: list, roll back, delete
+  datasets and folders clearly told apart. Each dataset shows how it is shared (SMB, NFS,
+  iSCSI), its details, and its permissions (owner, group, read/write/open, or its access list),
+  which you can edit. Snapshots: list, roll back, delete
 - Files: browse pools, datasets and folders; create folders
 - SMB and NFS shares: create, switch on/off, remove
 - Data protection: snapshot schedules, replication, cloud sync, scrubs (status, run now, on/off)

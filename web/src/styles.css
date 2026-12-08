@@ -1310,3 +1310,30 @@ button.bay:hover { border-color: var(--accent); transform: translateY(-1px); }
 .script-ava { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--on-accent); background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
 .script-meta { font-size: 12.500px; color: var(--muted); min-height: 18px; }
 :root[data-skin]:not([data-skin='glass']) .chip, :root[data-skin]:not([data-skin='glass']) .script-ava { border-radius: var(--radius-sm); }
+
+
+/* ---------- Markdown, share badges, permissions ---------- */
+.md { overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md p { margin: 0 0 8px; }
+.md .md-h { font-size: 15px; margin: 12px 0 6px; }
+.md h3.md-h { font-size: 17px; }
+.md ul, .md ol { margin: 0 0 8px; padding-left: 22px; }
+.md code { font-family: var(--mono); font-size: 0.9em; padding: 1px 5px; border-radius: 4px; background: var(--meter-track); }
+.md a { color: var(--warm); }
+.md hr { border: 0; border-top: 1px solid var(--rule); margin: 10px 0; }
+.field textarea { width: 100%; padding: 9px 13px; border-radius: var(--radius-sm); border: 1px solid var(--rule-strong); background: var(--field); color: var(--ink); }
+.share-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.tag.proto { letter-spacing: 0.04em; }
+.tag.proto.smb { color: light-dark(#6250d6, #a08bff); border-color: currentColor; }
+.tag.proto.nfs { color: light-dark(#0e9f8a, #2fd0b5); border-color: currentColor; }
+.tag.proto.iscsi { color: light-dark(#c98a00, #ffc96b); border-color: currentColor; }
+.tag.proto.off { opacity: 0.55; text-decoration: line-through; }
+.tag.proto.inside { border-style: dashed; color: var(--muted); border-color: var(--rule-strong); }
+.perm-grid { display: grid; grid-template-columns: auto repeat(3, minmax(60px, auto)); gap: 6px 22px; align-items: center; font-size: 14px; }
+.perm-grid .h { font-size: 10.500px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.perm-yes { color: var(--good); font-weight: 700; }
+.perm-no { color: var(--muted); }
+
+.pool-btns { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.pool-title .pool-btns .btn { margin-left: 0; }

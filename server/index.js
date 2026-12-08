@@ -61,7 +61,7 @@ if (config.demo) {
 }
 
 // TrueNAS methods that only read. Used when READ_ONLY=true.
-const TN_READ = /(^tandem\.(?!smarttest))|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions|listdir)$)|(_choices$)/;
+const TN_READ = /(^tandem\.(?!smarttest))|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions|listdir|stat|getacl|attachments)$)|(_choices$)/;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
