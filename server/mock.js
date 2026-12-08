@@ -223,12 +223,34 @@ export function makeMock() {
         return addTask(`${p}destroy`, g.vmid, { dur: 2 });
       }
       if (sub === 'rrddata') return g.status === 'running' ? rrd(g, 'guest') : [];
+      if (sub === 'resize' && method === 'PUT') {
+        const addGb = parseInt(String(body.size).replace('+', ''), 10) || 0;
+        const e = (g.extra || []).find((x) => x.slot === body.disk);
+        if (e) e.size += addGb;
+        else if (body.disk === 'scsi0' || body.disk === 'rootfs') g.maxdisk += addGb * GB;
+        else throw fail(`disk '${body.disk}' does not exist`, 500);
+        return addTask('resize', g.vmid, { dur: 1 });
+      }
+      if ((sub === 'move_disk' || sub === 'move_volume') && method === 'POST') {
+        const slot = body.disk || body.volume;
+        const e = (g.extra || []).find((x) => x.slot === slot);
+        if (e) e.storage = body.storage;
+        else g.diskStore = body.storage;
+        return addTask(type === 'qemu' ? 'qmmove' : 'move_volume', g.vmid, { dur: 40 });
+      }
       if (sub === 'status/current') return live(g);
       if (sub === 'config' && method === 'GET') {
         const common = { cores: g.cores, onboot: g.onboot, ostype: g.ostype, description: g.description, net0: type === 'qemu' ? `virtio=BC:24:11:${String(g.vmid).padStart(6, '0').match(/../g).join(':')},bridge=vmbr0` : `name=eth0,bridge=vmbr0,ip=dhcp,hwaddr=BC:24:11:${String(g.vmid).padStart(6, '0').match(/../g).join(':')}` };
+        const st = g.diskStore || (content['nas-vmdisks'].some((v) => v.vmid === g.vmid) ? 'nas-vmdisks' : 'local-lvm');
+        const extra = Object.fromEntries((g.extra || []).map((e) => [e.slot, `${e.storage}:vm-${g.vmid}-disk-${e.n},size=${e.size}G${e.mp ? `,mp=${e.mp}` : ''}`]));
+        if (g.cpulimit) common.cpulimit = g.cpulimit;
+        for (const k of ['startup', 'protection', 'tags', 'features', 'agent']) if (g[k] != null && g[k] !== '') common[k] = g[k];
+        if (type === 'lxc') Object.assign(common, { arch: 'amd64', unprivileged: 1, cmode: 'tty', tty: 2, features: g.features != null ? g.features : 'nesting=1' });
+        else Object.assign(common, { boot: 'order=scsi0;ide2;net0', scsihw: 'virtio-scsi-single', cpu: 'x86-64-v2-AES' });
+        if (common.features === '') delete common.features;
         return type === 'qemu'
-          ? { name: g.name, memory: String(g.maxmem / 1024 ** 2), scsi0: `local-lvm:vm-${g.vmid}-disk-0,size=${g.maxdisk / GB}G`, ...common }
-          : { hostname: g.name, memory: g.maxmem / 1024 ** 2, swap: 512, rootfs: `local-lvm:vm-${g.vmid}-disk-0,size=${g.maxdisk / GB}G`, ...common };
+          ? { name: g.name, sockets: 1, memory: String(g.maxmem / 1024 ** 2), ...(g.balloon ? { balloon: g.balloon } : {}), scsi0: `${st}:vm-${g.vmid}-disk-0,iothread=1,size=${Math.round(g.maxdisk / GB)}G`, ...extra, ...common }
+          : { hostname: g.name, memory: g.maxmem / 1024 ** 2, swap: g.swap ?? 512, rootfs: `${st}:vm-${g.vmid}-disk-0,size=${Math.round(g.maxdisk / GB)}G`, ...extra, ...common };
       }
       if (sub === 'config' && (method === 'PUT' || method === 'POST')) {
         if (body.name) g.name = body.name;
@@ -236,6 +258,18 @@ export function makeMock() {
         if (body.cores) g.cores = Number(body.cores);
         if (body.memory) g.maxmem = Number(body.memory) * 1024 ** 2;
         if (body.onboot != null) g.onboot = Number(body.onboot);
+        if (body.cpulimit != null) g.cpulimit = Number(body.cpulimit);
+        if (body.balloon != null) g.balloon = Number(body.balloon);
+        if (body.swap != null) g.swap = Number(body.swap);
+        for (const k of ['startup', 'protection', 'tags', 'features', 'agent', 'ostype', 'description']) if (body[k] != null) g[k] = body[k];
+        for (const k of String(body.delete || '').split(',').filter(Boolean)) { if (k === 'features') g.features = ''; else delete g[k]; }
+        for (const [k, v] of Object.entries(body)) {
+          if (/^(scsi|mp)\d+$/.test(k)) {
+            const [stor, rest] = String(v).split(':');
+            const mp = /mp=([^,]+)/.exec(rest || '');
+            g.extra = [...(g.extra || []), { slot: k, storage: stor, size: parseInt(rest, 10) || 8, mp: mp ? mp[1] : '', n: (g.extra || []).length + 1 }];
+          }
+        }
         return null;
       }
       if (rest[2] === 'status' && method === 'POST') {

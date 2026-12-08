@@ -452,13 +452,15 @@ export function Guest({ node, kind, vmid }) {
                 ['summary', 'Summary'],
                 ['snapshots', 'Snapshots'],
                 ['backups', 'Backups'],
-                ['settings', 'Settings'],
+                ['settings', 'Resources & disks'],
+                ['options', 'Options'],
               ]}
             />
             {tab === 'summary' && <GuestSummary g={g} cfg={cfg} base={base} />}
             {tab === 'snapshots' && <GuestSnapshots g={g} base={base} />}
             {tab === 'backups' && <GuestBackups g={g} />}
             {tab === 'settings' && <GuestSettings g={g} cfg={cfg} base={base} reload={st.reload} />}
+            {tab === 'options' && <GuestOptions g={g} cfg={cfg} base={base} reload={st.reload} />}
           </>
         )}
       </Loading>
@@ -619,20 +621,35 @@ function GuestBackups({ g }) {
   );
 }
 
+// "local-lvm:vm-101-disk-0,iothread=1,size=16G" -> { storage, volume, size, opts }
+function parseDisk(slot, value) {
+  const [vol, ...rest] = String(value).split(',');
+  const opts = Object.fromEntries(rest.map((kv) => { const k = kv.indexOf('='); return k < 0 ? [kv, true] : [kv.slice(0, k), kv.slice(k + 1)]; }));
+  const c = vol.indexOf(':');
+  const kind = /^(rootfs)$/.test(slot) ? 'System disk' : /^mp\d+$/.test(slot) ? 'Extra storage' : /^efidisk/.test(slot) ? 'Firmware settings' : /^tpmstate/.test(slot) ? 'Security chip (TPM)' : /^unused/.test(slot) ? 'Detached disk' : 'Disk';
+  return { slot, storage: c > 0 ? vol.slice(0, c) : '', volume: c > 0 ? vol.slice(c + 1) : vol, size: opts.size || '', mp: opts.mp || '', kind, cdrom: opts.media === 'cdrom', passthrough: c < 0 || vol.startsWith('/') };
+}
+
 function GuestSettings({ g, cfg, base, reload }) {
   const ui = useUI();
   const isCt = g.type === 'lxc';
+  const name = g.name || g.vmid;
+
   const edit = async () => {
     const fields = [
       { name: 'name', label: isCt ? 'Hostname' : 'Name', value: (isCt ? cfg.hostname : cfg.name) || '', required: true },
-      { name: 'cores', label: 'Processor cores', type: 'number', min: 1, value: cfg.cores || 1, required: true },
+      { name: 'cores', label: 'Processor cores', type: 'number', min: 1, value: cfg.cores || 1, required: true, help: isCt ? undefined : cfg.sockets > 1 ? `This machine has ${cfg.sockets} processor sockets, so it sees ${cfg.sockets} x this number.` : undefined },
+      { name: 'cpulimit', label: 'Processor limit (optional)', type: 'number', min: 0, value: cfg.cpulimit || '', placeholder: 'No limit', help: 'How many cores worth of processor time it may use in total. 0.5 means half of one core. Leave empty for no limit.' },
       { name: 'memory', label: 'Memory (MB)', type: 'number', min: 16, value: parseInt(cfg.memory, 10) || 512, required: true, help: '1024 MB is 1 GB.' },
     ];
-    if (isCt) fields.push({ name: 'swap', label: 'Swap (MB)', type: 'number', min: 0, value: cfg.swap ?? 0 });
+    if (isCt) fields.push({ name: 'swap', label: 'Swap (MB)', type: 'number', min: 0, value: cfg.swap ?? 0, help: 'Disk space used as overflow memory. 0 switches it off.' });
+    else fields.push({ name: 'balloon', label: 'Minimum memory (MB, optional)', type: 'number', min: 0, value: cfg.balloon || '', placeholder: 'Same as memory', help: 'If set lower than Memory, Proxmox may take memory back from the machine down to this amount when the host runs short.' });
     fields.push({ name: 'onboot', type: 'checkbox', label: 'Start automatically when the host boots', value: !!Number(cfg.onboot) });
-    const v = await ui.ask({ title: `Settings for ${g.name || g.vmid}`, body: isCt ? 'Container changes apply straight away.' : 'Core and memory changes on a running virtual machine apply after its next full shutdown and start.', fields });
+    const v = await ui.ask({ title: `Resources for ${name}`, body: isCt ? 'Container changes apply straight away.' : 'Core and memory changes on a running virtual machine apply after its next full shutdown and start.', fields });
     if (!v) return;
     const body = { cores: Number(v.cores), onboot: v.onboot ? 1 : 0 };
+    const del = [];
+    if (v.cpulimit === '' || Number(v.cpulimit) === 0) { if (cfg.cpulimit) del.push('cpulimit'); } else body.cpulimit = Number(v.cpulimit);
     if (isCt) {
       body.hostname = v.name.trim();
       body.memory = Number(v.memory);
@@ -640,32 +657,227 @@ function GuestSettings({ g, cfg, base, reload }) {
     } else {
       body.name = v.name.trim();
       body.memory = String(v.memory);
+      if (v.balloon === '') { if (cfg.balloon != null) del.push('balloon'); } else body.balloon = Math.min(Number(v.balloon), Number(v.memory));
     }
-    await ui.act(() => pve.put(`${base}/config`, body), 'Settings saved');
+    if (del.length) body.delete = del.join(',');
+    await ui.act(() => pve.put(`${base}/config`, body), 'Resources saved');
     reload();
   };
+
+  const disks = Object.entries(cfg).filter(([k]) => /^(rootfs|mp\d+|scsi\d+|virtio\d+|sata\d+|ide\d+|efidisk\d+|tpmstate\d+|unused\d+)$/.test(k)).map(([k, v]) => parseDisk(k, v)).filter((d) => !d.cdrom);
+  const growable = (d) => !d.passthrough && !/^(efidisk|tpmstate|unused)/.test(d.slot);
+
+  const grow = async (d) => {
+    const v = await ui.ask({
+      title: `Make ${d.slot} of ${name} bigger`,
+      body: `It is ${d.size || 'an unknown size'} now. Disks can only grow, never shrink, so add what you need rather than a lot extra.`,
+      fields: [{ name: 'add', label: 'Add how many GB', type: 'number', min: 1, required: true, value: 8, help: isCt ? 'The container sees the extra space right away.' : 'The virtual machine sees a bigger disk, but the system inside it still has to extend its partition and filesystem to use the new space.' }],
+      action: 'Grow disk',
+    });
+    if (!v) return;
+    const add = Math.floor(Number(v.add));
+    if (!(add >= 1)) return ui.toast('Enter a whole number of GB, 1 or more.', 'bad');
+    const ok = await ui.confirm({ title: `Add ${add} GB to ${d.slot}?`, body: `${d.slot} on ${d.storage} grows from ${d.size || '?'} by ${add} GB.`, warning: 'This cannot be undone: a disk cannot be made smaller again.', action: `Add ${add} GB` });
+    if (!ok) return;
+    await ui.act(async () => waitTask(g.node, await pve.put(`${base}/resize`, { disk: d.slot, size: `+${add}G` }), 300000), `${d.slot} is now ${add} GB bigger`);
+    reload();
+  };
+  const move = async (d) => {
+    let cx;
+    try {
+      cx = await createContext(ui);
+    } catch (e) {
+      return ui.toast(e.message, 'bad');
+    }
+    const targets = cx.diskOptions(isCt ? 'rootdir' : 'images').filter(([st]) => st !== d.storage);
+    if (!targets.length) return ui.toast('There is no other storage on this host that can hold this disk.', 'bad');
+    const v = await ui.ask({
+      title: `Move ${d.slot} of ${name} to other storage`,
+      body: `It is on ${d.storage} now. Proxmox copies it to the storage you pick.${!isCt && g.status === 'running' ? ' The virtual machine keeps running while it copies.' : ''}`,
+      fields: [
+        { name: 'storage', label: 'Move it to', type: 'select', value: targets[0][0], options: targets },
+        { name: 'delete', type: 'checkbox', label: 'Remove the original after a successful copy', value: true, help: 'If you leave this off, the old copy stays as a detached disk that still takes up space.' },
+      ],
+      action: 'Move disk',
+    });
+    if (!v) return;
+    if (isCt && g.status === 'running') return ui.toast('Shut the container down first: its disks can only be moved while it is stopped.', 'bad');
+    await ui.act(() => (isCt ? pve.post(`${base}/move_volume`, { volume: d.slot, storage: v.storage, delete: v.delete ? 1 : 0 }) : pve.post(`${base}/move_disk`, { disk: d.slot, storage: v.storage, delete: v.delete ? 1 : 0 })), 'Move started. Follow it under Activity; big disks take a while.');
+    setTimeout(reload, 2500);
+  };
+  const add = async () => {
+    let cx;
+    try {
+      cx = await createContext(ui);
+    } catch (e) {
+      return ui.toast(e.message, 'bad');
+    }
+    const targets = cx.diskOptions(isCt ? 'rootdir' : 'images');
+    if (!targets.length) return ui.toast('No storage on this host can hold a new disk.', 'bad');
+    const fields = [
+      { name: 'size', label: 'Size (GB)', type: 'number', min: 1, required: true, value: 32 },
+      { name: 'storage', label: 'Keep it on', type: 'select', value: targets[0][0], options: targets },
+    ];
+    if (isCt) fields.push({ name: 'mp', label: 'Where it appears inside the container', required: true, value: '/mnt/data', help: 'A folder path. The container sees the new space there.' });
+    const v = await ui.ask({ title: `Add a disk to ${name}`, body: isCt ? 'Adds extra storage to the container, separate from its system disk.' : 'Adds a second, empty disk. The system inside the virtual machine still has to format it before use.', fields, action: 'Add disk' });
+    if (!v) return;
+    const size = Math.floor(Number(v.size));
+    if (!(size >= 1)) return ui.toast('Enter a whole number of GB, 1 or more.', 'bad');
+    const used = new Set(Object.keys(cfg));
+    let slot = null;
+    for (let n = 0; n < 30 && !slot; n++) if (!used.has(isCt ? `mp${n}` : `scsi${n}`)) slot = isCt ? `mp${n}` : `scsi${n}`;
+    if (!slot) return ui.toast('This machine has no free disk slot left.', 'bad');
+    if (isCt && !/^\/[\w./-]+$/.test(v.mp.trim())) return ui.toast('The path must start with / and contain no spaces.', 'bad');
+    const value = isCt ? `${v.storage}:${size},mp=${v.mp.trim()}` : `${v.storage}:${size},discard=on,iothread=1`;
+    await ui.act(() => pve.put(`${base}/config`, { [slot]: value }), `Added a ${size} GB disk as ${slot}`);
+    reload();
+  };
+
   const nets = Object.entries(cfg).filter(([k]) => /^net\d+$/.test(k));
-  const disks = Object.entries(cfg).filter(([k, v]) => /^(rootfs|mp\d+|scsi\d+|virtio\d+|sata\d+|ide\d+|efidisk\d+)$/.test(k) && !/media=cdrom/.test(String(v)));
   return (
     <>
-      <Section title="Basics" actions={<Btn kind="primary" onClick={edit}>Edit</Btn>}>
+      <Section title="Processor and memory" actions={<Btn kind="primary" onClick={edit}>Change</Btn>}>
         <Facts
           items={[
             [isCt ? 'Hostname' : 'Name', isCt ? cfg.hostname : cfg.name],
-            ['Processor cores', cfg.cores],
+            ['Processor cores', cfg.sockets > 1 ? `${cfg.cores} x ${cfg.sockets} sockets` : cfg.cores],
+            ['Processor limit', cfg.cpulimit ? `${cfg.cpulimit} cores worth` : 'None'],
             ['Memory', cfg.memory ? `${parseInt(cfg.memory, 10)} MB` : null],
-            isCt ? ['Swap', cfg.swap != null ? `${cfg.swap} MB` : null] : null,
+            isCt ? ['Swap', cfg.swap != null ? `${cfg.swap} MB` : null] : ['Minimum memory', cfg.balloon ? `${cfg.balloon} MB` : 'Same as memory'],
             ['Starts when the host boots', Number(cfg.onboot) ? 'Yes' : 'No'],
           ]}
         />
       </Section>
-      <Section title="Disks" hint="Shown for reference. Resizing and adding disks is not in Tandem yet.">
-        <Table rows={disks} rowKey={(d) => d[0]} empty="No disks" cols={[{ key: 'k', head: 'Slot', cls: 'name', cell: (d) => d[0] }, { key: 'v', head: 'Definition', cls: 'mono', cell: (d) => String(d[1]) }]} />
+      <Section title="Disks" hint="Grow a disk when it runs out of room, move it to different storage, or add another one. Disks can never be made smaller." actions={<Btn onClick={add}>Add disk</Btn>}>
+        {isCt && g.maxdisk > 0 && g.status === 'running' && (
+          <div className="panel" style={{ marginBottom: 12 }}>
+            <Meter label="System disk in use" metric="disk" value={pct(g.disk, g.maxdisk)} text={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} />
+          </div>
+        )}
+        <Table
+          rows={disks}
+          rowKey={(d) => d.slot}
+          empty="No disks"
+          onContext={(d, e) => ui.menu(e, [growable(d) && { label: 'Make bigger', onClick: () => grow(d) }, !d.passthrough && !/^unused/.test(d.slot) && { label: 'Move to other storage', onClick: () => move(d) }])}
+          cols={[
+            { key: 'slot', head: 'Disk', cls: 'name', cell: (d) => (<>{d.kind}<span className="sub">{d.slot}{d.mp ? ` · appears at ${d.mp}` : ''}</span></>) },
+            { key: 'size', head: 'Size', cls: 'num', cell: (d) => (d.size ? d.size.replace(/([KMGT])$/, ' $1B') : '-') },
+            { key: 'storage', head: 'Stored on', cell: (d) => (d.passthrough ? <span className="muted">Passed through from the host</span> : d.storage) },
+            { key: 'vol', head: 'Volume', cls: 'mono', cell: (d) => d.volume },
+            {
+              key: 'act', head: '', right: true,
+              cell: (d) => (
+                <div className="row-actions">
+                  {growable(d) && <Btn sm onClick={() => grow(d)}>Make bigger</Btn>}
+                  {!d.passthrough && !/^unused/.test(d.slot) && <Btn sm onClick={() => move(d)}>Move</Btn>}
+                </div>
+              ),
+            },
+          ]}
+        />
       </Section>
       <Section title="Network" hint="Shown for reference.">
         <Table rows={nets} rowKey={(d) => d[0]} empty="No network cards" cols={[{ key: 'k', head: 'Card', cls: 'name', cell: (d) => d[0] }, { key: 'v', head: 'Definition', cls: 'mono', cell: (d) => String(d[1]) }]} />
       </Section>
     </>
+  );
+}
+
+const kv = (str) => Object.fromEntries(String(str || '').split(',').filter(Boolean).map((p) => { const k = p.indexOf('='); return k < 0 ? [p, '1'] : [p.slice(0, k), p.slice(k + 1)]; }));
+const yes = (v) => (Number(v) ? 'Yes' : 'No');
+
+function GuestOptions({ g, cfg, base, reload }) {
+  const ui = useUI();
+  const isCt = g.type === 'lxc';
+  const name = g.name || g.vmid;
+  const startup = kv(cfg.startup);
+  const features = kv(cfg.features);
+  const agentOn = /(^1$|enabled=1)/.test(String(cfg.agent || ''));
+
+  const edit = async () => {
+    const fields = [
+      { name: 'onboot', type: 'checkbox', label: 'Start at boot', value: !!Number(cfg.onboot), help: 'Start this automatically whenever the Proxmox host starts.' },
+      { name: 'order', label: 'Start order (optional)', type: 'number', min: 0, value: startup.order && startup.order !== 'any' ? startup.order : '', placeholder: 'Any', help: 'Lower numbers start first and shut down last. Leave empty if the order does not matter.' },
+      { name: 'up', label: 'Wait after starting (seconds, optional)', type: 'number', min: 0, value: startup.up || '', placeholder: 'No wait', help: 'How long Proxmox waits after starting this one before starting the next.' },
+      { name: 'protection', type: 'checkbox', label: 'Protection', value: !!Number(cfg.protection), help: 'Blocks deleting it or removing its disks until you switch this off again.' },
+    ];
+    if (isCt) {
+      fields.push(
+        { name: 'nesting', type: 'checkbox', label: 'Nesting', value: features.nesting === '1', help: 'Needed to run Docker or other containers inside this container.' },
+        { name: 'keyctl', type: 'checkbox', label: 'Keyctl', value: features.keyctl === '1', help: 'Needed by Docker in unprivileged containers.' },
+        { name: 'fuse', type: 'checkbox', label: 'FUSE', value: features.fuse === '1', help: 'Lets programs inside mount their own filesystems (rclone, AppImage, and similar).' }
+      );
+    } else {
+      fields.push(
+        { name: 'agent', type: 'checkbox', label: 'QEMU guest agent', value: agentOn, help: 'Turn on if the guest agent is installed inside the machine. It gives clean shutdowns, IP addresses and consistent backups.' },
+        { name: 'ostype', label: 'Operating system type', type: 'select', value: cfg.ostype || 'other', options: Object.entries(OS_WORDS) }
+      );
+    }
+    fields.push(
+      { name: 'tags', label: 'Tags (optional)', value: String(cfg.tags || '').replace(/;/g, ', '), placeholder: 'media, test', help: 'Separate with commas.' },
+      { name: 'description', label: 'Notes (optional)', value: cfg.description || '' }
+    );
+    const v = await ui.ask({ title: `Options for ${name}`, body: isCt ? 'Feature changes take effect the next time the container starts.' : 'Guest agent and system type changes take effect after the next full shutdown and start.', fields });
+    if (!v) return;
+    const body = { onboot: v.onboot ? 1 : 0, protection: v.protection ? 1 : 0 };
+    const del = [];
+    const st = { ...startup };
+    if (v.order === '') delete st.order; else st.order = String(Math.floor(Number(v.order)));
+    if (v.up === '') delete st.up; else st.up = String(Math.floor(Number(v.up)));
+    const stStr = Object.entries(st).filter(([, x]) => x !== 'any').map(([k, x]) => `${k}=${x}`).join(',');
+    if (stStr) body.startup = stStr; else if (cfg.startup) del.push('startup');
+    if (isCt) {
+      const f = { ...features };
+      for (const k of ['nesting', 'keyctl', 'fuse']) { if (v[k]) f[k] = '1'; else delete f[k]; }
+      const fStr = Object.entries(f).map(([k, x]) => `${k}=${x}`).join(',');
+      if (fStr !== String(cfg.features || '')) { if (fStr) body.features = fStr; else del.push('features'); }
+    } else {
+      if (v.agent !== agentOn) body.agent = v.agent ? '1' : '0';
+      if (v.ostype !== (cfg.ostype || 'other')) body.ostype = v.ostype;
+    }
+    const tags = v.tags.split(/[,;\s]+/).map((t) => t.trim()).filter(Boolean).join(';');
+    if (tags !== String(cfg.tags || '')) { if (tags) body.tags = tags; else del.push('tags'); }
+    if ((v.description || '') !== (cfg.description || '')) { if (v.description) body.description = v.description; else del.push('description'); }
+    if (del.length) body.delete = del.join(',');
+    await ui.act(() => pve.put(`${base}/config`, body), 'Options saved');
+    reload();
+  };
+
+  const rows = [
+    ['Start at boot', yes(cfg.onboot)],
+    ['Start and shutdown order', startup.order && startup.order !== 'any' ? `Position ${startup.order}${startup.up ? `, then wait ${startup.up}s` : ''}` : startup.up ? `Any order, then wait ${startup.up}s` : 'Any order'],
+    ['Protection', Number(cfg.protection) ? 'On: cannot be deleted' : 'Off'],
+    ['Operating system type', OS_WORDS[cfg.ostype] || cfg.ostype || '-'],
+    ...(isCt
+      ? [
+          ['Features', Object.keys(features).length ? Object.entries(features).filter(([, x]) => x === '1').map(([k]) => ({ nesting: 'Nesting', keyctl: 'Keyctl', fuse: 'FUSE', mknod: 'Create device nodes' }[k] || k)).join(', ') || 'None' : 'None'],
+          ['Unprivileged container', yes(cfg.unprivileged), 'Fixed when the container was created'],
+          ['Architecture', cfg.arch || '-', 'Fixed'],
+          ['Console mode', cfg.cmode || 'tty'],
+          ['Terminals (TTY count)', cfg.tty != null ? cfg.tty : 2],
+        ]
+      : [
+          ['QEMU guest agent', agentOn ? 'Enabled' : 'Disabled'],
+          ['Boot order', cfg.boot ? String(cfg.boot).replace(/^order=/, '').replace(/;/g, ', ') : 'Default'],
+          ['Firmware', cfg.bios === 'ovmf' ? 'UEFI (OVMF)' : 'BIOS (SeaBIOS)'],
+          ['Machine type', cfg.machine || 'Default (i440fx)'],
+          ['Disk controller', cfg.scsihw || 'Default'],
+          ['Processor type', cfg.cpu || 'Default'],
+        ]),
+    ['Tags', cfg.tags ? String(cfg.tags).replace(/;/g, ', ') : 'None'],
+    ['Notes', cfg.description || 'None'],
+  ];
+  return (
+    <Section title="Options" hint="How Proxmox treats this machine. The grayed notes mark things that cannot be changed after creation." actions={<Btn kind="primary" onClick={edit}>Change</Btn>}>
+      <Table
+        rows={rows}
+        rowKey={(r) => r[0]}
+        cols={[
+          { key: 'k', head: 'Option', cls: 'name', width: '34%', cell: (r) => r[0] },
+          { key: 'v', head: 'Value', cell: (r) => (<span style={{ whiteSpace: 'pre-wrap' }}>{String(r[1])}{r[2] && <span className="sub">{r[2]}</span>}</span>) },
+        ]}
+      />
+    </Section>
   );
 }
 
@@ -782,7 +994,7 @@ export function Backups() {
 /* ---------- Tasks ---------- */
 
 const TASK_WORDS = {
-  vzdump: 'Backup', qmstart: 'Start VM', qmstop: 'Stop VM', qmshutdown: 'Shut down VM', qmreboot: 'Restart VM', qmsnapshot: 'Snapshot VM', qmrollback: 'Roll back VM', qmdelsnapshot: 'Delete VM snapshot', qmdestroy: 'Delete VM', qmcreate: 'Create VM', qmrestore: 'Restore VM',
+  resize: 'Grow disk', qmmove: 'Move disk', move_volume: 'Move disk', vzdump: 'Backup', qmstart: 'Start VM', qmstop: 'Stop VM', qmshutdown: 'Shut down VM', qmreboot: 'Restart VM', qmsnapshot: 'Snapshot VM', qmrollback: 'Roll back VM', qmdelsnapshot: 'Delete VM snapshot', qmdestroy: 'Delete VM', qmcreate: 'Create VM', qmrestore: 'Restore VM',
   vzstart: 'Start container', vzstop: 'Stop container', vzshutdown: 'Shut down container', vzreboot: 'Restart container', vzsnapshot: 'Snapshot container', vzrollback: 'Roll back container', vzdelsnapshot: 'Delete container snapshot', vzdestroy: 'Delete container', vzcreate: 'Create container', vzrestore: 'Restore container',
   aptupdate: 'Check for updates', startall: 'Start all at boot', stopall: 'Stop all', vncproxy: 'Console opened', termproxy: 'Console opened', vncshell: 'Shell opened', srvrestart: 'Restart service', imgdel: 'Delete file', download: 'Download', garbage_collection: 'Garbage collection',
 };

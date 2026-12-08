@@ -16,7 +16,10 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 - Virtual machines and containers: **create new ones** (guided form, sensible defaults for Linux
   and Windows), start, shut down, restart, force stop, delete, open console in Proxmox
 - Snapshots: take, roll back, delete. Backups: list, back up now
-- Settings: name, cores, memory, swap, start at boot
+- Resources and disks: cores, processor limit, memory, minimum memory, swap, start at boot;
+  grow a disk, move it to other storage, add a disk
+- Options: start at boot, start order and delay, protection, container features (nesting,
+  keyctl, FUSE), guest agent, system type, tags, notes
 - Storage and its contents, backup schedules (on/off), activity log with full task output
 - Host: load, pending updates with their changelogs, one click into Proxmox's upgrade console,
   a reminder when a restart is needed to finish a kernel update, services, restart / shut down
@@ -147,7 +150,7 @@ anyone who can open Tandem as someone who can read them.
 
 ## Not yet
 
-Restoring backups, built-in consoles (Tandem links to the Proxmox console), disk/network edits, installing Proxmox updates without leaving Tandem (Proxmox has no API
+Restoring backups, graphical VM consoles (Tandem links to the Proxmox one), shrinking or removing disks, network card edits, installing Proxmox updates without leaving Tandem (Proxmox has no API
 for it, only its upgrade console), installing apps, editing compose files and updating container images, creating TrueNAS VMs/containers, users and permissions, pool creation and disk
 replacement, certificates, network settings. Use the native UI for those for now.
 
