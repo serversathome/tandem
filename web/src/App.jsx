@@ -199,13 +199,13 @@ const hostOf = (url) => {
 function NavGroup({ cls, title, sub, items, route }) {
   return (
     <div className={`nav-group ${cls}`}>
-      <div className="nav-head">
+      <a className={`nav-head ${items.some(([href]) => navOn(href, route)) ? 'on' : ''}`} href={`#${items[0][0]}`} title={title}>
         <span className="plat-badge">{PLATFORM_ICON[cls]}</span>
         <span className="plat-name">
           <b>{title}</b>
           {sub && <i>{sub}</i>}
         </span>
-      </div>
+      </a>
       <nav className="nav">
         {items.map(([href, label, icon]) => (
           <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''} title={label}>
@@ -274,11 +274,13 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
     if (m) m.scrollTop = 0;
   }, [route]);
   const hasBar = ['gnome', 'macos', 'xp', 'terminal'].includes(skin);
+  // UniFi layout: the icon rail picks the section, a second sidebar lists its pages by name.
+  const sideGroup = skin === 'unifi' ? groups.find((g) => g.items.some(([href]) => navOn(href, route))) : null;
 
   return (
       <div className="desk">
         <TopChrome skin={skin} title={title} section={section} openTheme={openTheme} />
-        <div className="shell">
+        <div className={`shell ${sideGroup ? 'has-side' : ''}`}>
           {hasBar && <div className="winhead"><WindowBar skin={skin} title={title} section={section} route={route} /></div>}
           <aside className="rail">
             <a className="brand" href="#/" style={{ textDecoration: 'none' }}>
@@ -308,6 +310,17 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
               )}
             </div>
           </aside>
+          {sideGroup && (
+            <aside className="u-side" aria-label={`${sideGroup.title} pages`}>
+              <div className="u-side-head">{sideGroup.title}<i>{hostOf(sideGroup.prefix === '/pve' ? status.proxmox.url : status.truenas.url)}</i></div>
+              {sideGroup.items.map(([href, label, icon]) => (
+                <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''}>
+                  <Ico name={icon} size={16} />
+                  <span>{label}</span>
+                </a>
+              ))}
+            </aside>
+          )}
           <main className="main">
             {status.demo && (
               <div className="banner">
