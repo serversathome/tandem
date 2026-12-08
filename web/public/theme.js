@@ -7,4 +7,7 @@
   var qp = new URLSearchParams(location.search).get('palette');
   if (qp) localStorage.setItem('tandem-palette', qp);
   document.documentElement.dataset.palette = localStorage.getItem('tandem-palette') || 'health';
+  var qs = new URLSearchParams(location.search).get('skin');
+  if (qs) localStorage.setItem('tandem-skin', qs);
+  document.documentElement.dataset.skin = localStorage.getItem('tandem-skin') || 'glass';
 })();

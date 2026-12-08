@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getStatus } from './api.js';
 import { useHashRoute } from './hooks.js';
-import { UIProvider } from './ui.jsx';
+import { UIProvider, useUI } from './ui.jsx';
 import { StatusCtx } from './ctx.js';
 import Overview from './pages/Overview.jsx';
 import * as P from './pages/pve.jsx';
@@ -68,52 +68,111 @@ function resolve(route) {
   );
 }
 
-function ThemeToggle() {
-  const [theme, setTheme] = useState(() => localStorage.getItem('tandem-theme') || 'auto');
-  useEffect(() => {
-    if (theme === 'auto') {
-      delete document.documentElement.dataset.theme;
+const SKINS = [
+  { id: 'glass', name: 'Glass', note: 'The Tandem original', pal: 'health', l: ['#f6f2ec', '#ffffff', '#e8651a', '#191512'], d: ['#0e0d0c', '#221f1c', '#ff7e3c', '#f6f2ec'] },
+  { id: 'unifi', name: 'Network console', note: 'In the style of UniFi', pal: 'ember', l: ['#f4f5f6', '#ffffff', '#006fff', '#1c1e21'], d: ['#0e0f10', '#18191b', '#4797ff', '#f4f5f6'] },
+  { id: 'gnome', name: 'Adwaita', note: 'In the style of GNOME', pal: 'ember', l: ['#ebebeb', '#ffffff', '#3584e4', '#222226'], d: ['#303030', '#3a3a3a', '#3584e4', '#ffffff'] },
+  { id: 'macos', name: 'Aqua', note: 'In the style of macOS', pal: 'ember', l: ['#e4e4e6', '#ffffff', '#007aff', '#1d1d1f'], d: ['#2c2c2e', '#323235', '#0a84ff', '#f2f2f2'] },
+  { id: 'xp', name: 'Luna', note: 'In the style of Windows XP', pal: 'ember', l: ['#6f8fe0', '#ffffff', '#2ed02e', '#000000'], d: ['#1c3466', '#3a3f4b', '#2ed02e', '#f1f1f1'] },
+  { id: 'terminal', name: 'Terminal', note: 'Green phosphor, all monospace', pal: 'ember', l: ['#eef0e6', '#f7f8f0', '#0a7a2e', '#0f2a0f'], d: ['#030603', '#060b06', '#4dff88', '#4dff88'] },
+  { id: 'nord', name: 'Nord', note: 'Cool arctic blue-grays', pal: 'ember', l: ['#e5e9f0', '#ffffff', '#5e81ac', '#2e3440'], d: ['#292e39', '#3b4252', '#88c0d0', '#eceff4'] },
+  { id: 'contrast', name: 'High contrast', note: 'Largest text, strongest outlines', pal: 'ember', l: ['#ffffff', '#ffffff', '#0037da', '#000000'], d: ['#000000', '#000000', '#ffe600', '#ffffff'] },
+];
+const PALETTES = [
+  { id: 'health', name: 'By health level', note: 'Gauges go green, yellow, orange, red as they fill. Proxmox orange, TrueNAS blue.', dots: ['#4fd18b', '#d6dc54', '#ff9a3c', '#ff5d5d'] },
+  { id: 'signal', name: 'By measurement', note: 'Processor, memory, storage and network each keep one color.', dots: ['#4c9bf5', '#a08bff', '#2fd0b5', '#f472b6'] },
+  { id: 'platform', name: 'By platform', note: 'Everything Proxmox is orange, everything TrueNAS is blue.', dots: ['#ff7e3c', '#ffae83', '#38bdf8', '#8ad8fb'] },
+  { id: 'ember', name: 'Theme accent only', note: 'One accent color from the theme. Truest to each theme\'s look.', dots: ['var(--accent)', 'var(--accent-2)', 'var(--muted)', 'var(--rule-strong)'] },
+];
+const MODES = [['light', 'Light'], ['auto', 'Match my device'], ['dark', 'Dark']];
+
+function ThemePanel() {
+  const root = document.documentElement;
+  const [skin, setSkin] = useState(() => localStorage.getItem('tandem-skin') || 'glass');
+  const [pal, setPal] = useState(() => localStorage.getItem('tandem-palette') || 'health');
+  const [mode, setMode] = useState(() => localStorage.getItem('tandem-theme') || 'auto');
+  const isDark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const applyPal = (id) => {
+    setPal(id);
+    root.dataset.palette = id;
+    localStorage.setItem('tandem-palette', id);
+  };
+  const applySkin = (s) => {
+    setSkin(s.id);
+    root.dataset.skin = s.id;
+    localStorage.setItem('tandem-skin', s.id);
+    applyPal(s.pal); // each theme starts with the colors that suit it; change them below
+  };
+  const applyMode = (id) => {
+    setMode(id);
+    if (id === 'auto') {
+      delete root.dataset.theme;
       localStorage.removeItem('tandem-theme');
     } else {
-      document.documentElement.dataset.theme = theme;
-      localStorage.setItem('tandem-theme', theme);
+      root.dataset.theme = id;
+      localStorage.setItem('tandem-theme', id);
     }
-  }, [theme]);
+  };
   return (
-    <div className="theme-toggle" role="group" aria-label="Color theme">
-      {[
-        ['light', 'Light'],
-        ['auto', 'Auto'],
-        ['dark', 'Dark'],
-      ].map(([id, label]) => (
-        <button key={id} type="button" aria-pressed={theme === id} onClick={() => setTheme(id)}>
-          {label}
-        </button>
-      ))}
+    <div>
+      <div className="theme-section" style={{ marginTop: 6 }}>
+        <div className="panel-title">Theme</div>
+        <div className="skin-grid">
+          {SKINS.map((s) => {
+            const c = isDark ? s.d : s.l;
+            return (
+              <button key={s.id} type="button" className="skin-card" aria-pressed={skin === s.id} onClick={() => applySkin(s)}>
+                <span className="skin-prev" style={{ background: c[0] }} aria-hidden="true">
+                  <span className="side">
+                    <i className="on" style={{ background: c[2] }} />
+                    <i style={{ background: c[3] }} />
+                    <i style={{ background: c[3] }} />
+                  </span>
+                  <span className="body" style={{ background: c[0] }}>
+                    <span className="card" style={{ background: c[1], boxShadow: `0 0 0 1px ${c[3]}22` }}><i style={{ background: c[2] }} /></span>
+                    <span className="btnp" style={{ background: c[2] }} />
+                  </span>
+                </span>
+                <span className="skin-name">{s.name}</span>
+                <span className="skin-note">{s.note}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="theme-section">
+        <div className="panel-title">Light or dark</div>
+        <div className="seg" role="group" aria-label="Light or dark">
+          {MODES.map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={mode === id} onClick={() => applyMode(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="theme-section">
+        <div className="panel-title">Colors for gauges and graphs</div>
+        <div className="opt-list">
+          {PALETTES.map((p) => (
+            <button key={p.id} type="button" className="opt" aria-pressed={pal === p.id} onClick={() => applyPal(p.id)}>
+              <b>{p.name}</b>
+              <span>{p.note}</span>
+              <span className="dots" aria-hidden="true">{p.dots.map((d, k) => <i key={k} style={{ background: d }} />)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
 
-const PALETTES = [
-  ['health', 'Colors: by health level'],
-  ['signal', 'Colors: by measurement'],
-  ['platform', 'Colors: by platform'],
-  ['ember', 'Colors: ember only'],
-];
-function PalettePick() {
-  const [pal, setPal] = useState(() => localStorage.getItem('tandem-palette') || 'health');
-  useEffect(() => {
-    document.documentElement.dataset.palette = pal;
-    localStorage.setItem('tandem-palette', pal);
-  }, [pal]);
+function ThemeButton() {
+  const ui = useUI();
   return (
-    <select className="palette-pick" value={pal} onChange={(e) => setPal(e.target.value)} aria-label="Color palette">
-      {PALETTES.map(([id, label]) => (
-        <option key={id} value={id}>
-          {label}
-        </option>
-      ))}
-    </select>
+    <button type="button" className="btn sm theme-btn" onClick={() => ui.view({ title: 'Appearance', content: <ThemePanel /> })}>
+      <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M10 2.5a7.5 7.5 0 100 15c1 0 1.6-.7 1.6-1.5 0-.9-.7-1.2-.7-2 0-.8.7-1.4 1.6-1.4h1.8c1.8 0 3.2-1.4 3.2-3.3C17.500 5.500 14.200 2.500 10 2.500z" fill="none" stroke="currentColor" strokeWidth="1.6" /><circle cx="6.500" cy="9" r="1.100" fill="currentColor" /><circle cx="9" cy="6" r="1.100" fill="currentColor" /><circle cx="13" cy="6.500" r="1.100" fill="currentColor" /></svg>
+      Theme
+    </button>
   );
 }
 
@@ -205,8 +264,7 @@ export default function App() {
             {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={hostOf(status.truenas.url)} items={tnNav} route={route} />}
             {!hasTn && hasDocker && <NavGroup cls="tn" title="Docker" items={[['/docker', 'Apps']]} route={route} />}
             <div className="rail-foot">
-              <PalettePick />
-              <ThemeToggle />
+              <ThemeButton />
               {status.update && status.update.available ? (
                 <a className="update-pill" href={status.update.url || '#'} target="_blank" rel="noreferrer noopener" title={`You are running ${status.version}. Open the release page.`}>
                   Update to {status.update.latest}

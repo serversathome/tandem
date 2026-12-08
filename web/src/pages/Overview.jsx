@@ -82,9 +82,9 @@ function ProxmoxHost() {
           <Status tone={d.nodes.every((n) => n.status === 'online') ? 'good' : 'bad'}>{d.nodes.every((n) => n.status === 'online') ? 'Online' : 'Problem'}</Status>
         </div>
         <div className="rings">
-          <Ring label="Processor" value={maxcpu ? (cpu / maxcpu) * 100 : 0} sub={`${maxcpu} threads`} />
-          <Ring label="Memory" value={pct(mem, maxmem)} sub={`${bytes(mem)} / ${bytes(maxmem)}`} />
-          <Ring label="Storage" value={pct(storeUsed, storeTotal)} sub={`${bytes(storeUsed)} / ${bytes(storeTotal)}`} />
+          <Ring label="Processor" size={112} value={maxcpu ? (cpu / maxcpu) * 100 : 0} sub={`${maxcpu} threads`} />
+          <Ring label="Memory" size={112} value={pct(mem, maxmem)} sub={`${bytes(mem)} / ${bytes(maxmem)}`} />
+          <Ring label="Storage" size={112} value={pct(storeUsed, storeTotal)} sub={`${bytes(storeUsed)} / ${bytes(storeTotal)}`} />
         </div>
         <AreaChart title="Processor, last hour" times={rrd.map((x) => x.time * 1000)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: rrd.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} />
         <AreaChart title="Network, last hour" times={rrd.map((x) => x.time * 1000)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: rrd.map((x) => x.netin) }, { name: 'Out', color: 'var(--m-net-out)', values: rrd.map((x) => x.netout) }]} />
@@ -157,9 +157,9 @@ function TrueNASHost() {
           <Status tone={healthy ? 'good' : 'bad'}>{healthy ? 'Healthy' : 'Problem'}</Status>
         </div>
         <div className="rings">
-          {cpuPct != null ? <Ring label="Processor" value={cpuPct} sub={`${d.info.cores} threads`} /> : <Ring label="Load" value={pct(d.info.loadavg ? d.info.loadavg[0] : 0, d.info.cores)} text={d.info.loadavg ? d.info.loadavg[0].toFixed(2) : '-'} sub={`${d.info.cores} threads`} />}
-          {memAvail != null && <Ring label="Memory" value={pct(memTotal - memAvail, memTotal)} sub={`${bytes(memTotal - memAvail)} / ${bytes(memTotal)}`} />}
-          <Ring label="Storage" value={pct(poolUsed, poolTotal)} sub={`${bytes(poolUsed)} / ${bytes(poolTotal)}`} />
+          {cpuPct != null ? <Ring label="Processor" size={112} value={cpuPct} sub={`${d.info.cores} threads`} /> : <Ring label="Load" size={112} value={pct(d.info.loadavg ? d.info.loadavg[0] : 0, d.info.cores)} text={d.info.loadavg ? d.info.loadavg[0].toFixed(2) : '-'} sub={`${d.info.cores} threads`} />}
+          {memAvail != null && <Ring label="Memory" size={112} value={pct(memTotal - memAvail, memTotal)} sub={`${bytes(memTotal - memAvail)} / ${bytes(memTotal)}`} />}
+          <Ring label="Storage" size={112} value={pct(poolUsed, poolTotal)} sub={`${bytes(poolUsed)} / ${bytes(poolTotal)}`} />
         </div>
         <AreaChart title="Processor, live" times={d.hist.map((x) => x.t)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: d.hist.map((x) => x.cpu) }]} />
         <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--m-net-out)', values: d.hist.map((x) => x.tx) }]} />
