@@ -20,18 +20,18 @@ docker run -d --name tandem -p 3040:8080 -e DEMO_MODE=true ghcr.io/serversathome
 
 ## What you get that the native UIs do not give you
 
-| | |
-|---|---|
-| **Both servers on one page**, with one plain-English "needs attention" list | **How they depend on each other**: which Proxmox machines keep their disks on the TrueNAS, and what freezes if the NAS restarts |
-| ![Overview on a phone](docs/screenshots/feat-phone.png) | ![How the two servers depend on each other](docs/screenshots/feat-depends.png) |
-| **Script library for Proxmox**: browse the Proxmox VE Community Scripts (descriptions, categories, most installed, newest) and deploy one in a terminal inside Tandem | **Every app on TrueNAS in one place**: catalog apps and every other container (Dockge, Portainer, plain compose, `docker run`), grouped by stack, with live usage, logs, shell, start / stop / restart |
-| ![Script library](docs/screenshots/feat-scripts.png) | ![Apps: catalog and Docker together](docs/screenshots/feat-apps.png) |
-| **Datasets and folders in one tree**, clearly told apart, with how each dataset is shared | **A file browser for TrueNAS**: walk pools, datasets and folders; create datasets and folders where you are |
-| ![Datasets and folders](docs/screenshots/feat-datasets.png) | ![File browser](docs/screenshots/feat-files.png) |
-| **Disk health (SMART) is back on TrueNAS**: a plain verdict per disk, age, bad-sector counts, self-test history, and buttons to run a short or long test | **New datasets always get permissions on purpose**: TrueNAS's presets, with a simple grid for Unix permissions or the actual access-list entries |
-| ![Disk health](docs/screenshots/feat-smart.png) | ![New dataset with permissions](docs/screenshots/feat-newdataset.png) |
-| **Step-by-step wizards** for new virtual machines and containers, with Windows presets and a review of exactly what is sent | **Consoles without a second login**: a shell into containers and both hosts, and the screen of a virtual machine, inside Tandem |
-| ![New virtual machine wizard](docs/screenshots/feat-vmwizard.png) | ![A container page](docs/screenshots/feat-guest.png) |
+- **Both servers on one page**, with one plain-English "needs attention" list
+- **How they depend on each other**: which Proxmox machines keep their disks on the TrueNAS, and what freezes if the NAS restarts
+- **Script library for Proxmox**: browse the Proxmox VE Community Scripts (descriptions, categories, most installed, newest) and deploy one in a terminal inside Tandem
+- **Every app on TrueNAS in one place**: catalog apps and every other container (Dockge, Portainer, plain compose, `docker run`), grouped by stack, with live usage, logs, shell, start / stop / restart
+- **Datasets and folders in one tree**, clearly told apart, with how each dataset is shared
+- **A file browser for TrueNAS**: walk pools, datasets and folders; create datasets and folders where you are
+- **Disk health (SMART) is back on TrueNAS**: a plain verdict per disk, age, bad-sector counts, self-test history, and buttons to run a short or long test
+- **New datasets always get permissions on purpose**: TrueNAS's presets, with a simple grid for Unix permissions or the actual access-list entries
+- **Step-by-step wizards** for new virtual machines and containers, with Windows presets and a review of exactly what is sent
+- **Consoles without a second login**: a shell into containers and both hosts, and the screen of a virtual machine, inside Tandem
+
+See all of these in [Screenshots](#screenshots), or click around the [live demo](https://tandem.serversatho.me).
 
 More of the same idea:
 
@@ -47,25 +47,7 @@ More of the same idea:
 Tandem ships eight looks, each in light and dark, picked from the Theme button. They are full
 re-skins, not just colors.
 
-| Glass (default) | Glass, light |
-|---|---|
-| ![Glass dark](docs/screenshots/theme-glass-dark.png) | ![Glass light](docs/screenshots/theme-glass-light.png) |
-
-| UniFi-style | UniFi-style, light |
-|---|---|
-| ![UniFi dark](docs/screenshots/theme-unifi-dark.png) | ![UniFi light](docs/screenshots/theme-unifi-light.png) |
-
-| GNOME-style | macOS-style |
-|---|---|
-| ![GNOME](docs/screenshots/theme-gnome-dark.png) | ![macOS](docs/screenshots/theme-macos-light.png) |
-
-| Windows XP-style | Terminal |
-|---|---|
-| ![Windows XP](docs/screenshots/theme-xp-light.png) | ![Terminal](docs/screenshots/theme-terminal-dark.png) |
-
-| Nord | High contrast |
-|---|---|
-| ![Nord](docs/screenshots/theme-nord-dark.png) | ![High contrast](docs/screenshots/theme-contrast-dark.png) |
+All eight are pictured under [Screenshots](#screenshots).
 
 ## Quick start
 
@@ -224,6 +206,47 @@ docker compose -f compose.dev.yaml up --build     # add DEMO_MODE=true to .env f
 `server/` is a small Node service (its only dependency is `ws`). `web/` is React + Vite with
 hand-written CSS and hand-drawn SVG charts (no UI or chart library).
 
+## Screenshots
+
+### Features
+
+| | |
+|---|---|
+| **Overview on a phone** | **How the two servers depend on each other** |
+| ![Overview on a phone](docs/screenshots/feat-phone.png) | ![How the two servers depend on each other](docs/screenshots/feat-depends.png) |
+| **Script library** | **Apps: catalog and Docker together** |
+| ![Script library](docs/screenshots/feat-scripts.png) | ![Apps: catalog and Docker together](docs/screenshots/feat-apps.png) |
+| **Datasets and folders** | **File browser** |
+| ![Datasets and folders](docs/screenshots/feat-datasets.png) | ![File browser](docs/screenshots/feat-files.png) |
+| **Disk health** | **New dataset with permissions** |
+| ![Disk health](docs/screenshots/feat-smart.png) | ![New dataset with permissions](docs/screenshots/feat-newdataset.png) |
+| **New virtual machine wizard** | **A container page** |
+| ![New virtual machine wizard](docs/screenshots/feat-vmwizard.png) | ![A container page](docs/screenshots/feat-guest.png) |
+
+### Themes
+
+
+
+| Glass (default) | Glass, light |
+|---|---|
+| ![Glass dark](docs/screenshots/theme-glass-dark.png) | ![Glass light](docs/screenshots/theme-glass-light.png) |
+
+| UniFi-style | UniFi-style, light |
+|---|---|
+| ![UniFi dark](docs/screenshots/theme-unifi-dark.png) | ![UniFi light](docs/screenshots/theme-unifi-light.png) |
+
+| GNOME-style | macOS-style |
+|---|---|
+| ![GNOME](docs/screenshots/theme-gnome-dark.png) | ![macOS](docs/screenshots/theme-macos-light.png) |
+
+| Windows XP-style | Terminal |
+|---|---|
+| ![Windows XP](docs/screenshots/theme-xp-light.png) | ![Terminal](docs/screenshots/theme-terminal-dark.png) |
+
+| Nord | High contrast |
+|---|---|
+| ![Nord](docs/screenshots/theme-nord-dark.png) | ![High contrast](docs/screenshots/theme-contrast-dark.png) |
+
 ## Credits
 
 - [Proxmox VE Community Scripts](https://community-scripts.org) for the script library's
@@ -231,6 +254,10 @@ hand-written CSS and hand-drawn SVG charts (no UI or chart library).
 - [selfh.st icons](https://selfh.st/icons/) for app icons, [Lucide](https://lucide.dev) for
   two interface icons, [noVNC](https://novnc.com) for the virtual machine screen and
   [xterm.js](https://xtermjs.org) for terminals.
+
+## License
+
+[MIT](LICENSE).
 
 ## Trademarks
 
