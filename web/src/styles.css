@@ -1631,3 +1631,13 @@ a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus);
 :root[data-skin='unifi'] .switch span::after { width: 13px; height: 13px; top: 2px; left: 2px; box-shadow: none; background: light-dark(#ffffff, #dee0e3); }
 :root[data-skin='unifi'] .switch input:checked + span { background: light-dark(#006fff, #2b6fd6); box-shadow: none; }
 :root[data-skin='unifi'] .switch input:checked + span::after { transform: translateX(13px); background: #ffffff; }
+
+/* tree names (datasets, folders, files) never break in the middle of a word */
+@media (min-width: 1081px) {
+  .tree-cell > span:last-child { overflow-wrap: normal; word-break: normal; white-space: nowrap; }
+}
+/* GNOME: a wider content column and tighter rows, so wide tables are not squeezed */
+:root[data-skin='gnome'] .main { max-width: 1280px; }
+:root[data-skin='gnome'] table.t td { padding-top: 9px; padding-bottom: 9px; }
+:root[data-skin='gnome'] table.t .btn.sm { height: 28px; padding: 0 11px; font-size: 13px; }
+:root[data-skin='gnome'] table.t .row-actions { gap: 5px; }
