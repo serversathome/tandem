@@ -1621,3 +1621,13 @@ a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus);
 :root[data-skin='unifi'] .host > a.jump.block:hover { background: none; }
 :root[data-skin='unifi'] .host > a.jump.block .chart { border-top: 0; padding: 0; flex: 1; min-height: 0; }
 @media (max-width: 1000px) { :root[data-skin='unifi'] .host > a.jump.block { border-left: 0; padding-left: 0; display: block; } }
+
+/* switches: no glow outside the Glass theme, and a softer "on" there too */
+.switch input:checked + span { box-shadow: 0 0 7px color-mix(in srgb, var(--good) 30%, transparent); }
+:root[data-skin]:not([data-skin='glass']) .switch input:checked + span { box-shadow: none; }
+/* UniFi: small, muted switches like its own (dark blue track, light knob) */
+:root[data-skin='unifi'] .switch { width: 30px; height: 17px; }
+:root[data-skin='unifi'] .switch span { background: light-dark(#d5d8dc, #33363b); border-color: transparent; }
+:root[data-skin='unifi'] .switch span::after { width: 13px; height: 13px; top: 2px; left: 2px; box-shadow: none; background: light-dark(#ffffff, #dee0e3); }
+:root[data-skin='unifi'] .switch input:checked + span { background: light-dark(#006fff, #2b6fd6); box-shadow: none; }
+:root[data-skin='unifi'] .switch input:checked + span::after { transform: translateX(13px); background: #ffffff; }
