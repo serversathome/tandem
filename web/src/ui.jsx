@@ -58,7 +58,7 @@ function compare(a, b) {
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
 }
 
-export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, onContext }) {
+export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, onContext, sortable = true }) {
   const [order, setOrder] = useState(null); // { key, dir: 1 | -1 }
   if (!rows || rows.length === 0) {
     return (
@@ -69,7 +69,8 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, o
     );
   }
   const active = order && cols.find((c) => c.key === order.key);
-  const get = active && sortValue(active);
+  const canSort = (c) => (sortable ? sortValue(c) : null); // a tree keeps its own order
+  const get = active && canSort(active);
   let shown = rows;
   if (get) {
     shown = rows.map((r, i) => [r, i]).sort((x, y) => {
@@ -91,7 +92,7 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, o
               const on = order && order.key === c.key && get;
               return (
                 <th key={c.key} className={c.right ? 'r' : ''} style={c.width ? { width: c.width } : undefined} aria-sort={on ? (order.dir === 1 ? 'ascending' : 'descending') : undefined}>
-                  {sortValue(c) ? (
+                  {canSort(c) ? (
                     <button type="button" className={`th-sort ${on ? 'on' : ''}`} onClick={() => cycle(c.key)} title={`Sort by ${typeof c.head === 'string' ? c.head.toLowerCase() : 'this column'}`}>
                       {c.head}
                       <span className="arrow" aria-hidden="true">{on ? (order.dir === 1 ? '▲' : '▼') : '↕'}</span>

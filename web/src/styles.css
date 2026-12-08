@@ -1559,3 +1559,7 @@ a.nav-head { text-decoration: none; color: inherit; }
 .th-sort.on { color: var(--accent); }
 .th-sort.on .arrow { opacity: 1; }
 table.t th.r .th-sort { flex-direction: row-reverse; }
+
+.seg .count { opacity: 0.6; margin-left: 4px; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 1081px) { table.t td.num { white-space: nowrap; } }

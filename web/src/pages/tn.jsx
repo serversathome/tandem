@@ -702,6 +702,25 @@ export function Datasets() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mountKey]);
 
+  const started = React.useRef(false);
+  React.useEffect(() => {
+    if (started.current || !rows.length) return;
+    started.current = true;
+    setOpen(new Set(rows.filter((d) => !d.id.includes('/')).map((d) => parsed(d.mountpoint) || `ds:${d.id}`)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows.length]);
+
+  // Whatever is open and has folders gets its folders read, once, however it was opened.
+  const asked = React.useRef(new Set());
+  React.useEffect(() => {
+    for (const path of open) {
+      if (path.startsWith('ds:') || dirs[path] || asked.current.has(path) || !(counts[path] > 0)) continue;
+      asked.current.add(path);
+      load(path);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, counts]);
+
   const load = async (path) => {
     try {
       const list = (await tn('filesystem.listdir', path, [['type', '=', 'DIRECTORY']], { order_by: ['name'], limit: 500 })).filter((e) => !e.is_mountpoint && !e.is_ctldir);
@@ -721,7 +740,7 @@ export function Datasets() {
       else next.add(path);
       return next;
     });
-    if (opening && !dirs[path]) load(path);
+    if (opening && !dirs[path] && !path.startsWith('ds:') && !asked.current.has(path)) { asked.current.add(path); load(path); }
   };
   const addFolder = async (parent) => {
     if (await newFolder(ui, parent)) {
@@ -764,20 +783,39 @@ export function Datasets() {
   const addDirs = (path, depth) => {
     if (!open.has(path)) return;
     const list = dirs[path];
-    if (!list) return tree.push({ kind: 'note', key: `${path}/…`, depth, text: 'Looking inside…' });
+    if (!list) return counts[path] > 0 ? tree.push({ kind: 'note', key: `${path}/…`, depth, text: 'Looking inside…' }) : undefined;
     for (const e of list) {
       tree.push({ kind: 'dir', key: e.path, path: e.path, name: e.name, depth });
       addDirs(e.path, depth + 1);
     }
   };
+  // Opening a dataset shows both the datasets and the plain folders inside it.
+  const keyOf = (d) => parsed(d.mountpoint) || `ds:${d.id}`;
+  const byId = new Map(rows.map((d) => [d.id, d]));
+  const hasKids = new Set();
+  for (const d of rows) if (d.id.includes('/')) hasKids.add(keyOf(byId.get(d.id.slice(0, d.id.lastIndexOf('/'))) || { id: '' }));
+  const visible = (d) => {
+    let id = d.id;
+    while (id.includes('/')) {
+      id = id.slice(0, id.lastIndexOf('/'));
+      const up = byId.get(id);
+      if (up && !open.has(keyOf(up))) return false;
+    }
+    return true;
+  };
   for (const d of rows) {
+    if (!visible(d)) continue;
     const depth = d.id.split('/').length - 1;
     const mount = parsed(d.mountpoint);
-    tree.push({ kind: 'dataset', key: d.id, d, depth, mount });
+    tree.push({ kind: 'dataset', key: d.id, d, depth, mount, tkey: keyOf(d) });
     if (mount) addDirs(mount, depth + 1);
   }
+  const expandAll = () => {
+    setOpen(new Set(rows.map(keyOf)));
+  };
+  const collapseAll = () => setOpen(new Set());
   const Twist = ({ path }) =>
-    counts[path] > 0 ? (
+    counts[path] > 0 || hasKids.has(path) ? (
       <button
         type="button"
         className={`twist ${open.has(path) ? 'open' : ''}`}
@@ -813,19 +851,24 @@ export function Datasets() {
         : [];
 
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Datasets & snapshots" lede="Datasets organize what is stored in a pool. Use an arrow to see the folders inside, choose a dataset for its details, sharing, permissions and snapshots, or right-click anything for more.">
+    <Page scope="tn" eyebrow="TrueNAS" title="Datasets & snapshots" lede="Datasets organize what is stored in a pool. Use an arrow to see the datasets and folders inside, choose a dataset for its details, sharing, permissions and snapshots, or right-click anything for more.">
       <div className="kind-legend">
         <div className="legend-item"><DatasetIcon /><p><b>Dataset</b> has its own snapshots, space limits, compression and sharing.</p></div>
         <div className="legend-item"><FolderIcon /><p><b>Folder</b> is an ordinary directory inside a dataset. It shares that dataset's snapshots and space.</p></div>
       </div>
       <div className="toolbar">
         <span className="muted small">{rows.length} datasets</span>
+        <span className="page-actions" style={{ marginRight: 'auto', marginLeft: 12 }}>
+          <Btn sm onClick={expandAll}>Expand all</Btn>
+          <Btn sm onClick={collapseAll}>Collapse all</Btn>
+        </span>
         <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input type="checkbox" checked={showInternal} onChange={(e) => setShowInternal(e.target.checked)} /> Show datasets TrueNAS manages itself
         </label>
       </div>
       <Loading state={st}>
         <Table
+          sortable={false}
           rows={tree}
           rowKey={(r) => r.key}
           rowClass={(r) => `row-${r.kind}`}
@@ -841,7 +884,7 @@ export function Datasets() {
                     <span className="muted small" style={{ marginLeft: 26, fontWeight: 400 }}>{r.text}</span>
                   ) : r.kind === 'dataset' ? (
                     <>
-                      {r.mount ? <Twist path={r.mount} /> : <span className="twist-gap" />}
+                      <Twist path={r.tkey} />
                       <DatasetIcon />
                       <span>{r.depth === 0 ? r.d.id : r.d.id.split('/').pop()}</span>
                     </>

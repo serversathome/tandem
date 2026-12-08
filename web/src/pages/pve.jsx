@@ -551,12 +551,23 @@ async function backupStores(node) {
 
 function GuestBackups({ g }) {
   const ui = useUI();
+  const [where, setWhere] = useState('all');
   const st = useLive(async () => {
     const stores = await backupStores(g.node);
+    const failed = [];
     const lists = await Promise.all(
-      stores.map((s) => pve.get(`/nodes/${g.node}/storage/${s.storage}/content`, { content: 'backup', vmid: g.vmid }).then((l) => l.map((x) => ({ ...x, storage: s.storage })), () => []))
+      stores.map((s) => pve.get(`/nodes/${g.node}/storage/${s.storage}/content`, { content: 'backup', vmid: g.vmid }).then((l) => l.map((x) => ({ ...x, storage: s.storage })), (e) => { failed.push(`${s.storage}: ${e.message}`); return []; }))
     );
-    return { stores, backups: lists.flat().sort((a, b) => (b.ctime || 0) - (a.ctime || 0)) };
+    const backups = lists.flat().sort((a, b) => (b.ctime || 0) - (a.ctime || 0));
+    // Proxmox quietly hides backups from an API token that lacks the VM.Backup permission on the
+    // guest (or Datastore.Allocate on the storage), so an empty list is not always the truth.
+    let hidden = false;
+    if (!backups.length && stores.length) {
+      const perms = await pve.get('/access/permissions', { path: `/vms/${g.vmid}` }).catch(() => null);
+      const mine = perms && perms[`/vms/${g.vmid}`];
+      hidden = !!perms && !(mine && mine['VM.Backup']);
+    }
+    return { stores, backups, failed, hidden };
   }, [g.node, g.vmid], 20000);
   const name = g.name || g.vmid;
 
@@ -579,15 +590,31 @@ function GuestBackups({ g }) {
   return (
     <Section title="Backups" hint="Full copies kept on backup storage. Restoring one is done from Proxmox itself for now." actions={<Btn kind="primary" onClick={backup}>Back up now</Btn>}>
       <Loading state={st}>
+        {st.data && st.data.stores.length > 1 && (
+          <div className="seg" role="group" aria-label="Backup storage" style={{ marginBottom: 12 }}>
+            <button type="button" aria-pressed={where === 'all'} onClick={() => setWhere('all')}>All storages <span className="count">{st.data.backups.length}</span></button>
+            {st.data.stores.map((x) => (
+              <button key={x.storage} type="button" aria-pressed={where === x.storage} onClick={() => setWhere(x.storage)}>
+                {x.storage} <span className="count">{st.data.backups.filter((bk) => bk.storage === x.storage).length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {st.data && st.data.failed.length > 0 && <div className="banner" style={{ marginBottom: 12 }}><span><strong>Some backup storage could not be read.</strong> {st.data.failed.join('; ')}</span></div>}
+        {st.data && st.data.hidden && (
+          <div className="banner" style={{ marginBottom: 12 }}>
+            <span><strong>Backups may exist that Tandem is not allowed to see.</strong> The API token Tandem uses has no backup permission (VM.Backup) on this machine, and Proxmox hides backups from such a token instead of reporting an error. A root-level token sees them.</span>
+          </div>
+        )}
         <Table
-          rows={st.data && st.data.backups}
+          rows={st.data && st.data.backups.filter((bk) => where === 'all' || bk.storage === where)}
           rowKey={(b) => b.volid}
-          empty="No backups of this one yet"
+          empty={where === 'all' ? 'No backups of this one yet' : `No backups of this one on ${where}`}
           cols={[
-            { key: 'ctime', head: 'Taken', cls: 'name', cell: (b) => (<>{when(b.ctime)}<span className="sub">{ago(b.ctime)}</span></>) },
+            { key: 'ctime', head: 'Taken', cls: 'name', sort: (b) => b.ctime, cell: (b) => (<>{when(b.ctime)}<span className="sub">{ago(b.ctime)}</span></>) },
             { key: 'storage', head: 'Stored on' },
-            { key: 'size', head: 'Size', cls: 'num', right: true, cell: (b) => bytes(b.size) },
-            { key: 'notes', head: 'Note', cell: (b) => b.notes || <span className="muted">-</span> },
+            { key: 'size', head: 'Size', cls: 'num', right: true, sort: (b) => b.size, cell: (b) => bytes(b.size) },
+            { key: 'notes', head: 'Note', sort: (b) => b.notes, cell: (b) => b.notes || <span className="muted">-</span> },
             { key: 'ver', head: 'Verified', cell: (b) => (b.verification ? <Status tone={b.verification.state === 'ok' ? 'good' : 'bad'}>{b.verification.state === 'ok' ? 'Passed' : 'Failed'}</Status> : <span className="muted">-</span>) },
           ]}
         />
