@@ -84,23 +84,29 @@ function smartVerdict(m) {
   return { tone: 'good', word: 'Healthy', why: 'No bad sectors and every recent self-test passed.' };
 }
 
+// Ask, then start a SMART self-test on one disk. Resolves true if it was started.
+async function runSmartTest(ui, name, kind) {
+  const ok = await ui.confirm({
+    title: `Run a ${kind} self-test on ${name}?`,
+    body: kind === 'short' ? 'A quick check of the drive, about two minutes. The drive stays in use.' : 'Reads the entire surface of the drive. It can take many hours on a large disk. The drive stays in use but may be a little slower.',
+    action: 'Start test',
+  });
+  if (!ok) return false;
+  const started = await ui.act(async () => {
+    const r = await tn('tandem.smarttest', name, kind);
+    ui.toast(r && r.minutes ? `Test started. The drive expects it to take about ${r.minutes} minutes.` : 'Test started.');
+  });
+  await tn('tandem.smart', true).catch(() => {});
+  return started;
+}
+
 function SmartDetails({ name, onDone }) {
   const ui = useUI();
   const st = useLive(() => tn('tandem.smart'), [name], 20000);
   const m = (st.data || []).find((x) => x.name === name);
   const v = smartVerdict(m);
   const test = async (kind) => {
-    const ok = await ui.confirm({
-      title: `Run a ${kind} self-test on ${name}?`,
-      body: kind === 'short' ? 'A quick check of the drive, about two minutes. The drive stays in use.' : 'Reads the entire surface of the drive. It can take many hours on a large disk. The drive stays in use but may be a little slower.',
-      action: 'Start test',
-    });
-    if (!ok) return;
-    await ui.act(async () => {
-      const r = await tn('tandem.smarttest', name, kind);
-      ui.toast(r && r.minutes ? `Test started. The drive expects it to take about ${r.minutes} minutes.` : 'Test started.');
-    });
-    await tn('tandem.smart', true).catch(() => {});
+    if (!(await runSmartTest(ui, name, kind))) return;
     st.reload();
     onDone && onDone();
   };
@@ -179,6 +185,14 @@ export function Pools() {
   const dsets = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used'] } }), [], 60000);
   const diskMap = Object.fromEntries((disks.data || []).map((d) => [d.name, d]));
   const details = (name) => ui.view({ title: `Disk ${name}`, content: <SmartDetails name={name} onDone={smart.reload} /> });
+  const diskMenu = (name, e) => {
+    ui.menu(e, [
+      { label: 'Details and test history', onClick: () => details(name) },
+      '-',
+      { label: 'Run short test', disabled: !!smartErr, onClick: () => runSmartTest(ui, name, 'short').then((ok) => ok && smart.reload()) },
+      { label: 'Run long test', disabled: !!smartErr, onClick: () => runSmartTest(ui, name, 'long').then((ok) => ok && smart.reload()) },
+    ]);
+  };
 
   const breakdown = (pool) => {
     const kids = (dsets.data || []).filter((d) => d.id.startsWith(pool.name + '/') && d.id.split('/').length === 2).map((d) => ({ label: d.id.split('/')[1], value: parsed(d.used) || 0 })).sort((a, b) => b.value - a.value);
@@ -268,7 +282,7 @@ export function Pools() {
               </div>
               <StackBar segments={breakdown(p)} total={p.size} format={bytes} />
             </div>
-            <DriveBays groups={bays(p)} onPick={details} />
+            <DriveBays groups={bays(p)} onPick={details} onMenu={diskMenu} />
           </div>
         ))}
         {pools.data && pools.data.length === 0 && <div className="empty"><strong>No pools yet</strong>Create one in TrueNAS under Storage.</div>}
@@ -281,6 +295,7 @@ export function Pools() {
             rows={disks.data}
             rowKey={(d) => d.identifier || d.name}
             onRow={(d) => details(d.name)}
+            onContext={(d, e) => diskMenu(d.name, e)}
             empty="No disks found"
             cols={[
               { key: 'name', head: 'Disk', cls: 'name', cell: (d) => (<>{d.name}<span className="sub">{d.model || 'Unknown model'}</span></>) },

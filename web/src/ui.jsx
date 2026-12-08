@@ -511,9 +511,8 @@ export function UIProvider({ children }) {
   }, [menu]);
 
   // Right-click anywhere sensible. A table row or card that has no menu of its
-  // own gets one built from what is already on it: its buttons, its links, and
-  // the name and addresses worth copying. So every row has a menu, and it can
-  // never offer something the page itself does not.
+  // own gets one built from what is already on it: its buttons and its links. So
+  // the menu can never offer something the page itself does not.
   // Hold Shift to get the browser's own menu instead.
   useEffect(() => {
     const SCOPE = '.t tbody tr, .script-card, .pool-card, .stack-card, .bay, .figure, [data-ctx]';
@@ -553,27 +552,7 @@ export function UIProvider({ children }) {
         links++;
         add(`Go to ${short(label, 28)}`, () => a.click());
       });
-      const copies = [];
-      // the name alone, without the small print or tags that sit under it
-      const nameEl = scope.querySelector('td.name, .pool-title h2, .stack-head b, .script-top b');
-      let name = '';
-      if (nameEl && mine(nameEl)) {
-        const c = nameEl.cloneNode(true);
-        c.querySelectorAll('.sub, .tag, .muted, button, svg').forEach((x) => x.remove());
-        name = text(c);
-      }
-      if (name && name.length <= 120) copies.push([`Copy “${short(name, 24)}”`, name]);
-      scope.querySelectorAll('td.mono').forEach((c) => {
-        const v = text(c);
-        const what = (c.getAttribute('data-label') || '').toLowerCase();
-        if (c === nameEl || !v || v === '-' || v.length > 200 || !what || copies.length >= 4) return;
-        copies.push([`Copy ${what}`, v]);
-      });
       const out = [...items];
-      if (copies.length) {
-        if (out.length) out.push('-');
-        copies.forEach(([label, v]) => !seen.has(label) && seen.add(label) && out.push({ label, onClick: () => copyText(v).then((ok) => toast(ok ? 'Copied' : 'Could not copy', ok ? 'good' : 'bad')) }));
-      }
       if (danger.length) {
         if (out.length) out.push('-');
         danger.forEach(([label, onClick, extra]) => !seen.has(label) && seen.add(label) && out.push({ label, onClick, ...extra }));

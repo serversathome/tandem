@@ -194,7 +194,7 @@ export function StackBar({ segments, total, format = (v) => String(v), freeLabel
 
 /* ---------- Drive bays: one tile per disk in a pool ---------- */
 // groups: [{ title, status, disks: [{ name, model, size, temp, status }] }]
-export function DriveBays({ groups, onPick }) {
+export function DriveBays({ groups, onPick, onMenu }) {
   return (
     <div className="bays">
       {groups.map((g, gi) => (
@@ -208,7 +208,7 @@ export function DriveBays({ groups, onPick }) {
               const tone = (d.status && d.status !== 'ONLINE') || d.health === 'bad' ? 'bad' : d.health === 'warn' || (d.temp != null && d.temp >= 50) ? 'warn' : 'good';
               const heat = d.temp != null ? Math.max(0, Math.min(100, ((d.temp - 20) / 40) * 100)) : null;
               return (
-                <button type="button" className={`bay bay-${tone}`} key={d.name} onClick={onPick ? () => onPick(d.name) : undefined} title={`${d.name}${d.model ? ` · ${d.model}` : ''}${d.temp != null ? ` · ${d.temp} °C` : ''}${d.note ? ` · ${d.note}` : ''}. Click for health details.`}>
+                <button type="button" className={`bay bay-${tone}`} key={d.name} onClick={onPick ? () => onPick(d.name) : undefined} onContextMenu={onMenu ? (e) => onMenu(d.name, e) : undefined} title={`${d.name}${d.model ? ` · ${d.model}` : ''}${d.temp != null ? ` · ${d.temp} °C` : ''}${d.note ? ` · ${d.note}` : ''}. Click for health details.`}>
                   <div className="bay-top">
                     <span className="bay-led" />
                     <span className="bay-name">{d.name}</span>
