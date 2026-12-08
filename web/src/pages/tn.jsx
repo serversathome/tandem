@@ -386,69 +386,176 @@ async function newFolder(ui, parent) {
   return true;
 }
 
+/* ---------- permissions grid and the dialogs that use it ---------- */
+
+// trio: [owner, group, everyone else], each 0..7 (read 4, change 2, enter folders 1).
+// With `list` the result is stored as an access list, where entering folders always
+// goes with reading and changing always includes reading, so the grid enforces that.
+function PermGrid({ trio, onChange, list }) {
+  const flip = (row, bit) => {
+    let n = trio[row] ^ bit;
+    if (list) {
+      if (bit === 2 && n & 2) n |= 4;
+      if (bit === 4 && !(n & 4)) n &= ~2;
+      n = n & 4 ? n | 1 : n & ~1;
+    }
+    onChange(trio.map((x, k) => (k === row ? n : x)));
+  };
+  const cols = list ? [[4, 'Read'], [2, 'Change']] : [[4, 'Read'], [2, 'Change'], [1, 'Enter folders']];
+  return (
+    <div className={`perm-grid edit ${list ? 'two' : ''}`}>
+      <span />
+      {cols.map(([, l]) => <span className="h" key={l}>{l}</span>)}
+      {['Owner', 'Group', 'Everyone else'].map((who, row) => (
+        <React.Fragment key={who}>
+          <span>{who}</span>
+          {cols.map(([bit, l]) => (
+            <label key={bit} className="perm-box"><input type="checkbox" checked={!!(trio[row] & bit)} onChange={() => flip(row, bit)} aria-label={`${who}: ${l}`} /></label>
+          ))}
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+const PRESETS = [
+  ['GENERIC', 'Generic', 'General storage with plain Unix permissions, exactly as ticked below. Good for NFS, Linux, Mac and backups.'],
+  ['SMB', 'SMB', 'For sharing with Windows. File names ignore upper and lower case, and TrueNAS adds its standard access list (administrators: full control, users: change) on top of what you tick below.'],
+  ['APPS', 'Apps', 'For data that TrueNAS apps use. Like SMB\'s access list, plus the "apps" user is allowed to change everything.'],
+  ['MULTIPROTOCOL', 'Multiprotocol', 'For data shared over both SMB and NFS at once.'],
+];
+
+function NewDatasetDialog({ parentId, users, groups, close }) {
+  const [name, setName] = useState('');
+  const [preset, setPreset] = useState('GENERIC');
+  const [user, setUser] = useState('');
+  const [group, setGroup] = useState('');
+  const [trio, setTrio] = useState([7, 0, 0]);
+  const list = preset !== 'GENERIC';
+  const pickPreset = (v) => {
+    setPreset(v);
+    // an access list cannot express "change without read" or "read without entering"
+    if (v !== 'GENERIC') setTrio(trio.map((n) => (n & 4 ? (n & 2 ? 7 : 5) : 0)));
+  };
+  const nameBad = name.trim() && /[\s/@]/.test(name.trim());
+  const ready = name.trim() && !nameBad && user && group;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (ready) close({ name: name.trim(), preset, user, group, trio }); }}>
+      <div className="dlg-body">
+        <h2>New dataset inside {parentId}</h2>
+        <p>A dataset is like a folder with superpowers: it can have its own snapshots, space limits and sharing. Decide who owns it and who may use it now, so nothing is left open by accident.</p>
+        <div className="wiz-grid">
+          <div className="field">
+            <label htmlFor="nd-name">Name</label>
+            <input id="nd-name" type="text" autoFocus autoComplete="off" placeholder="photos" value={name} onChange={(e) => setName(e.target.value)} />
+            <div className="help">{nameBad ? 'The name cannot contain spaces, slashes or @.' : 'No spaces or slashes.'}</div>
+          </div>
+          <div className="field">
+            <label htmlFor="nd-preset">Dataset preset</label>
+            <select id="nd-preset" value={preset} onChange={(e) => pickPreset(e.target.value)}>{PRESETS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <div className="help">{PRESETS.find((x) => x[0] === preset)[2]}</div>
+          </div>
+          <div className="field">
+            <label htmlFor="nd-user">Owner</label>
+            <select id="nd-user" value={user} onChange={(e) => setUser(e.target.value)}><option value="">Choose…</option>{users.map((u) => <option key={u} value={u}>{u}</option>)}</select>
+            <div className="help">Use "apps" for data that Docker apps on TrueNAS read and write.</div>
+          </div>
+          <div className="field">
+            <label htmlFor="nd-group">Owning group</label>
+            <select id="nd-group" value={group} onChange={(e) => setGroup(e.target.value)}><option value="">Choose…</option>{groups.map((g) => <option key={g} value={g}>{g}</option>)}</select>
+          </div>
+          <div className="field span">
+            <label>Who may do what</label>
+            <PermGrid trio={trio} onChange={setTrio} list={list} />
+            <div className="help">{list ? 'Reading includes going into folders. With this preset the ticks are stored as entries of the access list.' : '"Enter folders" is needed to go into a folder at all, so it normally goes together with Read.'}</div>
+          </div>
+        </div>
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>
+        <button type="submit" className="btn primary" disabled={!ready}>Create dataset</button>
+      </div>
+    </form>
+  );
+}
+
+function PermsDialog({ dataset, stat, trio0, hasAcl, kindId, close }) {
+  const [user, setUser] = useState((stat && stat.user) || String(stat.uid));
+  const [group, setGroup] = useState((stat && stat.group) || String(stat.gid));
+  const [trio, setTrio] = useState(trio0);
+  const [recursive, setRecursive] = useState(false);
+  const ready = user.trim() && group.trim();
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (ready) close({ user, group, u: String(trio[0]), g: String(trio[1]), o: String(trio[2]), recursive }); }}>
+      <div className="dlg-body">
+        <h2>{hasAcl ? `Owner of ${dataset}` : `Permissions for ${dataset}`}</h2>
+        <p>{hasAcl ? `This dataset uses ${kindId === 'nfs4' ? 'a Windows-style access list' : 'a POSIX access list'}. Tandem only changes who owns it here, and leaves every entry of the list exactly as it is. Change the list itself in TrueNAS.` : 'Who may open and change the files in this dataset.'}</p>
+        <div className="wiz-grid">
+          <div className="field"><label htmlFor="pd-user">Owner (user name)</label><input id="pd-user" type="text" autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} /></div>
+          <div className="field"><label htmlFor="pd-group">Owning group</label><input id="pd-group" type="text" autoComplete="off" value={group} onChange={(e) => setGroup(e.target.value)} /></div>
+          {!hasAcl && (
+            <div className="field span">
+              <label>Who may do what</label>
+              <PermGrid trio={trio} onChange={setTrio} />
+              <div className="help">"Enter folders" is needed to go into a folder at all, so it normally goes together with Read.</div>
+            </div>
+          )}
+          <div className="field check span">
+            <label>
+              <input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} />
+              <span>{hasAcl ? 'Also change the owner of every file and folder inside' : 'Also apply to every file and folder inside'}<span className="help" style={{ display: 'block' }}>Can take a long time on a large dataset, and overwrites any different ownership set deeper down.</span></span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>
+        <button type="submit" className="btn primary" disabled={!ready}>Continue</button>
+      </div>
+    </form>
+  );
+}
+
 // Create a dataset inside the dataset `parentId`. Permissions are never left to
-// defaults: the owner, the group and what each may do must be chosen.
-const LEVELS = { change: 'Read and change', read: 'Read only', none: 'No access' };
-const LEVEL_MODE = { change: 7, read: 5, none: 0 };
+// defaults: the owner, the group and what each may do must be chosen. The preset
+// is passed to TrueNAS as-is, so the dataset is set up exactly as TrueNAS's own
+// "Add Dataset" would (case sensitivity, ACL type, its standard access list).
 async function newDataset(ui, parentId) {
   let users = [];
   let groups = [];
-  let parent = null;
   try {
-    const [u, g, p] = await Promise.all([
-      tn('user.query'),
-      tn('group.query'),
-      tn('pool.dataset.query', [['id', '=', parentId]], { extra: { flat: true, properties: ['acltype'] } }).catch(() => []),
-    ]);
+    const [u, g] = await Promise.all([tn('user.query'), tn('group.query')]);
     const keepU = new Set(['root', 'apps']);
     const keepG = new Set(['root', 'wheel', 'apps', 'builtin_users', 'builtin_administrators']);
     users = u.filter((x) => !x.builtin || keepU.has(x.username)).map((x) => x.username).sort();
     groups = g.map((x) => ({ name: x.group || x.name, builtin: x.builtin })).filter((x) => x.name && (!x.builtin || keepG.has(x.name))).map((x) => x.name).sort();
-    parent = (p || []).find((x) => x.id === parentId) || null;
   } catch (e) {
     ui.toast(`Could not read the users and groups from TrueNAS: ${e.message}`, 'bad');
     return false;
   }
-  const parentNfs4 = parent && String(val(parent.acltype) || '').toUpperCase() === 'NFSV4';
-  const pick = (list) => [['', 'Choose…'], ...list.map((n) => [n, n])];
-  const lv = (keys) => [['', 'Choose…'], ...keys.map((k) => [k, LEVELS[k]])];
-  const v = await ui.ask({
-    title: `New dataset inside ${parentId}`,
-    body: 'A dataset is like a folder with superpowers: it can have its own snapshots, space limits and sharing. Decide who owns it and who may use it now, so nothing is left open by accident.',
-    fields: [
-      { name: 'name', label: 'Name', required: true, placeholder: 'photos', help: 'No spaces or slashes.' },
-      { name: 'kind', label: 'Permission style', type: 'select', value: parentNfs4 ? 'nfs4' : 'posix', options: [['posix', 'Unix permissions (apps, NFS, Linux and Mac)'], ['nfs4', 'Windows-style access list (best for SMB shares to Windows)']], help: `The dataset it goes into uses ${parentNfs4 ? 'a Windows-style access list' : 'Unix permissions'}. The Windows style also makes file names ignore upper and lower case, as Windows expects.` },
-      { name: 'user', label: 'Owner', type: 'select', required: true, value: '', options: pick(users), help: 'Use "apps" for data that Docker apps on TrueNAS read and write.' },
-      { name: 'group', label: 'Owning group', type: 'select', required: true, value: '', options: pick(groups) },
-      { name: 'u', label: 'The owner may', type: 'select', required: true, value: '', options: lv(['change', 'read']) },
-      { name: 'g', label: 'The group may', type: 'select', required: true, value: '', options: lv(['change', 'read', 'none']) },
-      { name: 'o', label: 'Everyone else may', type: 'select', required: true, value: '', options: lv(['none', 'read', 'change']) },
-    ],
-    action: 'Create dataset',
-  });
+  const v = await ui.custom((close) => <NewDatasetDialog parentId={parentId} users={users} groups={groups} close={close} />);
   if (!v) return false;
-  const name = v.name.trim();
-  if (!name || /[\s/@]/.test(name)) {
-    ui.toast('The name cannot be empty or contain spaces, slashes or @.', 'bad');
-    return false;
-  }
-  if (v.o === 'change' && !(await ui.confirm({ title: 'Let everyone change it?', body: `Every user and app on TrueNAS will be able to change and delete what is in ${parentId}/${name}.`, action: 'Yes, everyone', danger: true }))) return false;
-  const id = `${parentId}/${name}`;
-  const nfs4 = v.kind === 'nfs4';
+  const id = `${parentId}/${v.name}`;
+  if (v.trio[2] & 2 && !(await ui.confirm({ title: 'Let everyone change it?', body: `Every user and app on TrueNAS will be able to change and delete what is in ${id}.`, action: 'Yes, everyone', danger: true }))) return false;
   let made = null;
-  const ok = await ui.act(async () => {
-    made = await tn('pool.dataset.create', nfs4 ? { name: id, share_type: 'SMB' } : { name: id, share_type: 'GENERIC', acltype: 'POSIX', aclmode: 'DISCARD' });
-  });
-  if (!ok) return false;
+  if (!(await ui.act(async () => { made = await tn('pool.dataset.create', { name: id, share_type: v.preset }); }))) return false;
   const path = (made && (val(made.mountpoint) || made.mountpoint)) || `/mnt/${id}`;
   try {
     const options = { recursive: false, traverse: false };
-    if (nfs4) {
-      const ace = (tag, level, top) => (level === 'none' ? null : { tag, id: -1, type: 'ALLOW', perms: { BASIC: level === 'change' ? top : 'READ' }, flags: { BASIC: 'INHERIT' } });
-      await tn('filesystem.chown', { path, user: v.user, group: v.group, options });
-      await tn('filesystem.setacl', { path, dacl: [ace('owner@', v.u, 'FULL_CONTROL'), ace('group@', v.g, 'MODIFY'), ace('everyone@', v.o, 'MODIFY')].filter(Boolean) });
+    const acl = await tn('filesystem.getacl', path, true).catch(() => null);
+    if (!acl || acl.trivial !== false) {
+      await tn('filesystem.setperm', { path, user: v.user, group: v.group, mode: v.trio.join(''), options: { ...options, stripacl: false } });
     } else {
-      await tn('filesystem.setperm', { path, user: v.user, group: v.group, mode: `${LEVEL_MODE[v.u]}${LEVEL_MODE[v.g]}${LEVEL_MODE[v.o]}`, options: { ...options, stripacl: false } });
+      await tn('filesystem.chown', { path, user: v.user, group: v.group, options });
+      if (acl.acltype === 'NFS4') {
+        // Keep every entry the preset added (administrators, users, apps) and replace only
+        // the owner / group / everyone entries with what was ticked.
+        const level = (n) => (n & 4 ? (n & 2 ? 'change' : 'read') : 'none');
+        const ace = (tag, n, top) => (level(n) === 'none' ? null : { tag, id: -1, type: 'ALLOW', perms: { BASIC: level(n) === 'change' ? top : 'READ' }, flags: { BASIC: 'INHERIT' } });
+        const kept = (acl.acl || []).filter((e) => !['owner@', 'group@', 'everyone@'].includes(e.tag)).map((e) => ({ tag: e.tag, id: e.id, type: e.type, perms: e.perms, flags: e.flags }));
+        const dacl = [ace('owner@', v.trio[0], 'FULL_CONTROL'), ace('group@', v.trio[1], 'MODIFY'), ...kept, ace('everyone@', v.trio[2], 'MODIFY')].filter(Boolean);
+        await tn('filesystem.setacl', { path, dacl });
+      }
     }
     ui.toast(`Created ${id}`);
   } catch (e) {
@@ -842,24 +949,7 @@ function DatasetInfo({ dataset }) {
   const status = useContext(StatusCtx);
 
   const editPerms = async () => {
-    const opts = [7, 5, 0, 6, 4].map((n) => [String(n), PERM_WORD[n]]);
-    const sel = (n) => (opts.some(([v]) => v === String(n)) ? opts : [[String(n), PERM_WORD[n]], ...opts]);
-    const v = await ui.ask({
-      title: hasAcl ? `Owner of ${dataset}` : `Permissions for ${dataset}`,
-      body: hasAcl
-        ? `This dataset uses ${kind.id === 'nfs4' ? 'a Windows-style access list' : 'a POSIX access list'}. Tandem only changes who owns it here, and leaves every entry of the list exactly as it is. Change the list itself in TrueNAS.`
-        : 'Who may open and change the files in this dataset.',
-      fields: [
-        { name: 'user', label: 'Owner (user name)', required: true, value: (stat && stat.user) || String(stat.uid) },
-        { name: 'group', label: 'Owning group', required: true, value: (stat && stat.group) || String(stat.gid) },
-        ...(hasAcl ? [] : [
-          { name: 'u', label: 'The owner may', type: 'select', value: String(trio[0]), options: sel(trio[0]) },
-          { name: 'g', label: 'The group may', type: 'select', value: String(trio[1]), options: sel(trio[1]) },
-          { name: 'o', label: 'Everyone else may', type: 'select', value: String(trio[2]), options: sel(trio[2]) },
-        ]),
-        { name: 'recursive', type: 'checkbox', label: hasAcl ? 'Also change the owner of every file and folder inside' : 'Also apply to every file and folder inside', value: false, help: 'Can take a long time on a large dataset, and overwrites any different ownership set deeper down.' },
-      ],
-    });
+    const v = await ui.custom((close) => <PermsDialog dataset={dataset} stat={stat} trio0={trio} hasAcl={hasAcl} kindId={kind.id} close={close} />);
     if (!v) return;
     const changes = [];
     if (v.user.trim() !== (stat.user || String(stat.uid))) changes.push(`owner ${stat.user || stat.uid} -> ${v.user.trim()}`);

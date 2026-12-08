@@ -28,7 +28,7 @@ function buildSchedule(v) {
   if (v.when === 'hourly') return { minute, hour: '*', dom: '*', month: '*', dow: '*' };
   if (v.when === 'daily') return { minute, hour, dom: '*', month: '*', dow: '*' };
   if (v.when === 'weekly') return { minute, hour, dom: '*', month: '*', dow: v.dow || '1' };
-  if (v.when === 'monthly') return { minute, hour, dom: String(Math.max(1, Math.min(28, Number(v.dom) || 1))), month: '*', dow: '*' };
+  if (v.when === 'monthly') return { minute, hour, dom: String(Math.max(1, Math.min(31, Number(v.dom) || 1))), month: '*', dow: '*' };
   const p = String(v.custom || '').trim().split(/\s+/);
   if (p.length !== 5) throw new Error('A custom schedule needs five parts: minute hour day month weekday (for example 0 3 * * 1).');
   return { minute: p[0], hour: p[1], dom: p[2], month: p[3], dow: p[4] };
@@ -51,7 +51,12 @@ export function Cron() {
         { name: 'when', label: 'How often', type: 'select', value: presetOf(s), options: [['hourly', 'Every hour'], ['daily', 'Every day'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['custom', 'Custom (cron format)']] },
         { name: 'time', show: (f) => f.when !== 'custom', label: (f) => (f.when === 'hourly' ? 'Minutes past the hour (as 00:MM)' : 'At what time (24-hour, HH:MM)'), value: s && /^\d+$/.test(s.minute) ? `${/^\d+$/.test(s.hour) ? String(s.hour).padStart(2, '0') : '00'}:${String(s.minute).padStart(2, '0')}` : '03:00', help: (f) => (f.when === 'hourly' ? 'Only the minutes are used: 00:15 runs at a quarter past every hour.' : undefined) },
         { name: 'dow', show: (f) => f.when === 'weekly', label: 'Day of the week', type: 'select', value: s && /^\d+$/.test(s.dow) ? String(Number(s.dow) % 7) : '1', options: DAYS },
-        { name: 'dom', show: (f) => f.when === 'monthly', label: 'Day of the month (1 to 28)', type: 'number', min: 1, value: s && /^\d+$/.test(s.dom) ? s.dom : 1 },
+        {
+          name: 'dom', show: (f) => f.when === 'monthly', label: 'Day of the month', type: 'select',
+          value: s && /^\d+$/.test(s.dom) ? String(Math.min(31, Number(s.dom))) : '1',
+          options: Array.from({ length: 31 }, (_, k) => [String(k + 1), k + 1 === 29 ? '29 (skips February, except in leap years)' : k + 1 === 30 ? '30 (skips February)' : k + 1 === 31 ? '31 (only the 7 months that have a 31st)' : String(k + 1)]),
+          help: (f) => (Number(f.dom) > 28 ? 'A month without this day is skipped: the task does not run that month. To run at the end of every month whatever its length, pick the 1st instead (it runs just after each month ends).' : 'Days 1 to 28 exist in every month, so the task runs every month.'),
+        },
         { name: 'custom', show: (f) => f.when === 'custom', required: true, label: 'Custom schedule (cron format)', value: s ? `${s.minute} ${s.hour} ${s.dom} ${s.month} ${s.dow}` : '', placeholder: '0 3 * * 1', help: 'minute hour day month weekday' },
         { name: 'enabled', type: 'checkbox', label: 'Switched on', value: job ? job.enabled : true },
       ],

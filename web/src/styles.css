@@ -1457,3 +1457,11 @@ button.bay:hover { border-color: var(--accent); transform: translateY(-1px); }
 
 .script-ava.img { background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.07)); }
 .script-ava.img img { width: 30px; height: 30px; object-fit: contain; display: block; }
+
+.perm-grid.edit { display: inline-grid; grid-template-columns: auto repeat(3, 96px); gap: 4px 10px; padding: 12px 16px; border: 1px solid var(--rule); border-radius: var(--radius-sm); background: var(--field); }
+.perm-grid.edit.two { grid-template-columns: auto repeat(2, 96px); }
+.perm-grid.edit .h { text-align: center; }
+.perm-box { display: grid; place-items: center; height: 34px; margin: 0 !important; cursor: pointer; border-radius: 8px; }
+.perm-box:hover { background: var(--hover); }
+.perm-box input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+@media (max-width: 520px) { .perm-grid.edit { grid-template-columns: auto repeat(3, minmax(52px, 1fr)); display: grid; padding: 10px; } .perm-grid.edit.two { grid-template-columns: auto repeat(2, minmax(52px, 1fr)); } }
