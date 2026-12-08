@@ -203,12 +203,17 @@ function demoShell(ws, what, run) {
   };
 }
 
+// How many terminals are open right now. Restarting Tandem cuts them off (and with them
+// whatever is running in them, such as an installer), so anything that restarts it can ask first.
+let openShells = 0;
+export const shellSessions = () => openShells;
+
 export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed, audit, community }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     const u = new URL(req.url, 'http://x');
     const refuse = (code, text) => { socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
-    if (u.pathname !== '/api/shell') return refuse(404, 'Not Found');
+    if (u.pathname !== '/api/shell' && u.pathname !== '/api/vnc') return refuse(404, 'Not Found');
     if (!hostAllowed(req)) return refuse(403, 'Forbidden');
     // Browsers always send Origin on websockets; it must be this same site.
     let originOk = false;
@@ -217,6 +222,34 @@ export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed
     } catch {}
     if (!originOk) return refuse(403, 'Forbidden');
     if (!config.shell || config.readOnly) return refuse(403, 'Forbidden');
+    if (u.pathname === '/api/vnc') {
+      // The screen of a Proxmox guest: a plain relay of VNC bytes. The browser got its one-time
+      // screen ticket from Proxmox through /api/call; Tandem adds its API token on the way out.
+      const q = Object.fromEntries(u.searchParams);
+      if (!pve || !/^[a-zA-Z0-9-]+$/.test(q.node || '') || !/^(qemu|lxc)$/.test(q.kind || '') || !/^\d+$/.test(q.vmid || '') || !/^\d+$/.test(q.port || '') || !q.ticket || q.ticket.length > 800) return refuse(400, 'Bad Request');
+      return wss.handleUpgrade(req, socket, head, (ws) => {
+        audit(req, 'shell', `open screen ${q.node} ${q.vmid}`, 'ok');
+        const base = new URL(config.proxmox.url);
+        const up = new WebSocket(`wss://${base.host}/api2/json/nodes/${q.node}/${q.kind}/${q.vmid}/vncwebsocket?port=${q.port}&vncticket=${encodeURIComponent(q.ticket)}`, ['binary'], { rejectUnauthorized: config.proxmox.verifyTls, handshakeTimeout: 15000, headers: { Authorization: 'PVEAPIToken=' + config.proxmox.token } });
+        const queue = [];
+        openShells += 1;
+        let ended = false;
+        const end = () => {
+          if (ended) return;
+          ended = true;
+          openShells = Math.max(0, openShells - 1);
+          try { up.close(); } catch {}
+          try { ws.close(); } catch {}
+        };
+        up.on('open', () => { for (const d of queue) up.send(d); queue.length = 0; });
+        up.on('message', (d) => ws.readyState === WebSocket.OPEN && ws.send(d, { binary: true }));
+        ws.on('message', (d) => (up.readyState === WebSocket.OPEN ? up.send(d) : queue.length < 200 && queue.push(d)));
+        up.on('close', end);
+        up.on('error', end);
+        ws.on('close', end);
+        ws.on('error', end);
+      });
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       const q = Object.fromEntries(u.searchParams);
       const label = `${q.script ? 'deploy ' + q.script + ' on ' : ''}${q.target}${q.id ? ' ' + q.id.slice(0, 12) : ''}${q.vm ? ' vm ' + q.vm : ''}${q.virt ? ' instance ' + q.virt : ''}${q.node ? ' ' + q.node : ''}${q.vmid ? ' ' + q.vmid : ''}`;
@@ -233,7 +266,8 @@ export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed
         if (session) session.write(data);
         else if (pending.length < 64) pending.push(data);
       });
-      ws.on('close', () => session && session.close());
+      openShells += 1;
+      ws.on('close', () => { openShells = Math.max(0, openShells - 1); if (session) session.close(); });
       (async () => {
         // A script deploy never accepts command text from the browser: only the
         // path of a script that is in the catalog, from which the server builds the command.

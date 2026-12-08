@@ -8,6 +8,7 @@ import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, 
 import { AreaChart, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
 import VmWizard from './VmWizard.jsx';
+import Vnc from '../Vnc.jsx';
 import CtWizard from './CtWizard.jsx';
 
 const enc = encodeURIComponent;
@@ -381,7 +382,11 @@ export function Guest({ node, kind, vmid }) {
         (g.status === 'running' ? (
           <>
             {status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `${kind === 'lxc' ? 'Shell' : 'Serial console'}: ${name}`, content: <><Term params={{ target: 'pve', kind, node, vmid }} />{kind === 'qemu' && <p className="muted small" style={{ marginTop: 8 }}>A virtual machine only answers here if it has a serial port set up. For its normal screen use "Screen in Proxmox".</p>}</> })}>{kind === 'lxc' ? 'Shell' : 'Serial console'}</Btn>}
-            <a className="btn" href={consoleUrl} target="_blank" rel="noreferrer noopener" title="Opens the screen of this machine in Proxmox (you sign in to Proxmox there)">Screen in Proxmox</a>
+            {status.shell ? (
+              kind === 'qemu' ? <Btn kind="primary" onClick={() => ui.view({ title: `Screen: ${name}`, content: <Vnc node={node} kind="qemu" vmid={vmid} /> })}>Screen</Btn> : null
+            ) : (
+              <a className="btn" href={consoleUrl} target="_blank" rel="noreferrer noopener" title={`Opens this machine's screen in Proxmox's own page. It only works if this browser is already logged in to Proxmox at ${status.proxmox.url}; otherwise Proxmox shows "Error 401: No ticket".`}>Screen in Proxmox</a>
+            )}
             <Btn onClick={a.reboot}>Restart</Btn>
             <Btn onClick={a.shutdown}>Shut down</Btn>
             <Btn kind="danger" onClick={a.stop}>Force stop</Btn>

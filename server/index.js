@@ -9,7 +9,7 @@ import { makeTrueNAS } from './truenas.js';
 import { makeMock } from './mock.js';
 import { dockerTarget, makeDocker } from './docker.js';
 import { makeVersionCheck } from './version.js';
-import { attachShell } from './shell.js';
+import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
@@ -259,6 +259,7 @@ const server = http.createServer((req, res) => {
       update: versionCheck.state,
       demo: config.demo,
       readOnly: config.readOnly,
+      sessions: shellSessions(),
       shell: (config.shell || config.demo) && !config.readOnly,
       proxmox: { configured: !!pve, problem: problems.proxmox, url: config.demo ? 'https://pve.demo:8006' : config.proxmox.url },
       docker: { configured: !!docker, problem: problems.docker },

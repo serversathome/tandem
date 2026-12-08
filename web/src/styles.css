@@ -1607,3 +1607,6 @@ a.figure:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent
 .list li.click { cursor: pointer; border-radius: 10px; transition: background 0.15s; }
 .list li.click:hover { background: var(--hover); }
 a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.vnc-box { height: min(58vh, 560px); background: #000; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--rule); }
+.vnc-box > div { height: 100%; }
