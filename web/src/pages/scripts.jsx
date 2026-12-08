@@ -10,6 +10,17 @@ const RAW = 'https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/
 const size = (it) => [it.cpu && `${it.cpu} core${it.cpu === 1 ? '' : 's'}`, it.ram && (it.ram >= 1024 ? `${+(it.ram / 1024).toFixed(1)} GB memory` : `${it.ram} MB memory`), it.disk && `${it.disk} GB disk`].filter(Boolean).join(' · ');
 const osOf = (it) => (it.os ? `${it.os[0].toUpperCase()}${it.os.slice(1)}${it.version ? ` ${it.version}` : ''}` : '');
 
+// The app's icon when one exists, otherwise a tile with its initials.
+function ScriptIcon({ it }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <span className="script-ava" aria-hidden="true">{it.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>;
+  return (
+    <span className="script-ava img" aria-hidden="true">
+      <img src={`/api/icon?slug=${encodeURIComponent(it.slug)}&name=${encodeURIComponent(it.name)}`} alt="" loading="lazy" width="30" height="30" onError={() => setFailed(true)} />
+    </span>
+  );
+}
+
 export function Scripts() {
   const ui = useUI();
   const status = useContext(StatusCtx);
@@ -109,7 +120,7 @@ export function Scripts() {
                 {rows.map((it) => (
                   <div className="script-card panel" key={it.path}>
                     <div className="script-top">
-                      <span className="script-ava" aria-hidden="true">{it.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>
+                      <ScriptIcon it={it} />
                       <div style={{ minWidth: 0 }}>
                         <b>{it.name}</b>
                         <span className="muted small">{it.tags.slice(0, 3).join(', ') || (it.kind === 'vm' ? 'virtual machine' : 'container')}</span>

@@ -11,6 +11,7 @@ import { dockerTarget, makeDocker } from './docker.js';
 import { makeVersionCheck } from './version.js';
 import { attachShell } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
+import { scriptIcon } from './icons.js';
 
 const VERSION = '0.1.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
@@ -255,6 +256,14 @@ const server = http.createServer((req, res) => {
       docker: { configured: !!docker, problem: problems.docker },
       truenas: { configured: !!tn, problem: problems.truenas, url: config.demo ? 'https://nas.demo' : config.truenas.url },
     });
+  }
+  if (pathname === '/api/icon' && req.method === 'GET') {
+    // Read-only and public artwork, so no custom header is needed (an <img> cannot send one).
+    if (!config.communityScripts || !config.scriptIcons) return send(res, 404, { error: 'Icons are switched off' });
+    const q = new URL(req.url, 'http://x').searchParams;
+    return scriptIcon(q.get('slug'), q.get('name'))
+      .then((buf) => (buf ? send(res, 200, buf, { 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' }) : send(res, 404, { error: 'No icon' }, { 'Cache-Control': 'public, max-age=21600' })))
+      .catch(() => send(res, 404, { error: 'No icon' }));
   }
   if (pathname === '/api/call' && req.method === 'POST') return handleCall(req, res);
   if (pathname.startsWith('/api/')) return send(res, 404, { error: 'Not found' });

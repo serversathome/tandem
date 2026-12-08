@@ -28,6 +28,7 @@ const LONG_JOBS = new Set([
   'cronjob.run',
   'filesystem.setperm',
   'filesystem.chown',
+  'filesystem.setacl',
   'pool.export',
   'pool.expand',
 ]);

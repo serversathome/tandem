@@ -15,6 +15,7 @@ const rate = (v) => `${bytes(v)}/s`;
 /* ---------- helpers ---------- */
 
 const parsed = (p) => (p && typeof p === 'object' ? (p.parsed != null ? p.parsed : p.value) : p);
+const val = (p) => (p && typeof p === 'object' ? p.value : p);
 
 // Datasets TrueNAS manages for itself. Hidden so beginners do not break them.
 const INTERNAL = /(^|\/)(\.system|\.ix-virt|ix-apps|ix-applications)(\/|$)/;
@@ -335,11 +336,30 @@ const FileIcon = () => (
 );
 const filesHref = (path) => `#/tn/files${path.split('/').map(encodeURIComponent).join('/')}`;
 
+const octal = (stat) => (stat.mode & 0o777).toString(8).padStart(3, '0');
+const modeWords = (stat) => {
+  const b = stat.mode & 0o777;
+  return `owner: ${PERM_WORD[(b >> 6) & 7].toLowerCase()}; group: ${PERM_WORD[(b >> 3) & 7].toLowerCase()}; everyone else: ${PERM_WORD[b & 7].toLowerCase()}`;
+};
+
 // Ask for a folder name and create it inside `parent` (an absolute path).
+// A new folder always takes the owner and permissions of the folder it is made in.
+// TrueNAS creates it as root with default permissions, so Tandem copies them across
+// right after: with an access list on the parent the list is inherited by the
+// filesystem itself and only the owner is copied; without one the mode is copied too.
 async function newFolder(ui, parent) {
+  let stat = null;
+  let acl = null;
+  try {
+    [stat, acl] = await Promise.all([tn('filesystem.stat', parent), tn('filesystem.getacl', parent, true).catch(() => null)]);
+  } catch {}
+  const listed = !!(acl && acl.trivial === false);
+  const inherit = !stat
+    ? 'Its permissions could not be read from the folder it is in, so it starts with the TrueNAS defaults.'
+    : `It gets the same owner and permissions as ${parent.replace(/^\/mnt\//, '')}: owned by ${stat.user || stat.uid}, group ${stat.group || stat.gid}, ${listed ? 'with access decided by that folder\'s access list' : modeWords(stat)}.`;
   const v = await ui.ask({
     title: `New folder inside ${parent.replace(/^\/mnt\//, '')}`,
-    body: 'An ordinary folder. It lives inside its dataset and shares that dataset\'s snapshots and space.',
+    body: `An ordinary folder. It lives inside its dataset and shares that dataset's snapshots and space. ${inherit}`,
     fields: [{ name: 'name', label: 'Folder name', required: true, placeholder: 'Holiday 2026' }],
     action: 'Create folder',
   });
@@ -349,7 +369,92 @@ async function newFolder(ui, parent) {
     ui.toast('A folder name cannot be empty or contain a slash.', 'bad');
     return false;
   }
-  return ui.act(() => tn('filesystem.mkdir', { path: `${parent}/${name}` }), `Folder "${name}" created`);
+  const path = `${parent}/${name}`;
+  if (!(await ui.act(() => tn('filesystem.mkdir', { path })))) return false;
+  if (!stat) {
+    ui.toast(`Folder "${name}" created with default permissions.`);
+    return true;
+  }
+  try {
+    const options = { recursive: false, traverse: false };
+    if (listed) await tn('filesystem.chown', { path, uid: stat.uid, gid: stat.gid, options });
+    else await tn('filesystem.setperm', { path, uid: stat.uid, gid: stat.gid, mode: octal(stat), options: { ...options, stripacl: false } });
+    ui.toast(`Folder "${name}" created`);
+  } catch (e) {
+    ui.toast(`Folder "${name}" was created, but copying the owner and permissions from its parent failed: ${e.message}`, 'bad');
+  }
+  return true;
+}
+
+// Create a dataset inside the dataset `parentId`. Permissions are never left to
+// defaults: the owner, the group and what each may do must be chosen.
+const LEVELS = { change: 'Read and change', read: 'Read only', none: 'No access' };
+const LEVEL_MODE = { change: 7, read: 5, none: 0 };
+async function newDataset(ui, parentId) {
+  let users = [];
+  let groups = [];
+  let parent = null;
+  try {
+    const [u, g, p] = await Promise.all([
+      tn('user.query'),
+      tn('group.query'),
+      tn('pool.dataset.query', [['id', '=', parentId]], { extra: { flat: true, properties: ['acltype'] } }).catch(() => []),
+    ]);
+    const keepU = new Set(['root', 'apps']);
+    const keepG = new Set(['root', 'wheel', 'apps', 'builtin_users', 'builtin_administrators']);
+    users = u.filter((x) => !x.builtin || keepU.has(x.username)).map((x) => x.username).sort();
+    groups = g.map((x) => ({ name: x.group || x.name, builtin: x.builtin })).filter((x) => x.name && (!x.builtin || keepG.has(x.name))).map((x) => x.name).sort();
+    parent = (p || []).find((x) => x.id === parentId) || null;
+  } catch (e) {
+    ui.toast(`Could not read the users and groups from TrueNAS: ${e.message}`, 'bad');
+    return false;
+  }
+  const parentNfs4 = parent && String(val(parent.acltype) || '').toUpperCase() === 'NFSV4';
+  const pick = (list) => [['', 'Choose…'], ...list.map((n) => [n, n])];
+  const lv = (keys) => [['', 'Choose…'], ...keys.map((k) => [k, LEVELS[k]])];
+  const v = await ui.ask({
+    title: `New dataset inside ${parentId}`,
+    body: 'A dataset is like a folder with superpowers: it can have its own snapshots, space limits and sharing. Decide who owns it and who may use it now, so nothing is left open by accident.',
+    fields: [
+      { name: 'name', label: 'Name', required: true, placeholder: 'photos', help: 'No spaces or slashes.' },
+      { name: 'kind', label: 'Permission style', type: 'select', value: parentNfs4 ? 'nfs4' : 'posix', options: [['posix', 'Unix permissions (apps, NFS, Linux and Mac)'], ['nfs4', 'Windows-style access list (best for SMB shares to Windows)']], help: `The dataset it goes into uses ${parentNfs4 ? 'a Windows-style access list' : 'Unix permissions'}. The Windows style also makes file names ignore upper and lower case, as Windows expects.` },
+      { name: 'user', label: 'Owner', type: 'select', required: true, value: '', options: pick(users), help: 'Use "apps" for data that Docker apps on TrueNAS read and write.' },
+      { name: 'group', label: 'Owning group', type: 'select', required: true, value: '', options: pick(groups) },
+      { name: 'u', label: 'The owner may', type: 'select', required: true, value: '', options: lv(['change', 'read']) },
+      { name: 'g', label: 'The group may', type: 'select', required: true, value: '', options: lv(['change', 'read', 'none']) },
+      { name: 'o', label: 'Everyone else may', type: 'select', required: true, value: '', options: lv(['none', 'read', 'change']) },
+    ],
+    action: 'Create dataset',
+  });
+  if (!v) return false;
+  const name = v.name.trim();
+  if (!name || /[\s/@]/.test(name)) {
+    ui.toast('The name cannot be empty or contain spaces, slashes or @.', 'bad');
+    return false;
+  }
+  if (v.o === 'change' && !(await ui.confirm({ title: 'Let everyone change it?', body: `Every user and app on TrueNAS will be able to change and delete what is in ${parentId}/${name}.`, action: 'Yes, everyone', danger: true }))) return false;
+  const id = `${parentId}/${name}`;
+  const nfs4 = v.kind === 'nfs4';
+  let made = null;
+  const ok = await ui.act(async () => {
+    made = await tn('pool.dataset.create', nfs4 ? { name: id, share_type: 'SMB' } : { name: id, share_type: 'GENERIC', acltype: 'POSIX', aclmode: 'DISCARD' });
+  });
+  if (!ok) return false;
+  const path = (made && (val(made.mountpoint) || made.mountpoint)) || `/mnt/${id}`;
+  try {
+    const options = { recursive: false, traverse: false };
+    if (nfs4) {
+      const ace = (tag, level, top) => (level === 'none' ? null : { tag, id: -1, type: 'ALLOW', perms: { BASIC: level === 'change' ? top : 'READ' }, flags: { BASIC: 'INHERIT' } });
+      await tn('filesystem.chown', { path, user: v.user, group: v.group, options });
+      await tn('filesystem.setacl', { path, dacl: [ace('owner@', v.u, 'FULL_CONTROL'), ace('group@', v.g, 'MODIFY'), ace('everyone@', v.o, 'MODIFY')].filter(Boolean) });
+    } else {
+      await tn('filesystem.setperm', { path, user: v.user, group: v.group, mode: `${LEVEL_MODE[v.u]}${LEVEL_MODE[v.g]}${LEVEL_MODE[v.o]}`, options: { ...options, stripacl: false } });
+    }
+    ui.toast(`Created ${id}`);
+  } catch (e) {
+    ui.toast(`${id} was created, but setting its permissions failed: ${e.message} Open the dataset and set them there before using it.`, 'bad');
+  }
+  return true;
 }
 
 // Every share TrueNAS serves, in one list: { proto, name, path, enabled }.
@@ -435,17 +540,7 @@ export function Datasets() {
   };
 
   const create = async (parent) => {
-    const v = await ui.ask({
-      title: `New dataset inside ${parent.id}`,
-      body: 'A dataset is like a folder with superpowers: it can have its own snapshots, space limits and sharing.',
-      fields: [{ name: 'name', label: 'Name', required: true, placeholder: 'photos', help: 'No spaces or slashes.' }],
-      action: 'Create dataset',
-    });
-    if (!v) return;
-    const name = v.name.trim();
-    if (/[\s/@]/.test(name)) return ui.toast('The name cannot contain spaces, slashes or @.', 'bad');
-    await ui.act(() => tn('pool.dataset.create', { name: `${parent.id}/${name}` }), `Created ${parent.id}/${name}`);
-    st.reload();
+    if (await newDataset(ui, parent.id)) st.reload();
   };
   const snapshot = async (d) => {
     const v = await ui.ask({
@@ -617,11 +712,19 @@ export function Files({ path }) {
   const add = async () => {
     if (await newFolder(ui, here)) st.reload();
   };
+  // A dataset can only live directly inside another dataset, never inside an ordinary folder.
+  const dss = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, properties: ['mountpoint'] } }), [], 60000);
+  const dsAt = (p) => (dss.data || []).find((d) => d.type !== 'VOLUME' && (val(d.mountpoint) || d.mountpoint) === p);
+  const hereDs = dsAt(here);
+  const addDs = async (d) => {
+    if (await newDataset(ui, d.id)) { st.reload(); dss.reload(); }
+  };
   const menuFor = (e) =>
     e.type === 'DIRECTORY'
       ? [
           { label: 'Open', onClick: () => (window.location.href = filesHref(e.path)) },
           { label: 'New folder inside', onClick: async () => { if (await newFolder(ui, e.path)) st.reload(); } },
+          dsAt(e.path) && { label: 'New dataset inside', onClick: () => addDs(dsAt(e.path)) },
           e.is_mountpoint && { label: 'See snapshots of this dataset', onClick: () => (window.location.hash = `/tn/snapshots/${e.path.replace(/^\/mnt\//, '')}`) },
         ]
       : [{ label: 'Copy its path', onClick: () => navigator.clipboard && navigator.clipboard.writeText(e.path).then(() => ui.toast('Path copied')) }];
@@ -631,7 +734,12 @@ export function Files({ path }) {
       eyebrow="TrueNAS"
       title="Files"
       lede="Look through what is stored on TrueNAS. Datasets and ordinary folders are marked so you can tell them apart."
-      actions={!atRoot && <Btn kind="primary" onClick={add}>New folder here</Btn>}
+      actions={!atRoot && (
+        <>
+          <Btn kind="primary" onClick={add}>New folder here</Btn>
+          {hereDs ? <Btn onClick={() => addDs(hereDs)}>New dataset here</Btn> : <button type="button" className="btn" disabled title="A dataset can only be created directly inside another dataset. This is an ordinary folder.">New dataset here</button>}
+        </>
+      )}
     >
       <div className="crumbs">
         <a href="#/tn/files">All pools</a>
@@ -726,7 +834,6 @@ function DatasetInfo({ dataset }) {
   const x = st.data;
   if (!x) return <Loading state={st}><span /></Loading>;
   const { d, mount, stat, acl } = x;
-  const val = (p) => (p && typeof p === 'object' ? p.value : p);
   const { direct, inside } = sharesOf(d, x.shares);
   const kind = permKind(stat, acl);
   const hasAcl = !!(kind && !kind.modeEdit);

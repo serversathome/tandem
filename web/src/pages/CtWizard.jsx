@@ -280,6 +280,9 @@ export default function CtWizard({ close }) {
               {[0.5, 1, 2, 4, 8, 16].map((g) => <button key={g} type="button" className="btn sm" aria-pressed={Number(s.memory) === g * 1024} onClick={() => set({ memory: g * 1024 })}>{g < 1 ? '512 MB' : `${g} GB`}</button>)}
             </div>
             <F label="Swap (MiB)" help="Overflow space on disk for when memory runs out. 0 turns it off."><Num value={s.swap} min={0} onChange={(v) => set({ swap: v })} /></F>
+            <div className="wiz-quick">
+              {[[0, 'Off'], [512, '512 MB'], [1024, '1 GB'], [2048, '2 GB'], [4096, '4 GB']].map(([m, l]) => <button key={m} type="button" className="btn sm" aria-pressed={Number(s.swap) === m && s.swap !== ''} onClick={() => set({ swap: m })}>{l}</button>)}
+            </div>
           </div>
         )}
 

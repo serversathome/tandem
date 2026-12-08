@@ -628,7 +628,10 @@ export function makeMock() {
       ] };
       return { acltype: path === '/mnt/tank/backups' ? 'NFS4' : 'POSIX1E', trivial: true, acl: [] };
     },
-    'filesystem.setperm': (data) => { const pm = perms[data.path] || (perms[data.path] = {}); Object.assign(pm, { user: data.user || pm.user || 'root', group: data.group || pm.group || 'root', mode: data.mode ? parseInt(data.mode, 8) : pm.mode }); return null; },
+    'filesystem.setperm': (data) => { const pm = perms[data.path] || (perms[data.path] = {}); Object.assign(pm, { user: data.user || (data.uid === 568 ? 'apps' : data.uid === 0 ? 'root' : null) || pm.user || 'root', group: data.group || (data.gid === 568 ? 'apps' : data.gid === 0 ? 'root' : null) || pm.group || 'root', mode: data.mode ? parseInt(data.mode, 8) : pm.mode }); return null; },
+    'filesystem.setacl': () => null,
+    'user.query': () => [{ username: 'root', builtin: true }, { username: 'apps', builtin: true }, { username: 'daemon', builtin: true }, { username: 'evan', builtin: false }, { username: 'kristina', builtin: false }],
+    'group.query': () => [{ group: 'root', builtin: true }, { group: 'apps', builtin: true }, { group: 'builtin_users', builtin: true }, { group: 'builtin_administrators', builtin: true }, { group: 'daemon', builtin: true }, { group: 'family', builtin: false }, { group: 'evan', builtin: false }],
     'filesystem.chown': (data) => { const pm = perms[data.path] || (perms[data.path] = { mode: 0o770 }); Object.assign(pm, { user: data.user || pm.user, group: data.group || pm.group }); return null; },
     'pool.attachments': (id) => (id === 1 ? [{ type: 'SMB Share', service: 'cifs', attachments: ['media', 'photos', 'documents'] }, { type: 'NFS Share', service: 'nfs', attachments: ['/mnt/tank/backups/proxmox'] }, { type: 'Snapshot Task', service: null, attachments: ['tank/photos', 'tank/documents'] }] : [{ type: 'Apps', service: 'docker', attachments: ['plex', 'tailscale'] }]),
     'pool.expand': (id) => { byId(pools, id, 'Pool'); addJob('pool.expand'); return null; },

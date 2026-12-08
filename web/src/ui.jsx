@@ -295,7 +295,10 @@ function ConfirmDialog({ spec, done }) {
 function FormDialog({ spec, done }) {
   const [vals, setVals] = useState(() => Object.fromEntries(spec.fields.map((f) => [f.name, f.value ?? (f.type === 'checkbox' ? false : '')])));
   const set = (k, v) => setVals((s) => ({ ...s, [k]: v }));
-  const missing = spec.fields.some((f) => f.required && (vals[f.name] === '' || vals[f.name] == null));
+  // A field with show(vals) only appears (and only counts as required) while that returns true.
+  const fields = spec.fields.filter((f) => !f.show || f.show(vals));
+  const txt = (x) => (typeof x === 'function' ? x(vals) : x);
+  const missing = fields.some((f) => f.required && (vals[f.name] === '' || vals[f.name] == null));
   return (
     <Modal onClose={() => done(null)}>
       <form
@@ -307,20 +310,20 @@ function FormDialog({ spec, done }) {
         <div className="dlg-body">
           <h2>{spec.title}</h2>
           {spec.body && <p>{spec.body}</p>}
-          {spec.fields.map((f, i) =>
+          {fields.map((f, i) =>
             f.type === 'checkbox' ? (
               <div className="field check" key={f.name}>
                 <label>
                   <input type="checkbox" checked={!!vals[f.name]} onChange={(e) => set(f.name, e.target.checked)} />
                   <span>
-                    {f.label}
-                    {f.help && <span className="help" style={{ display: 'block' }}>{f.help}</span>}
+                    {txt(f.label)}
+                    {f.help && <span className="help" style={{ display: 'block' }}>{txt(f.help)}</span>}
                   </span>
                 </label>
               </div>
             ) : (
               <div className="field" key={f.name}>
-                <label htmlFor={`f-${f.name}`}>{f.label}</label>
+                <label htmlFor={`f-${f.name}`}>{txt(f.label)}</label>
                 {f.type === 'textarea' ? (
                   <textarea id={`f-${f.name}`} rows={f.rows || 9} placeholder={f.placeholder} value={vals[f.name]} onChange={(e) => set(f.name, e.target.value)} style={{ fontFamily: 'var(--mono)', fontSize: 13, resize: 'vertical' }} />
                 ) : f.type === 'select' ? (
@@ -343,7 +346,7 @@ function FormDialog({ spec, done }) {
                     onChange={(e) => set(f.name, e.target.value)}
                   />
                 )}
-                {f.help && <div className="help">{f.help}</div>}
+                {f.help && <div className="help">{txt(f.help)}</div>}
               </div>
             )
           )}

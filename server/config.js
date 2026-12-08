@@ -21,6 +21,7 @@ export const config = {
   readOnly: bool(env.READ_ONLY, false),
   shell: bool(env.ENABLE_SHELL, false),
   communityScripts: bool(env.COMMUNITY_SCRIPTS, true),
+  scriptIcons: bool(env.SCRIPT_ICONS, true),
   allowedHosts: (env.ALLOWED_HOSTS || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
