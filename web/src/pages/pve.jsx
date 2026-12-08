@@ -16,11 +16,18 @@ const KIND = { qemu: 'Virtual machine', lxc: 'Container' };
 const KIND_SHORT = { qemu: 'VM', lxc: 'Container' };
 const OS_WORDS = { l26: 'Linux', l24: 'Linux (old 2.4 kernel)', win11: 'Windows 11 / Server 2022+', win10: 'Windows 10 / Server 2016+', win8: 'Windows 8 / Server 2012', win7: 'Windows 7', other: 'Other', solaris: 'Solaris' };
 
+// Icon shapes are from the Lucide icon set (ISC license): "monitor" and "container".
 const VmIcon = () => (
-  <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10" rx="1.8" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="M7 17h6M10 13.5V17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="2" y="3" width="20" height="14" rx="2.2" />
+    <path d="M8 21h8M12 17v4" />
+  </svg>
 );
 const CtIcon = () => (
-  <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M10 2.5l6.5 3.6v7.8L10 17.5l-6.5-3.6V6.1z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /><path d="M3.8 6.3L10 9.8l6.2-3.5M10 9.8v7.4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>
+  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M22 7.700c0-.600-.400-1.200-.800-1.500l-6.300-3.900a1.720 1.720 0 0 0-1.700 0l-10.300 6c-.500.200-.900.800-.900 1.400v6.600c0 .500.400 1.200.800 1.500l6.300 3.900a1.720 1.720 0 0 0 1.700 0l10.300-6c.500-.300.900-1 .900-1.500Z" />
+    <path d="M10 21.900V14L2.100 9.100M10 14l11.900-6.900M14 19.800v-8.100M18 17.500V9.400" />
+  </svg>
 );
 // One badge that says, at a glance, virtual machine or LXC container.
 export function KindBadge({ type, label = true }) {

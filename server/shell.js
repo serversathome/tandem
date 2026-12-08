@@ -121,6 +121,27 @@ async function proxmoxShell(ws, { pve, config, node, kind, vmid, run }) {
   const up = new WebSocket(url, ['binary'], { rejectUnauthorized: config.proxmox.verifyTls, handshakeTimeout: 15000, headers: { Authorization: 'PVEAPIToken=' + config.proxmox.token } });
   let authed = false;
   let ping = null;
+  // Proxmox only gives an automatic root shell to a root@pam *login*. An API token, even
+  // root's own, gets the ordinary "login:" prompt (PVE::API2::Nodes get_shell_command). So
+  // the script command is typed only once a real shell prompt is on screen, never into a
+  // login or password prompt.
+  let pending = run || null;
+  let tail = '';
+  let told = false;
+  const watch = (buf) => {
+    if (!pending && told) return;
+    tail = (tail + buf.toString('latin1')).replace(/\x1b\][^\x07]*\x07/g, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(-400);
+    if (!told && /(^|\n)[^\n]*login: ?$/.test(tail)) {
+      told = true;
+      say(ws, 'note', kind === 'node' ? `Proxmox is asking you to log in: an API token does not get an automatic root shell. Log in as root with the host's password${pending ? ', and Tandem starts the installer as soon as you are in' : ''}.` : 'This console asks for a login. Use the user and password set inside the machine.');
+    }
+    if (pending && /[#$] $/.test(tail) && !/(login|password): ?$/i.test(tail)) {
+      const d = Buffer.from(pending + '\n');
+      pending = null;
+      if (up.readyState === WebSocket.OPEN) up.send(Buffer.concat([Buffer.from(`0:${d.length}:`), d]));
+      say(ws, 'note', 'The installer is starting. Answer its questions below.');
+    }
+  };
   up.on('open', () => {
     up.send(`${t.user}:${t.ticket}\n`);
     ping = setInterval(() => up.readyState === WebSocket.OPEN && up.send('2'), 30000);
@@ -134,11 +155,10 @@ async function proxmoxShell(ws, { pve, config, node, kind, vmid, run }) {
       }
       authed = true;
       say(ws, 'ready', kind === 'node' ? 'Proxmox host shell' : 'Console');
-      // Deploying a catalog script: type its (server-built) command once the shell has settled.
-      if (run) setTimeout(() => { const d = Buffer.from(run + '\n'); if (up.readyState === WebSocket.OPEN) up.send(Buffer.concat([Buffer.from(`0:${d.length}:`), d])); }, 1200);
       buf = buf.subarray(2);
       if (!buf.length) return;
     }
+    watch(buf);
     if (ws.readyState === WebSocket.OPEN) ws.send(buf, { binary: true });
   });
   up.on('close', () => { clearInterval(ping); say(ws, 'closed', 'The console ended'); ws.close(); });

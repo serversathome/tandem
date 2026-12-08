@@ -1572,3 +1572,15 @@ table.t th.r .th-sort { flex-direction: row-reverse; }
 .tag.new { color: var(--good); border-color: color-mix(in srgb, var(--good) 50%, transparent); }
 
 @media (min-width: 1081px) { table.t td.nowrap { white-space: nowrap; overflow-wrap: normal; } }
+
+/* VM / LXC badges: same soft tile for both, told apart by icon, color and label */
+.gkind-icon { width: 30px; height: 30px; border-radius: 9px; }
+.gkind.vm .gkind-icon, .gkind.ct .gkind-icon { background: color-mix(in srgb, currentColor 15%, transparent); border: 1px solid color-mix(in srgb, currentColor 38%, transparent); color: inherit; border-radius: 9px; }
+.eyebrow-kind .gkind.ct .gkind-icon { border-radius: 7px; }
+.eyebrow-kind .gkind-icon svg { width: 13px; height: 13px; }
+/* script cards open their community-scripts.org page */
+.script-card.click { cursor: pointer; transition: border-color 0.15s, transform 0.15s; }
+.script-card.click:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); transform: translateY(-1px); }
+.script-card.click:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* highlight rows show exactly one full row of cards, however many columns fit */
+.script-grid.one-row { grid-template-rows: auto; grid-auto-rows: 0; overflow: hidden; row-gap: 0; padding: 2px 0 0; }

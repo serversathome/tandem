@@ -51,7 +51,7 @@ export function Scripts() {
     .sort(sorters[order] || sorters.az);
   const browsing = !q && !tag && kind === 'all' && order === 'az';
   const popular = all.filter((it) => it.rank).sort((a, b) => a.rank - b.rank).slice(0, 10);
-  const fresh = all.filter((it) => it.added).sort((a, b) => b.added - a.added).slice(0, 5);
+  const fresh = all.filter((it) => it.added).sort((a, b) => b.added - a.added).slice(0, 8);
   const dateWord = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
   const deploy = async (it) => {
@@ -65,7 +65,7 @@ export function Scripts() {
         <p className="small" style={{ marginTop: 10 }}>
           <a href={`https://github.com/community-scripts/ProxmoxVE/blob/main/${it.path}`} target="_blank" rel="noreferrer noopener">Read the script on GitHub</a>
           {' · '}
-          <a href={`https://community-scripts.org/scripts/${it.slug.replace(/-vm$/, '')}`} target="_blank" rel="noreferrer noopener">Its page on community-scripts.org</a>
+          <a href={`https://community-scripts.org/scripts/${it.slug}`} target="_blank" rel="noreferrer noopener">Its page on community-scripts.org</a>
         </p>
       </>
     );
@@ -92,11 +92,20 @@ export function Scripts() {
       action: 'Open terminal and run it',
     });
     if (!ok) return;
-    ui.view({ title: `Deploying ${it.name} on ${node}`, content: <><Term params={{ target: 'pve', kind: 'node', node, script: it.path }} /><p className="muted small" style={{ marginTop: 8 }}>Answer the installer's questions with the arrow keys, Tab and Enter. When it says it is finished, close this window; the new machine appears under Virtual machines & containers.</p></> });
+    ui.view({ title: `Deploying ${it.name} on ${node}`, content: <><Term params={{ target: 'pve', kind: 'node', node, script: it.path }} /><p className="muted small" style={{ marginTop: 8 }}>If Proxmox asks for a login first, sign in as root; the installer starts by itself once you are in. Answer its questions with the arrow keys, Tab and Enter. When it says it is finished, close this window; the new machine appears under Virtual machines & containers.</p></> });
   };
 
+  const pageOf = (it) => `https://community-scripts.org/scripts/${it.slug}`;
   const card = (it) => (
-    <div className="script-card panel" key={it.path}>
+    <div
+      className="script-card panel click"
+      key={it.path}
+      role="link"
+      tabIndex={0}
+      title={`Open ${it.name} on community-scripts.org`}
+      onClick={(e) => { if (!e.target.closest('button, a')) window.open(pageOf(it), '_blank', 'noopener'); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) window.open(pageOf(it), '_blank', 'noopener'); }}
+    >
       <div className="script-top">
         <ScriptIcon it={it} />
         <div style={{ minWidth: 0 }}>
@@ -171,13 +180,13 @@ export function Scripts() {
                 {browsing && d.extras && popular.length > 0 && (
                   <>
                     <div className="script-sec"><b>Most installed in the last 30 days</b><span className="muted small">as counted by community-scripts.org</span></div>
-                    <div className="script-grid">{popular.slice(0, 5).map((it) => card(it))}</div>
+                    <div className="script-grid one-row">{popular.map((it) => card(it))}</div>
                   </>
                 )}
                 {browsing && d.extras && fresh.length > 0 && (
                   <>
                     <div className="script-sec"><b>Recently added</b></div>
-                    <div className="script-grid">{fresh.map((it) => card(it))}</div>
+                    <div className="script-grid one-row">{fresh.map((it) => card(it))}</div>
                   </>
                 )}
                 {browsing && d.extras && <div className="script-sec"><b>All {all.length} scripts</b></div>}

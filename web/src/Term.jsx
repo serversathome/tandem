@@ -41,7 +41,8 @@ export default function Term({ params }) {
           setState({ phase: 'open', message: m.message });
           sendSize();
           term.focus();
-        } else if (m.type === 'error') setState({ phase: 'error', message: m.message });
+        } else if (m.type === 'note') setState((s0) => ({ ...s0, note: m.message }));
+        else if (m.type === 'error') setState({ phase: 'error', message: m.message });
         else if (m.type === 'closed') setState((s) => (s.phase === 'error' ? s : { phase: 'closed', message: m.message }));
         return;
       }
@@ -64,7 +65,7 @@ export default function Term({ params }) {
     <div className="term">
       <div className={`tty-status ${state.phase}`}>
         {state.phase === 'connecting' && 'Connecting…'}
-        {state.phase === 'open' && `Connected: ${state.message}. Closing this window ends the session.`}
+        {state.phase === 'open' && (state.note || `Connected: ${state.message}. Closing this window ends the session.`)}
         {state.phase === 'closed' && (state.message || 'Session ended')}
         {state.phase === 'error' && state.message}
       </div>
