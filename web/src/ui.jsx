@@ -265,8 +265,12 @@ export function Md({ text }) {
     } else if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {
       const ordered = /^\s*\d+[.)]\s+/.test(l);
       const items = [];
-      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*+]|\d+[.)])\s+/, ''));
-      blocks.push(React.createElement(ordered ? 'ol' : 'ul', { key: blocks.length }, items.map((it, k) => <li key={k}>{mdInline(it, `l${i}-${k}`)}</li>)));
+      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) {
+        const raw = lines[i++];
+        items.push({ text: raw.replace(/^\s*([-*+]|\d+[.)])\s+/, ''), deep: /^\s{2,}/.test(raw) });
+      }
+      // an indented item is shown one step in, which is enough for the two-level lists release notes use
+      blocks.push(React.createElement(ordered ? 'ol' : 'ul', { key: blocks.length }, items.map((it, k) => <li key={k} style={it.deep ? { marginLeft: 22, listStyleType: 'circle' } : undefined}>{mdInline(it.text, `l${i}-${k}`)}</li>)));
     } else if (/^\s*(---+|\*\*\*+)\s*$/.test(l)) {
       blocks.push(<hr key={blocks.length} />);
       i++;

@@ -4,7 +4,7 @@ import { nasDependents } from '../links.js';
 import { tn } from '../api.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, toDate, when } from '../format.js';
-import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Switch, Table, copyText, useUI } from '../ui.jsx';
+import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, Table, copyText, useUI } from '../ui.jsx';
 
 import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
@@ -1791,13 +1791,21 @@ export function System() {
     prof.reload();
     upd.reload();
   };
+  // TrueNAS writes its notes in Markdown with its own highlight marks (==text== and ===text===),
+  // and its separate "release_notes_url" has pointed at pages that do not exist. The notes
+  // themselves carry the working link, so that one is preferred.
+  const notesText = (v) => String(v.release_notes || '').replace(/<[^>]+>/g, '').replace(/={2,3}/g, '').replace(/\*\*(\[[^\]]+\]\([^)]+\))\*\*/g, '$1').replace(/\s\|\s/g, ' · ');
+  const notesLink = (v) => {
+    const m = /\[Full Release Notes\]\((https:\/\/[^)\s]+)\)/i.exec(String(v.release_notes || ''));
+    return m ? m[1] : v.release_notes_url || null;
+  };
   const showNotes = (v) =>
     ui.view({
       title: `What is new in ${v.version}`,
       content: (
         <>
-          {v.release_notes ? <div className="notes">{String(v.release_notes).replace(/<[^>]+>/g, '')}</div> : <p className="muted" style={{ marginTop: 8 }}>TrueNAS did not include the notes for this version, but they are published online.</p>}
-          {v.release_notes_url && <p style={{ marginTop: 14 }}><a className="btn" href={v.release_notes_url} target="_blank" rel="noreferrer noopener">Open the full release notes</a></p>}
+          {v.release_notes ? <div className="notes"><Md text={notesText(v)} /></div> : <p className="muted" style={{ marginTop: 8 }}>TrueNAS did not include the notes for this version, but they are published online.</p>}
+          {notesLink(v) && <p style={{ marginTop: 14 }}><a className="btn" href={notesLink(v)} target="_blank" rel="noreferrer noopener">Open the full release notes</a></p>}
         </>
       ),
     });

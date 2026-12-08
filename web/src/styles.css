@@ -1610,3 +1610,8 @@ a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus);
 
 .vnc-box { height: min(58vh, 560px); background: #000; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--rule); }
 .vnc-box > div { height: 100%; }
+
+.notes .md { white-space: normal; }
+.notes .md > :first-child { margin-top: 0; }
+.notes .md ul { margin: 6px 0 10px; padding-left: 20px; }
+.notes .md li { margin: 3px 0; }
