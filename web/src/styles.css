@@ -1615,3 +1615,9 @@ a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus);
 .notes .md > :first-child { margin-top: 0; }
 .notes .md ul { margin: 6px 0 10px; padding-left: 20px; }
 .notes .md li { margin: 3px 0; }
+
+/* UniFi overview: the two graphs now sit inside one link, so that link takes the right column */
+:root[data-skin='unifi'] .host > a.jump.block { grid-column: 2; grid-row: 1 / span 24; align-self: stretch; display: flex; flex-direction: column; justify-content: space-evenly; gap: 10px; border-left: 1px solid var(--glass-border); padding: 0 0 6px 18px; border-radius: 0; }
+:root[data-skin='unifi'] .host > a.jump.block:hover { background: none; }
+:root[data-skin='unifi'] .host > a.jump.block .chart { border-top: 0; padding: 0; flex: 1; min-height: 0; }
+@media (max-width: 1000px) { :root[data-skin='unifi'] .host > a.jump.block { border-left: 0; padding-left: 0; display: block; } }
