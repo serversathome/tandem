@@ -1633,7 +1633,7 @@ a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus);
 :root[data-skin='unifi'] .switch input:checked + span::after { transform: translateX(13px); background: #ffffff; }
 
 /* tree names (datasets, folders, files) never break in the middle of a word */
-@media (min-width: 1081px) {
+@media (min-width: 1300px) {
   .tree-cell > span:last-child { overflow-wrap: normal; word-break: normal; white-space: nowrap; }
 }
 /* GNOME: a wider content column and tighter rows, so wide tables are not squeezed */
