@@ -24,6 +24,8 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
   firmware, display, machine, disk controller; hard disks (grow, move, add, detach, delete),
   CD/DVD drives (insert or change a disc), network cards (bridge, type, VLAN, firewall, and for
   containers DHCP or a fixed address); passed-through USB, PCI and serial devices are listed
+- Network tab: every card with bridge, VLAN, MAC, firewall, cable state; for containers the
+  IPv4 and IPv6 address mode (DHCP, SLAAC or fixed), gateway, MTU, speed limit, and DNS
 - Notes on every VM and container, written in Markdown
 - Options: start at boot, start order and delay, protection, container features (nesting,
   keyctl, FUSE), guest agent, system type, tags, notes

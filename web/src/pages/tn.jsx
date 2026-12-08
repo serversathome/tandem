@@ -724,8 +724,8 @@ function DatasetInfo({ dataset }) {
 
   return (
     <>
-      <div className="panel-grid">
-        <div className="panel">
+      <div className="panel-grid top">
+        <div className="panel wide">
           <div className="panel-title">Details</div>
           <dl className="guest-facts">
             {[

@@ -256,7 +256,7 @@ export function makeMock() {
         if (type === 'lxc') Object.assign(common, { arch: 'amd64', unprivileged: 1, cmode: 'tty', tty: 2, features: g.features != null ? g.features : 'nesting=1' });
         else Object.assign(common, { boot: 'order=scsi0;ide2;net0', scsihw: 'virtio-scsi-single', cpu: 'x86-64-v2-AES' });
         if (common.features === '') delete common.features;
-        for (const k of ['sockets', 'cpu', 'bios', 'vga', 'machine', 'scsihw']) if (g[k]) common[k] = g[k];
+        for (const k of ['sockets', 'cpu', 'bios', 'vga', 'machine', 'scsihw', 'nameserver', 'searchdomain']) if (g[k]) common[k] = g[k];
         if (type === 'qemu' && !(g.devs && 'ide2' in g.devs)) common.ide2 = g.vmid === 101 ? 'local:iso/ubuntu-26.04-live-server-amd64.iso,media=cdrom' : 'none,media=cdrom';
         for (const [k, v] of Object.entries(g.devs || {})) { if (v == null) delete common[k]; else common[k] = v; }
         return type === 'qemu'
@@ -279,7 +279,7 @@ export function makeMock() {
           else if (/^(scsi|mp)\d+$/.test(k)) g.extra = (g.extra || []).filter((e) => e.slot !== k);
           else delete g[k];
         }
-        for (const k of ['sockets', 'cpu', 'bios', 'vga', 'machine', 'scsihw']) if (body[k] != null) g[k] = body[k];
+        for (const k of ['sockets', 'cpu', 'bios', 'vga', 'machine', 'scsihw', 'nameserver', 'searchdomain']) if (body[k] != null) g[k] = body[k];
         for (const [k, v] of Object.entries(body)) if (/^(net|ide)\d+$/.test(k)) g.devs = { ...(g.devs || {}), [k]: v };
         for (const [k, v] of Object.entries(body)) {
           if (/^(scsi|mp)\d+$/.test(k)) {

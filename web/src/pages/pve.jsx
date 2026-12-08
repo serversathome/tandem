@@ -486,6 +486,7 @@ export function Guest({ node, kind, vmid }) {
                 ['snapshots', 'Snapshots'],
                 ['backups', 'Backups'],
                 ['settings', kind === 'qemu' ? 'Hardware' : 'Resources'],
+                ['network', 'Network'],
                 ['options', 'Options'],
               ]}
             />
@@ -493,6 +494,7 @@ export function Guest({ node, kind, vmid }) {
             {tab === 'snapshots' && <GuestSnapshots g={g} base={base} />}
             {tab === 'backups' && <GuestBackups g={g} />}
             {tab === 'settings' && <GuestSettings g={g} cfg={cfg} base={base} reload={st.reload} />}
+            {tab === 'network' && <GuestNetwork g={g} cfg={cfg} base={base} reload={st.reload} />}
             {tab === 'options' && <GuestOptions g={g} cfg={cfg} base={base} reload={st.reload} />}
           </>
         )}
@@ -707,6 +709,159 @@ function parseNet(value, isCt) {
   return { ...o, model, mac: o[model] };
 }
 
+// Network cards of a VM or container: list, add, edit, remove. Used by the
+// Hardware / Resources tab and by the Network tab.
+function netTools(ui, g, cfg, base, reload) {
+  const isCt = g.type === 'lxc';
+  const name = g.name || g.vmid;
+  const nets = Object.entries(cfg).filter(([k]) => /^net\d+$/.test(k)).map(([k, v]) => ({ slot: k, ...parseNet(v, isCt) }));
+  const put = async (body, msg) => {
+    const ok = await ui.act(() => pve.put(`${base}/config`, body), msg);
+    reload();
+    return ok;
+  };
+  const ip4 = (x) => /^(\d{1,3}\.){3}\d{1,3}$/.test(x);
+  const editNet = async (n) => {
+    let cx;
+    try {
+      cx = await createContext(ui);
+    } catch (e) {
+      return ui.toast(e.message, 'bad');
+    }
+    let slot = n ? n.slot : null;
+    for (let k = 0; k < 10 && !slot; k++) if (cfg[`net${k}`] == null) slot = `net${k}`;
+    if (!slot) return ui.toast('No free network slot.', 'bad');
+    const fields = [];
+    if (isCt) fields.push({ name: 'name', label: 'Name inside the container', required: true, value: (n && n.name) || `eth${slot.slice(3)}` });
+    fields.push({ name: 'bridge', label: 'Connect it to', type: 'select', value: (n && n.bridge) || cx.bridgeOptions[0][0], options: cx.bridgeOptions, help: 'The Proxmox network bridge. vmbr0 is normally your home network.' });
+    if (!isCt) fields.push({ name: 'model', label: 'Card type', type: 'select', value: (n && n.model) || 'virtio', options: NIC_MODELS });
+    fields.push({ name: 'mac', label: 'Hardware (MAC) address', value: (n && n.mac) || '', placeholder: 'Automatic', help: 'Leave empty to let Proxmox pick one. Keep the existing one if your router gives this machine a reserved address.' });
+    if (isCt) {
+      const static4 = n && n.ip && n.ip !== 'dhcp' && n.ip !== 'manual';
+      const static6 = n && n.ip6 && !['dhcp', 'auto', 'manual'].includes(n.ip6);
+      fields.push(
+        { name: 'mode', label: 'IPv4 address', type: 'select', value: static4 ? 'static' : n && !n.ip ? 'none' : 'dhcp', options: [['dhcp', 'Automatic (DHCP, from your router)'], ['static', 'Fixed address (fill in below)'], ['none', 'No IPv4 address']] },
+        { name: 'ip', label: 'Fixed IPv4 address with prefix', value: static4 ? n.ip : '', placeholder: '192.168.1.50/24', help: '/24 is the usual home network size.' },
+        { name: 'gw', label: 'IPv4 gateway (your router)', value: (n && n.gw) || '', placeholder: '192.168.1.1' },
+        { name: 'mode6', label: 'IPv6 address', type: 'select', value: static6 ? 'static' : n && n.ip6 === 'dhcp' ? 'dhcp' : n && n.ip6 === 'auto' ? 'auto' : 'none', options: [['none', 'None'], ['auto', 'Automatic (SLAAC)'], ['dhcp', 'Automatic (DHCPv6)'], ['static', 'Fixed address (fill in below)']] },
+        { name: 'ip6', label: 'Fixed IPv6 address with prefix', value: static6 ? n.ip6 : '', placeholder: '2001:db8::50/64' },
+        { name: 'gw6', label: 'IPv6 gateway', value: (n && n.gw6) || '' }
+      );
+    }
+    fields.push(
+      { name: 'tag', label: 'VLAN tag (optional)', type: 'number', min: 1, value: (n && n.tag) || '', placeholder: 'No VLAN' },
+      { name: 'mtu', label: 'MTU (optional)', type: 'number', min: 64, value: (n && n.mtu) || '', placeholder: 'Same as the bridge' },
+      { name: 'rate', label: 'Speed limit in MB/s (optional)', type: 'number', min: 0, value: (n && n.rate) || '', placeholder: 'Unlimited' },
+      { name: 'firewall', type: 'checkbox', label: 'Use the Proxmox firewall on this card', value: n ? n.firewall === '1' : false },
+      { name: 'down', type: 'checkbox', label: 'Disconnected (as if the cable were unplugged)', value: n ? n.link_down === '1' : false }
+    );
+    const v = await ui.ask({ title: n ? `Network card ${n.slot} of ${name}` : `Add a network card to ${name}`, body: isCt ? 'Changes apply straight away, so the container may briefly drop off the network.' : 'Changes apply straight away to a running machine.', fields, action: n ? 'Save' : 'Add card' });
+    if (!v) return;
+    const mac = v.mac.trim().toUpperCase();
+    if (mac && !/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) return ui.toast('A hardware address looks like BC:24:11:AA:BB:CC.', 'bad');
+    const parts = [];
+    if (isCt) {
+      if (!/^[a-zA-Z][\w-]{0,14}$/.test(v.name.trim())) return ui.toast('The name should be short, like eth0.', 'bad');
+      parts.push(`name=${v.name.trim()}`, `bridge=${v.bridge}`);
+      if (mac) parts.push(`hwaddr=${mac}`);
+      if (v.mode === 'static') {
+        if (!/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(v.ip.trim())) return ui.toast('A fixed IPv4 address needs the form 192.168.1.50/24.', 'bad');
+        parts.push(`ip=${v.ip.trim()}`);
+        if (v.gw.trim()) {
+          if (!ip4(v.gw.trim())) return ui.toast('The IPv4 gateway is not a valid address.', 'bad');
+          parts.push(`gw=${v.gw.trim()}`);
+        }
+      } else if (v.mode === 'dhcp') parts.push('ip=dhcp');
+      if (v.mode6 === 'static') {
+        if (!/^[0-9a-fA-F:]+\/\d{1,3}$/.test(v.ip6.trim())) return ui.toast('A fixed IPv6 address needs the form 2001:db8::50/64.', 'bad');
+        parts.push(`ip6=${v.ip6.trim()}`);
+        if (v.gw6.trim()) parts.push(`gw6=${v.gw6.trim()}`);
+      } else if (v.mode6 !== 'none') parts.push(`ip6=${v.mode6}`);
+      if (n && n.type) parts.push(`type=${n.type}`);
+    } else {
+      parts.push(mac ? `${v.model}=${mac}` : v.model, `bridge=${v.bridge}`);
+      if (n && n.queues) parts.push(`queues=${n.queues}`);
+    }
+    if (v.tag !== '') parts.push(`tag=${Math.floor(Number(v.tag))}`);
+    if (v.mtu !== '') parts.push(`mtu=${Math.floor(Number(v.mtu))}`);
+    if (v.rate !== '' && Number(v.rate) > 0) parts.push(`rate=${Number(v.rate)}`);
+    if (v.firewall) parts.push('firewall=1');
+    if (v.down) parts.push('link_down=1');
+    const newIp = isCt ? (v.mode === 'static' ? v.ip.trim() : v.mode) : null;
+    const oldIp = isCt && n ? n.ip || 'none' : null;
+    if (isCt && n && newIp !== oldIp) {
+      const ok = await ui.confirm({ title: `Change the address of ${name}?`, body: `It moves from ${oldIp === 'dhcp' ? 'an automatic address' : oldIp} to ${newIp === 'dhcp' ? 'an automatic address' : newIp}.`, warning: 'Anything that points at the old address (port forwards, tunnels, bookmarks, other servers) stops reaching it until you update it too.', action: 'Change address', danger: true });
+      if (!ok) return;
+    }
+    await put({ [slot]: parts.join(',') }, n ? 'Network card saved' : 'Network card added');
+  };
+  const removeNet = async (n) => {
+    const ok = await ui.confirm({ title: `Remove network card ${n.slot} from ${name}?`, body: 'It loses that connection immediately.', warning: nets.length === 1 ? 'This is its only network card: it will be unreachable over the network.' : undefined, action: 'Remove card', danger: true });
+    if (ok) await put({ delete: n.slot }, 'Network card removed');
+  };
+  return { nets, editNet, removeNet, put };
+}
+
+function GuestNetwork({ g, cfg, base, reload }) {
+  const ui = useUI();
+  const isCt = g.type === 'lxc';
+  const { nets, editNet, removeNet, put } = netTools(ui, g, cfg, base, reload);
+  const live = useLive(() => (isCt && g.status === 'running' ? pve.get(`${base}/interfaces`).catch(() => []) : Promise.resolve([])), [base, g.status], 20000);
+  const liveOf = (n) => (live.data || []).find((i) => i.name === n.name) || {};
+  const editDns = async () => {
+    const v = await ui.ask({
+      title: `Name lookup (DNS) for ${g.name || g.vmid}`,
+      body: 'Leave these empty to use the same settings as the Proxmox host. Changes take effect the next time the container starts.',
+      fields: [
+        { name: 'hostname', label: 'Hostname', required: true, value: cfg.hostname || '' },
+        { name: 'searchdomain', label: 'Search domain', value: cfg.searchdomain || '', placeholder: 'Same as the host' },
+        { name: 'nameserver', label: 'DNS servers', value: cfg.nameserver || '', placeholder: 'Same as the host', help: 'Separate several with spaces, for example 1.1.1.1 9.9.9.9' },
+      ],
+    });
+    if (!v) return;
+    const body = { hostname: v.hostname.trim() };
+    const del = [];
+    if (v.searchdomain.trim()) body.searchdomain = v.searchdomain.trim(); else if (cfg.searchdomain) del.push('searchdomain');
+    if (v.nameserver.trim()) body.nameserver = v.nameserver.trim().split(/[\s,]+/).join(' '); else if (cfg.nameserver) del.push('nameserver');
+    if (del.length) body.delete = del.join(',');
+    await put(body, 'DNS settings saved');
+  };
+  return (
+    <>
+      <Section title="Network cards" hint={isCt ? 'How this container is connected, and which address it uses.' : 'The virtual network cards of this machine. Its addresses are set inside its own operating system.'} actions={<Btn kind="primary" onClick={() => editNet(null)}>Add</Btn>}>
+        <Table
+          rows={nets}
+          rowKey={(n) => n.slot}
+          onRow={(n) => editNet(n)}
+          onContext={(n, e) => ui.menu(e, [{ label: 'Edit', onClick: () => editNet(n) }, '-', { label: 'Remove', danger: true, onClick: () => removeNet(n) }])}
+          empty="No network cards"
+          emptyHint="Without one, nothing can reach this machine over the network."
+          cols={[
+            { key: 'slot', head: 'Card', cls: 'name', cell: (n) => (<>{isCt ? n.name || n.slot : wordOf(NIC_MODELS, n.model).split(' (')[0]}<span className="sub">{n.slot}</span></>) },
+            { key: 'bridge', head: 'Connected to', cell: (n) => (<>{n.bridge || '-'}{n.tag && <span className="sub">VLAN {n.tag}</span>}</>) },
+            ...(isCt
+              ? [
+                  { key: 'ip', head: 'IPv4 address', cls: 'mono', cell: (n) => (<>{!n.ip ? 'none' : n.ip === 'dhcp' ? String(liveOf(n).inet || 'automatic').split('/')[0] : n.ip}<span className="sub">{!n.ip ? '' : n.ip === 'dhcp' ? 'automatic (DHCP)' : 'fixed'}</span></>) },
+                  { key: 'gw', head: 'Gateway', cls: 'mono', cell: (n) => n.gw || <span className="muted">{n.ip === 'dhcp' ? 'from DHCP' : '-'}</span> },
+                  { key: 'ip6', head: 'IPv6', cell: (n) => (!n.ip6 ? <span className="muted">none</span> : n.ip6 === 'auto' ? 'Automatic (SLAAC)' : n.ip6 === 'dhcp' ? 'Automatic (DHCPv6)' : <span className="mono">{n.ip6}</span>) },
+                ]
+              : []),
+            { key: 'mac', head: 'Hardware address', cls: 'mono', cell: (n) => n.mac || '-' },
+            { key: 'fw', head: 'Firewall', cell: (n) => (n.firewall === '1' ? 'On' : 'Off') },
+            { key: 'state', head: 'Cable', cell: (n) => <Status tone={n.link_down === '1' ? 'bad' : 'good'}>{n.link_down === '1' ? 'Disconnected' : 'Connected'}</Status> },
+            { key: 'act', head: '', right: true, cell: (n) => (<div className="row-actions"><Btn sm onClick={() => editNet(n)}>Edit</Btn><Btn sm kind="danger" onClick={() => removeNet(n)}>Remove</Btn></div>) },
+          ]}
+        />
+      </Section>
+      {isCt && (
+        <Section title="Name lookup (DNS)" actions={<Btn onClick={editDns}>Edit</Btn>}>
+          <Facts items={[['Hostname', cfg.hostname], ['Search domain', cfg.searchdomain || 'Same as the Proxmox host'], ['DNS servers', cfg.nameserver || 'Same as the Proxmox host']]} />
+        </Section>
+      )}
+    </>
+  );
+}
+
 function GuestSettings({ g, cfg, base, reload }) {
   const ui = useUI();
   const isCt = g.type === 'lxc';
@@ -858,63 +1013,7 @@ function GuestSettings({ g, cfg, base, reload }) {
     await put({ [slot]: `${v.iso || 'none'},media=cdrom` }, v.iso ? 'Disc inserted' : 'Drive is now empty');
   };
 
-  /* ---- network ---- */
-  const nets = Object.entries(cfg).filter(([k]) => /^net\d+$/.test(k)).map(([k, v]) => ({ slot: k, ...parseNet(v, isCt) }));
-  const editNet = async (n) => {
-    let cx;
-    try {
-      cx = await createContext(ui);
-    } catch (e) {
-      return ui.toast(e.message, 'bad');
-    }
-    const fields = [{ name: 'bridge', label: 'Connect it to', type: 'select', value: (n && n.bridge) || cx.bridgeOptions[0][0], options: cx.bridgeOptions, help: 'The Proxmox network bridge. vmbr0 is normally your home network.' }];
-    if (isCt) {
-      const manual = n && n.ip && n.ip !== 'dhcp' && n.ip !== 'manual';
-      fields.push(
-        { name: 'mode', label: 'Address', type: 'select', value: manual ? 'static' : 'dhcp', options: [['dhcp', 'Automatic (DHCP, from your router)'], ['static', 'Fixed address (fill in below)']] },
-        { name: 'ip', label: 'Fixed address with prefix', value: manual ? n.ip : '', placeholder: '192.168.1.50/24', help: 'Only for a fixed address. /24 is the usual home network size.' },
-        { name: 'gw', label: 'Gateway (your router)', value: (n && n.gw) || '', placeholder: '192.168.1.1' }
-      );
-    } else {
-      fields.push({ name: 'model', label: 'Card type', type: 'select', value: (n && n.model) || 'virtio', options: NIC_MODELS });
-    }
-    fields.push(
-      { name: 'tag', label: 'VLAN tag (optional)', type: 'number', min: 1, value: (n && n.tag) || '', placeholder: 'None' },
-      { name: 'firewall', type: 'checkbox', label: 'Use the Proxmox firewall on this card', value: n ? n.firewall === '1' : false }
-    );
-    const v = await ui.ask({ title: n ? `Network card ${n.slot} of ${name}` : `Add a network card to ${name}`, body: isCt ? 'Changes apply straight away, so the container may briefly drop off the network. If you reach it by its address, a new address means reconnecting there.' : 'Changes apply straight away to a running machine.', fields, action: n ? 'Save' : 'Add card' });
-    if (!v) return;
-    const slot = n ? n.slot : freeSlot('net', 10);
-    if (!slot) return ui.toast('No free network slot.', 'bad');
-    const parts = [];
-    if (isCt) {
-      parts.push(`name=${(n && n.name) || `eth${slot.slice(3)}`}`, `bridge=${v.bridge}`);
-      if (n && n.mac) parts.push(`hwaddr=${n.mac}`);
-      if (v.mode === 'static') {
-        if (!/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(v.ip.trim())) return ui.toast('A fixed address needs the form 192.168.1.50/24.', 'bad');
-        parts.push(`ip=${v.ip.trim()}`);
-        if (v.gw.trim()) {
-          if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(v.gw.trim())) return ui.toast('The gateway is not a valid address.', 'bad');
-          parts.push(`gw=${v.gw.trim()}`);
-        }
-      } else parts.push('ip=dhcp');
-      for (const k of ['ip6', 'gw6', 'mtu', 'rate', 'type']) if (n && n[k]) parts.push(`${k}=${n[k]}`);
-    } else {
-      parts.push(n && n.mac && n.model === v.model ? `${v.model}=${n.mac}` : n && n.mac ? `${v.model}=${n.mac}` : v.model, `bridge=${v.bridge}`);
-      for (const k of ['mtu', 'rate', 'queues', 'link_down']) if (n && n[k]) parts.push(`${k}=${n[k]}`);
-    }
-    if (v.tag !== '') parts.push(`tag=${Math.floor(Number(v.tag))}`);
-    if (v.firewall) parts.push('firewall=1');
-    if (isCt && n && v.mode === 'static' && v.ip.trim() !== n.ip) {
-      const ok = await ui.confirm({ title: `Change the address of ${name}?`, body: `It moves from ${n.ip === 'dhcp' ? 'an automatic address' : n.ip} to ${v.ip.trim()}.`, warning: 'Anything that points at the old address (port forwards, tunnels, bookmarks, other servers) stops reaching it until you update it too.', action: 'Change address', danger: true });
-      if (!ok) return;
-    }
-    await put({ [slot]: parts.join(',') }, n ? 'Network card saved' : 'Network card added');
-  };
-  const removeNet = async (n) => {
-    const ok = await ui.confirm({ title: `Remove network card ${n.slot} from ${name}?`, body: 'It loses that connection immediately.', warning: nets.length === 1 ? 'This is its only network card: it will be unreachable over the network.' : undefined, action: 'Remove card', danger: true });
-    if (ok) await put({ delete: n.slot }, 'Network card removed');
-  };
+  const { nets, editNet, removeNet } = netTools(ui, g, cfg, base, reload);
   const removeDevice = async (slot, what) => {
     const ok = await ui.confirm({ title: `Remove ${what} (${slot}) from ${name}?`, body: restartNote, action: 'Remove', danger: true });
     if (ok) await put({ delete: slot }, `${what} removed`);

@@ -1337,3 +1337,21 @@ button.bay:hover { border-color: var(--accent); transform: translateY(-1px); }
 
 .pool-btns { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .pool-title .pool-btns .btn { margin-left: 0; }
+
+
+/* UniFi-style overview: the graphs stretch to fill the height of the info column */
+@media (min-width: 1001px) {
+  :root[data-skin='unifi'] .host > .chart { display: flex; flex-direction: column; min-height: 0; }
+  :root[data-skin='unifi'] .host > .chart .chart-plot { flex: 1 1 auto; height: auto !important; min-height: 120px; }
+  :root[data-skin='unifi'] .host > .chart .chart-plot svg { height: 100% !important; position: absolute; inset: 0; }
+  :root[data-skin='unifi'] .host > .chart:nth-of-type(1) { grid-row: 1 / span 4; }
+  :root[data-skin='unifi'] .host > .chart + .chart { grid-row: 5 / span 6; padding-top: 10px; border-top: 1px solid var(--glass-border); }
+}
+
+.perm-grid { grid-template-columns: minmax(0, auto) repeat(3, auto); gap: 6px 14px; max-width: 100%; }
+.panel-grid > .panel { min-width: 0; overflow-wrap: anywhere; }
+:root[data-skin='unifi'] .perm-grid .h { letter-spacing: 0.02em; }
+
+.panel-grid.top { align-items: start; }
+.panel-grid.top > .panel { justify-content: flex-start; }
+.panel-grid.top .guest-facts { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
