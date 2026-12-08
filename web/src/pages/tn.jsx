@@ -877,7 +877,8 @@ export function Datasets() {
           empty="No datasets"
           cols={[
             {
-              key: 'name', head: 'Name', cls: 'name',
+              // the name gets the lion's share of the row, so long folder names rarely need to wrap
+              key: 'name', head: 'Name', cls: 'name', width: '48%',
               cell: (r) => (
                 <span className="tree-cell" style={{ paddingLeft: r.depth * 22 }}>
                   {r.kind === 'note' ? (
