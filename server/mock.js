@@ -369,6 +369,7 @@ export function makeMock() {
   ];
   const netCfg = { id: 1, hostname: 'truenas', domain: 'local', ipv4gateway: '192.168.1.1', nameserver1: '1.1.1.1', nameserver2: '9.9.9.9', nameserver3: '8.8.8.8' };
   const perms = {};
+  const newAcl = new Set();
   const smartRunning = {};
   const updateCfg = { id: 1, autocheck: true, profile: 'GENERAL' };
   const plainDirs = { '/mnt/tank/media/movies': ['4K', 'Kids', 'Documentaries'], '/mnt/tank/media/tv': ['Comedy', 'Drama'], '/mnt/tank/photos': ['2023', '2024', '2025', '2026', 'Scans'], '/mnt/tank/photos/2026': ['01 January', '02 February', 'Holiday'], '/mnt/tank/documents': ['Taxes', 'House', 'Manuals'], '/mnt/tank/documents/Taxes': ['2024', '2025'], '/mnt/fast/apps': ['plex', 'immich', 'nextcloud'] };
@@ -539,6 +540,7 @@ export function makeMock() {
       if (!parent) throw fail('Parent dataset does not exist');
       const d = ds(data.name, 96 * 1024, parent.available.parsed);
       datasets.push(d);
+      if (data.share_type === 'SMB' || data.share_type === 'APPS') newAcl.add(`/mnt/${data.name}`);
       return d;
     },
     'pool.dataset.delete': (id) => {
@@ -609,6 +611,12 @@ export function makeMock() {
       return { user: pm.user, group: pm.group, uid: pm.user === 'root' ? 0 : 568, gid: pm.group === 'root' ? 0 : 568, mode: 0o40000 | pm.mode, acl: path === '/mnt/tank/photos' || path === '/mnt/tank/media', type: 'DIRECTORY', is_mountpoint: true };
     },
     'filesystem.getacl': (path) => {
+      if (newAcl.has(path)) return { acltype: 'NFS4', trivial: false, uid: 0, gid: 0, acl: [
+        { tag: 'owner@', type: 'ALLOW', perms: { BASIC: 'FULL_CONTROL' }, flags: { BASIC: 'INHERIT' }, id: -1, who: null },
+        { tag: 'group@', type: 'ALLOW', perms: { BASIC: 'MODIFY' }, flags: { BASIC: 'INHERIT' }, id: -1, who: null },
+        { tag: 'GROUP', type: 'ALLOW', perms: { BASIC: 'MODIFY' }, flags: { BASIC: 'INHERIT' }, id: 545, who: 'builtin_users' },
+        { tag: 'GROUP', type: 'ALLOW', perms: { BASIC: 'FULL_CONTROL' }, flags: { BASIC: 'INHERIT' }, id: 544, who: 'builtin_administrators' },
+      ] };
       if (path === '/mnt/tank/photos') return { acltype: 'NFS4', trivial: false, uid: 0, gid: 0, acl: [
         { tag: 'owner@', type: 'ALLOW', perms: { BASIC: 'FULL_CONTROL' }, flags: { BASIC: 'INHERIT' }, id: -1, who: 'root' },
         { tag: 'group@', type: 'ALLOW', perms: { BASIC: 'MODIFY' }, flags: { BASIC: 'INHERIT' }, id: -1, who: 'root' },

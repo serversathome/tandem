@@ -418,29 +418,67 @@ function PermGrid({ trio, onChange, list }) {
   );
 }
 
+/* What each TrueNAS dataset preset really does (read from the TrueNAS 25.10 middleware,
+   plugins/pool_/dataset.py):
+     Generic        nothing forced: ACL type and mode come from the parent dataset, and NO
+                    access list is written, so plain owner / group / other permissions apply.
+     SMB            ACL type NFSv4, ACL mode restricted, case-insensitive names. Access list:
+                    the parent's inheritable entries if the parent has an NFSv4 list, otherwise
+                    the NFS4_RESTRICTED template (owner full control, group modify,
+                    builtin_administrators full control, builtin_users modify).
+     Apps           ACL type NFSv4, ACL mode passthrough, access time off. Same access list as
+                    SMB, plus user apps (568) with modify.
+     Multiprotocol  ACL type NFSv4, ACL mode passthrough. Access list only if the parent has an
+                    NFSv4 list (its inheritable entries); otherwise none is written. */
 const PRESETS = [
-  ['GENERIC', 'Generic', 'General storage with plain Unix permissions, exactly as ticked below. Good for NFS, Linux, Mac and backups.'],
-  ['SMB', 'SMB', 'For sharing with Windows. File names ignore upper and lower case, and TrueNAS adds its standard access list (administrators: full control, users: change) on top of what you tick below.'],
-  ['APPS', 'Apps', 'For data that TrueNAS apps use. Like SMB\'s access list, plus the "apps" user is allowed to change everything.'],
+  ['GENERIC', 'Generic', 'General storage: NFS, Linux, Mac, backups. Uses the classic Unix owner / group / other permissions.'],
+  ['SMB', 'SMB', 'For sharing with Windows. Uses an access list (NFSv4 ACL), and file names ignore upper and lower case.'],
+  ['APPS', 'Apps', 'For data that TrueNAS apps use. Uses an access list (NFSv4 ACL) in which the "apps" user may modify everything.'],
   ['MULTIPROTOCOL', 'Multiprotocol', 'For data shared over both SMB and NFS at once.'],
 ];
+const BUILTIN_WHO = { 544: 'builtin_administrators', 545: 'builtin_users', 568: 'apps' };
+const ACL_LEVELS = [['full', 'Full control'], ['modify', 'Modify (read and write)'], ['read', 'Read only']];
+const LEVEL_BASIC = { full: 'FULL_CONTROL', modify: 'MODIFY', read: 'READ' };
+const aceKey = (e) => (['owner@', 'group@', 'everyone@'].includes(e.tag) ? e.tag : `${e.tag}:${e.id}`);
+const aceLevel = (e) => (e.type === 'ALLOW' && e.perms && e.perms.BASIC ? { FULL_CONTROL: 'full', MODIFY: 'modify', READ: 'read' }[e.perms.BASIC] || 'keep' : 'keep');
+const aceInherits = (e) => !!(e.flags && (e.flags.BASIC ? e.flags.BASIC === 'INHERIT' : e.flags.FILE_INHERIT || e.flags.DIRECTORY_INHERIT));
 
-function NewDatasetDialog({ parentId, users, groups, close }) {
+// Predict what TrueNAS will set up for a preset under this parent.
+function presetPlan(preset, parent) {
+  const parentList = parent.nfs4List;
+  if (preset === 'GENERIC') {
+    return { mode: 'posix', note: parent.acltype === 'NFSV4' ? `The parent dataset uses the NFSv4 ACL type and this one inherits that setting, but the Generic preset writes no access list, so the simple permissions below are what apply.` : 'No access list is written. The simple permissions below are everything.' };
+  }
+  if (preset === 'MULTIPROTOCOL' && !parentList) {
+    return { mode: 'posix', note: 'The dataset is set to the NFSv4 ACL type, ready for an access list. TrueNAS only writes one for this preset when the parent dataset has one, and it does not, so the simple permissions below apply until you add a list in TrueNAS.' };
+  }
+  const base = parentList
+    ? parent.acl.filter(aceInherits).map((e) => ({ tag: e.tag, id: e.id, who: e.who, type: e.type, level: aceLevel(e) }))
+    : [
+        { tag: 'owner@', id: -1, type: 'ALLOW', level: 'full' },
+        { tag: 'group@', id: -1, type: 'ALLOW', level: 'modify' },
+        { tag: 'GROUP', id: 545, type: 'ALLOW', level: 'modify' },
+        { tag: 'GROUP', id: 544, type: 'ALLOW', level: 'full' },
+      ];
+  if (preset === 'APPS' && !base.some((e) => e.tag === 'USER' && e.id === 568)) base.push({ tag: 'USER', id: 568, type: 'ALLOW', level: 'modify' });
+  if (!base.some((e) => e.tag === 'everyone@')) base.push({ tag: 'everyone@', id: -1, type: 'ALLOW', level: 'none', added: true });
+  return { mode: 'acl', rows: base, note: parentList ? `TrueNAS copies the entries of the parent's access list that are marked to pass down${preset === 'APPS' ? ', and adds the apps user' : ''}. Adjust them here if this dataset should differ.` : `TrueNAS starts from its restricted template${preset === 'APPS' ? ' and adds the apps user' : ''}. Adjust the entries here.` };
+}
+const rowWho = (r) => (r.tag === 'owner@' ? 'The owner' : r.tag === 'group@' ? 'The owning group' : r.tag === 'everyone@' ? 'Everyone else' : `${r.tag === 'GROUP' ? 'Group' : 'User'} ${r.who || BUILTIN_WHO[r.id] || r.id}`);
+
+function NewDatasetDialog({ parentId, parent, users, groups, close }) {
   const [name, setName] = useState('');
   const [preset, setPreset] = useState('GENERIC');
   const [user, setUser] = useState('');
   const [group, setGroup] = useState('');
   const [trio, setTrio] = useState([7, 0, 0]);
-  const list = preset !== 'GENERIC';
-  const pickPreset = (v) => {
-    setPreset(v);
-    // an access list cannot express "change without read" or "read without entering"
-    if (v !== 'GENERIC') setTrio(trio.map((n) => (n & 4 ? (n & 2 ? 7 : 5) : 0)));
-  };
+  const [plan, setPlan] = useState(() => presetPlan('GENERIC', parent));
+  const pickPreset = (v) => { setPreset(v); setPlan(presetPlan(v, parent)); };
+  const setLevel = (k, level) => setPlan((p) => ({ ...p, rows: p.rows.map((r, i) => (i === k ? { ...r, level } : r)) }));
   const nameBad = name.trim() && /[\s/@]/.test(name.trim());
   const ready = name.trim() && !nameBad && user && group;
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (ready) close({ name: name.trim(), preset, user, group, trio }); }}>
+    <form onSubmit={(e) => { e.preventDefault(); if (ready) close({ name: name.trim(), preset, user, group, mode: plan.mode, trio, rows: plan.rows || [] }); }}>
       <div className="dlg-body">
         <h2>New dataset inside {parentId}</h2>
         <p>A dataset is like a folder with superpowers: it can have its own snapshots, space limits and sharing. Decide who owns it and who may use it now, so nothing is left open by accident.</p>
@@ -465,9 +503,28 @@ function NewDatasetDialog({ parentId, users, groups, close }) {
             <select id="nd-group" value={group} onChange={(e) => setGroup(e.target.value)}><option value="">Choose…</option>{groups.map((g) => <option key={g} value={g}>{g}</option>)}</select>
           </div>
           <div className="field span">
-            <label>Who may do what</label>
-            <PermGrid trio={trio} onChange={setTrio} list={list} />
-            <div className="help">{list ? 'Reading includes going into folders. With this preset the ticks are stored as entries of the access list.' : 'Execute on a folder means being allowed to go into it, so it normally goes together with Read. On a file it means the file may be run as a program.'}</div>
+            <label>Permissions <span className="tag" style={{ marginLeft: 8 }}>{plan.mode === 'acl' ? 'Access list (NFSv4 ACL)' : 'Unix permissions (POSIX)'}</span></label>
+            <div className="help" style={{ margin: '0 0 8px' }}>{plan.note}</div>
+            {plan.mode === 'posix' ? (
+              <>
+                <PermGrid trio={trio} onChange={setTrio} />
+                <div className="help">Execute on a folder means being allowed to go into it, so it normally goes together with Read. On a file it means the file may be run as a program.</div>
+              </>
+            ) : (
+              <div className="acl-rows">
+                {plan.rows.map((r, k) => (
+                  <div className="acl-row" key={aceKey(r)}>
+                    <span>{rowWho(r)}{r.tag === 'owner@' && user ? ` (${user})` : r.tag === 'group@' && group ? ` (${group})` : ''}</span>
+                    <select value={r.level} onChange={(e) => setLevel(k, e.target.value)} aria-label={`Access for ${rowWho(r)}`}>
+                      {r.level === 'keep' && <option value="keep">{r.type === 'DENY' ? 'Denied (kept as in the parent)' : 'Custom (kept as in the parent)'}</option>}
+                      {ACL_LEVELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      {r.tag !== 'owner@' && <option value="none">{r.added ? 'No access' : 'No entry (remove)'}</option>}
+                    </select>
+                  </div>
+                ))}
+                <div className="help">Every entry applies to this dataset and everything created inside it. Finer rules (deny entries, per-permission ticks, more users and groups) are added in TrueNAS afterwards.</div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -519,45 +576,71 @@ function PermsDialog({ dataset, stat, trio0, hasAcl, kindId, close }) {
 // Create a dataset inside the dataset `parentId`. Permissions are never left to
 // defaults: the owner, the group and what each may do must be chosen. The preset
 // is passed to TrueNAS as-is, so the dataset is set up exactly as TrueNAS's own
-// "Add Dataset" would (case sensitivity, ACL type, its standard access list).
+// "Add Dataset" would; Tandem then applies the owner and the chosen permissions
+// to whatever TrueNAS actually wrote (it reads the result back, it does not assume).
 async function newDataset(ui, parentId) {
   let users = [];
   let groups = [];
+  const parent = { acltype: null, nfs4List: false, acl: [] };
   try {
-    const [u, g] = await Promise.all([tn('user.query'), tn('group.query')]);
+    const [u, g, p] = await Promise.all([
+      tn('user.query'),
+      tn('group.query'),
+      tn('pool.dataset.query', [['id', '=', parentId]], { extra: { flat: true, properties: ['acltype', 'mountpoint'] } }).catch(() => []),
+    ]);
     const keepU = new Set(['root', 'apps']);
     const keepG = new Set(['root', 'wheel', 'apps', 'builtin_users', 'builtin_administrators']);
     users = u.filter((x) => !x.builtin || keepU.has(x.username)).map((x) => x.username).sort();
     groups = g.map((x) => ({ name: x.group || x.name, builtin: x.builtin })).filter((x) => x.name && (!x.builtin || keepG.has(x.name))).map((x) => x.name).sort();
+    const pd = (p || []).find((x) => x.id === parentId);
+    if (pd) {
+      parent.acltype = String(val(pd.acltype) || '').toUpperCase();
+      const mount = val(pd.mountpoint) || pd.mountpoint || `/mnt/${parentId}`;
+      const acl = await tn('filesystem.getacl', mount, true, true).catch(() => null);
+      if (acl && acl.acltype === 'NFS4' && acl.trivial === false) {
+        parent.nfs4List = true;
+        parent.acl = acl.acl || [];
+      }
+    }
   } catch (e) {
     ui.toast(`Could not read the users and groups from TrueNAS: ${e.message}`, 'bad');
     return false;
   }
-  const v = await ui.custom((close) => <NewDatasetDialog parentId={parentId} users={users} groups={groups} close={close} />);
+  const v = await ui.custom((close) => <NewDatasetDialog parentId={parentId} parent={parent} users={users} groups={groups} close={close} />);
   if (!v) return false;
   const id = `${parentId}/${v.name}`;
-  if (v.trio[2] & 2 && !(await ui.confirm({ title: 'Let everyone change it?', body: `Every user and app on TrueNAS will be able to change and delete what is in ${id}.`, action: 'Yes, everyone', danger: true }))) return false;
+  const everyoneWrites = v.mode === 'posix' ? v.trio[2] & 2 : v.rows.some((r) => r.tag === 'everyone@' && (r.level === 'full' || r.level === 'modify'));
+  if (everyoneWrites && !(await ui.confirm({ title: 'Let everyone change it?', body: `Every user and app on TrueNAS will be able to change and delete what is in ${id}.`, action: 'Yes, everyone', danger: true }))) return false;
   let made = null;
   if (!(await ui.act(async () => { made = await tn('pool.dataset.create', { name: id, share_type: v.preset }); }))) return false;
   const path = (made && (val(made.mountpoint) || made.mountpoint)) || `/mnt/${id}`;
   try {
     const options = { recursive: false, traverse: false };
     const acl = await tn('filesystem.getacl', path, true).catch(() => null);
-    if (!acl || acl.trivial !== false) {
+    const listed = !!(acl && acl.trivial === false);
+    if (v.mode === 'posix' && !listed) {
       await tn('filesystem.setperm', { path, user: v.user, group: v.group, mode: v.trio.join(''), options: { ...options, stripacl: false } });
-    } else {
+      ui.toast(`Created ${id}`);
+    } else if (v.mode === 'acl' && listed && acl.acltype === 'NFS4') {
       await tn('filesystem.chown', { path, user: v.user, group: v.group, options });
-      if (acl.acltype === 'NFS4') {
-        // Keep every entry the preset added (administrators, users, apps) and replace only
-        // the owner / group / everyone entries with what was ticked.
-        const level = (n) => (n & 4 ? (n & 2 ? 'change' : 'read') : 'none');
-        const ace = (tag, n, top) => (level(n) === 'none' ? null : { tag, id: -1, type: 'ALLOW', perms: { BASIC: level(n) === 'change' ? top : 'READ' }, flags: { BASIC: 'INHERIT' } });
-        const kept = (acl.acl || []).filter((e) => !['owner@', 'group@', 'everyone@'].includes(e.tag)).map((e) => ({ tag: e.tag, id: e.id, type: e.type, perms: e.perms, flags: e.flags }));
-        const dacl = [ace('owner@', v.trio[0], 'FULL_CONTROL'), ace('group@', v.trio[1], 'MODIFY'), ...kept, ace('everyone@', v.trio[2], 'MODIFY')].filter(Boolean);
-        await tn('filesystem.setacl', { path, dacl });
+      const chosen = new Map(v.rows.map((r) => [aceKey(r), r]));
+      const seen = new Set();
+      const dacl = [];
+      for (const e of acl.acl || []) {
+        const r = chosen.get(aceKey(e));
+        seen.add(aceKey(e));
+        const plain = { tag: e.tag, id: e.id, type: e.type, perms: e.perms, flags: e.flags };
+        if (!r || r.level === 'keep' || e.type !== 'ALLOW') dacl.push(plain);
+        else if (r.level !== 'none') dacl.push({ ...plain, perms: { BASIC: LEVEL_BASIC[r.level] } });
       }
+      for (const r of v.rows) if (!seen.has(aceKey(r)) && LEVEL_BASIC[r.level]) dacl.push({ tag: r.tag, id: r.id, type: 'ALLOW', perms: { BASIC: LEVEL_BASIC[r.level] }, flags: { BASIC: 'INHERIT' } });
+      await tn('filesystem.setacl', { path, dacl });
+      ui.toast(`Created ${id}`);
+    } else {
+      // TrueNAS did something other than expected: set the owner only, and say so.
+      await tn('filesystem.chown', { path, user: v.user, group: v.group, options });
+      ui.toast(`${id} was created and its owner set, but TrueNAS gave it ${listed ? 'an access list' : 'no access list'}, which is not what was expected for this preset. Open the dataset and check its permissions before using it.`, 'bad');
     }
-    ui.toast(`Created ${id}`);
   } catch (e) {
     ui.toast(`${id} was created, but setting its permissions failed: ${e.message} Open the dataset and set them there before using it.`, 'bad');
   }

@@ -1540,3 +1540,9 @@ a.nav-head { text-decoration: none; color: inherit; }
 :root[data-skin='unifi'] .banner { background: var(--glass); }
 
 .perm-grid.edit .perm-box { display: grid; place-items: center; }
+
+.acl-rows { display: grid; gap: 6px; max-width: 640px; }
+.acl-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 260px); gap: 12px; align-items: center; padding: 4px 4px 4px 14px; border: 1px solid var(--rule); border-radius: var(--radius-sm); background: var(--field); }
+.acl-row span { overflow-wrap: anywhere; }
+.acl-row select { width: 100%; }
+@media (max-width: 520px) { .acl-row { grid-template-columns: minmax(0, 1fr); padding: 8px 10px; gap: 6px; } }
