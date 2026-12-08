@@ -1,5 +1,7 @@
 # Tandem
 
+[![Release](https://img.shields.io/github/v/release/serversathome/tandem)](https://github.com/serversathome/tandem/releases) [![Build](https://github.com/serversathome/tandem/actions/workflows/publish.yml/badge.svg)](https://github.com/serversathome/tandem/actions/workflows/publish.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **One friendly web interface for Proxmox VE and TrueNAS, in a single Docker container.**
 
 Give Tandem each server's address and an API key. It shows both side by side, explains things
@@ -84,6 +86,25 @@ A fuller example, including the Docker socket for the Apps page, is in [`compose
   `TRUENAS_USERNAME`. `TRUENAS_URL` **must be https**: TrueNAS revokes any key it sees
   over plain http. Disk health and self-tests need that user to be root or to have
   passwordless sudo.
+
+## Updating
+
+Every version is a tagged [release](https://github.com/serversathome/tandem/releases) with notes on
+what changed. Tandem checks for a newer release every 12 hours and tells you in the page when
+there is one (turn that off with `UPDATE_CHECK=false`).
+
+    docker compose pull && docker compose up -d
+
+Image tags:
+
+| Tag | What you get |
+|---|---|
+| `latest` | The newest build of `main`. Moves often |
+| `0.1.0` | Exactly that release. Never changes |
+| `0.1` | The newest `0.1.x` release |
+
+Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
+on purpose.
 
 ## Everything it does
 
