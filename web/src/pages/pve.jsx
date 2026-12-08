@@ -7,6 +7,7 @@ import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, 
 
 import { AreaChart, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
+import VmWizard from './VmWizard.jsx';
 
 const enc = encodeURIComponent;
 const rate = (v) => `${bytes(v)}/s`;
@@ -175,64 +176,12 @@ async function createContainer(ui, done) {
 }
 
 async function createVm(ui, done) {
-  let cx;
-  let isos;
-  try {
-    cx = await createContext(ui);
-    isos = await cx.files('iso');
-  } catch (e) {
-    return ui.toast(e.message, 'bad');
-  }
-  const disks = cx.diskOptions('images');
-  if (!isos.length) return ui.toast('No install images (ISO files) are uploaded yet. In Proxmox, open a storage, choose ISO Images, then Upload or Download from URL.', 'bad');
-  if (!disks.length) return ui.toast('No storage on this host can hold virtual machine disks.', 'bad');
-  const v = await ui.ask({
-    title: 'New virtual machine',
-    body: 'A virtual machine is a complete computer in software. It boots from the install image you pick, and you finish the installation in its console.',
-    fields: [
-      { name: 'name', label: 'Name', required: true, placeholder: 'my-vm', help: 'Letters, numbers and dashes.' },
-      { name: 'iso', label: 'Install image', type: 'select', value: isos[0].volid, options: isos.map((t) => [t.volid, t.volid.split('/').pop()]) },
-      { name: 'os', label: 'What it will run', type: 'select', value: 'l26', options: [['l26', 'Linux'], ['win11', 'Windows 11 or Server 2022 and newer'], ['win10', 'Windows 10 or Server 2016 / 2019'], ['other', 'Something else']] },
-      { name: 'cores', label: 'Processor cores', type: 'number', min: 1, value: 2, required: true },
-      { name: 'memory', label: 'Memory (MB)', type: 'number', min: 256, value: 4096, required: true, help: '4096 MB is 4 GB.' },
-      { name: 'size', label: 'Disk size (GB)', type: 'number', min: 1, value: 32, required: true },
-      { name: 'storage', label: 'Keep its disk on', type: 'select', value: disks[0][0], options: disks },
-      { name: 'bridge', label: 'Network', type: 'select', value: cx.bridgeOptions[0][0], options: cx.bridgeOptions },
-      { name: 'start', type: 'checkbox', label: 'Start it as soon as it is created', value: true },
-      { name: 'onboot', type: 'checkbox', label: 'Start automatically when the host boots', value: false },
-    ],
-    action: 'Create virtual machine',
-  });
-  if (!v) return;
-  const name = v.name.trim();
-  if (!validName(name)) return ui.toast('The name can only contain letters, numbers and dashes, and cannot start or end with a dash.', 'bad');
-  const windows = v.os === 'win11' || v.os === 'win10';
-  const body = {
-    vmid: cx.vmid, name, ostype: v.os, sockets: 1, cores: Number(v.cores), memory: String(Number(v.memory)),
-    cpu: 'x86-64-v2-AES', ide2: `${v.iso},media=cdrom`,
-    start: v.start ? 1 : 0, onboot: v.onboot ? 1 : 0,
-  };
-  if (windows) {
-    // Windows has no VirtIO drivers on its install disc, so use devices it knows.
-    body.sata0 = `${v.storage}:${Number(v.size)},discard=on,ssd=1`;
-    body.net0 = `e1000,bridge=${v.bridge}`;
-    body.boot = 'order=sata0;ide2';
-    if (v.os === 'win11') {
-      body.bios = 'ovmf';
-      body.machine = 'q35';
-      body.efidisk0 = `${v.storage}:1,efitype=4m,pre-enrolled-keys=1`;
-      body.tpmstate0 = `${v.storage}:1,version=v2.0`;
-    }
-  } else {
-    body.scsihw = 'virtio-scsi-single';
-    body.scsi0 = `${v.storage}:${Number(v.size)},discard=on,iothread=1`;
-    body.net0 = `virtio,bridge=${v.bridge}`;
-    body.boot = 'order=scsi0;ide2;net0';
-  }
-  ui.toast(`Creating ${name}…`);
-  const ok = await ui.act(async () => waitTask(cx.node, await pve.post(`/nodes/${cx.node}/qemu`, body), 300000), `${name} created (ID ${cx.vmid}). Open its console in Proxmox to install the operating system.`);
+  const made = await ui.custom((close) => <VmWizard close={close} />);
+  if (!made) return;
+  ui.toast(`Creating ${made.name}…`);
+  const ok = await ui.act(() => waitTask(made.node, made.upid, 300000), `${made.name} created (ID ${made.vmid}). Open its console to install the operating system.`);
   done();
-  if (ok) window.location.hash = `/pve/guest/${cx.node}/qemu/${cx.vmid}`;
+  if (ok) window.location.hash = `/pve/guest/${made.node}/qemu/${made.vmid}`;
 }
 
 /* ---------- Guests list ---------- */

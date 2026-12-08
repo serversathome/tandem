@@ -347,7 +347,7 @@ export function makeMock() {
     { id: 1, name: 'tank', status: 'ONLINE', healthy: true, status_detail: null, size: 29 * TB, allocated: 24.1 * TB, free: 4.9 * TB, topology: { data: [vdev('RAIDZ1', ['sda', 'sdb', 'sdc', 'sdd'])], cache: [], log: [], spare: [], special: [], dedup: [] }, scan: { function: 'SCRUB', state: 'FINISHED', end_time: ms(3 * 86400), errors: 0, percentage: 100 } },
     { id: 2, name: 'fast', status: 'ONLINE', healthy: true, status_detail: null, size: 0.9 * TB, allocated: 0.38 * TB, free: 0.52 * TB, topology: { data: [vdev('MIRROR', ['sde', 'sdf'])], cache: [], log: [], spare: [], special: [], dedup: [] }, scan: { function: 'SCRUB', state: 'FINISHED', end_time: ms(6 * 86400), errors: 0, percentage: 100 } },
   ];
-  const ds = (id, used, avail, type = 'FILESYSTEM') => ({ id, name: id, pool: id.split('/')[0], type, used: { parsed: used }, available: { parsed: avail }, compression: { value: 'LZ4', parsed: 'lz4' }, compressratio: { value: '1.38x' }, sync: { value: 'STANDARD' }, atime: { value: 'OFF' }, deduplication: { value: 'OFF' }, casesensitivity: { value: id.includes('photos') || id.includes('documents') ? 'INSENSITIVE' : 'SENSITIVE' }, quota: { parsed: id === 'tank/documents' ? 500 * GB : null }, encrypted: false, readonly: { parsed: false, value: 'OFF' }, mountpoint: type === 'FILESYSTEM' ? '/mnt/' + id : null });
+  const ds = (id, used, avail, type = 'FILESYSTEM') => ({ id, name: id, pool: id.split('/')[0], type, used: { parsed: used }, available: { parsed: avail }, compression: { value: 'LZ4', parsed: 'lz4' }, compressratio: { value: '1.38x' }, sync: { value: 'STANDARD' }, atime: { value: 'OFF' }, deduplication: { value: 'OFF' }, casesensitivity: { value: id.includes('photos') || id.includes('documents') ? 'INSENSITIVE' : 'SENSITIVE' }, quota: { parsed: id === 'tank/documents' ? 500 * GB : null }, encrypted: false, acltype: { value: id.includes('photos') || id === 'tank/backups' ? 'NFSV4' : 'POSIX' }, aclmode: { value: id.includes('photos') ? 'RESTRICTED' : id === 'tank/backups' ? 'PASSTHROUGH' : 'DISCARD' }, readonly: { parsed: false, value: 'OFF' }, mountpoint: type === 'FILESYSTEM' ? '/mnt/' + id : null });
   let datasets = [
     ds('tank', 24.1 * TB, 4.9 * TB), ds('tank/media', 17.2 * TB, 4.9 * TB), ds('tank/media/movies', 11.0 * TB, 4.9 * TB), ds('tank/media/tv', 6.2 * TB, 4.9 * TB),
     ds('tank/photos', 2.4 * TB, 4.9 * TB), ds('tank/documents', 0.3 * TB, 4.9 * TB), ds('tank/backups', 4.2 * TB, 4.9 * TB), ds('tank/backups/proxmox', 1.9 * TB, 4.9 * TB),
@@ -606,9 +606,28 @@ export function makeMock() {
     'iscsi.extent.query': () => [{ id: 1, name: 'vm-disk', path: 'zvol/fast/vm-disk', enabled: true }],
     'filesystem.stat': (path) => {
       const pm = perms[path] || (perms[path] = { user: path.includes('media') ? 'apps' : 'root', group: path.includes('media') ? 'apps' : 'root', mode: path.includes('documents') ? 0o770 : 0o755 });
-      return { user: pm.user, group: pm.group, uid: pm.user === 'root' ? 0 : 568, gid: pm.group === 'root' ? 0 : 568, mode: 0o40000 | pm.mode, acl: path === '/mnt/tank/photos', type: 'DIRECTORY', is_mountpoint: true };
+      return { user: pm.user, group: pm.group, uid: pm.user === 'root' ? 0 : 568, gid: pm.group === 'root' ? 0 : 568, mode: 0o40000 | pm.mode, acl: path === '/mnt/tank/photos' || path === '/mnt/tank/media', type: 'DIRECTORY', is_mountpoint: true };
     },
-    'filesystem.getacl': (path) => (path === '/mnt/tank/photos' ? { acltype: 'NFS4', trivial: false, acl: [{ tag: 'owner@', type: 'ALLOW', perms: { BASIC: 'FULL_CONTROL' }, who: null, id: -1 }, { tag: 'group@', type: 'ALLOW', perms: { BASIC: 'MODIFY' }, who: null, id: -1 }, { tag: 'GROUP', type: 'ALLOW', perms: { BASIC: 'READ' }, who: 'family', id: 3000 }] } : { acltype: 'POSIX1E', trivial: true, acl: [] }),
+    'filesystem.getacl': (path) => {
+      if (path === '/mnt/tank/photos') return { acltype: 'NFS4', trivial: false, uid: 0, gid: 0, acl: [
+        { tag: 'owner@', type: 'ALLOW', perms: { BASIC: 'FULL_CONTROL' }, flags: { BASIC: 'INHERIT' }, id: -1, who: 'root' },
+        { tag: 'group@', type: 'ALLOW', perms: { BASIC: 'MODIFY' }, flags: { BASIC: 'INHERIT' }, id: -1, who: 'root' },
+        { tag: 'GROUP', type: 'ALLOW', perms: { BASIC: 'MODIFY' }, flags: { BASIC: 'INHERIT' }, id: 545, who: 'builtin_users' },
+        { tag: 'GROUP', type: 'ALLOW', perms: { BASIC: 'READ' }, flags: { FILE_INHERIT: true, DIRECTORY_INHERIT: true, INHERIT_ONLY: true }, id: 3000, who: 'family' },
+        { tag: 'USER', type: 'ALLOW', perms: { READ_DATA: true, WRITE_DATA: true, APPEND_DATA: true, EXECUTE: true, DELETE: false, DELETE_CHILD: true, READ_ATTRIBUTES: true, READ_ACL: true, SYNCHRONIZE: true }, flags: { BASIC: 'INHERIT' }, id: 3001, who: 'evan' },
+      ] };
+      if (path === '/mnt/tank/media') return { acltype: 'POSIX1E', trivial: false, uid: 568, gid: 568, acl: [
+        { tag: 'USER_OBJ', perms: { READ: true, WRITE: true, EXECUTE: true }, default: false, id: -1, who: 'apps' },
+        { tag: 'USER', perms: { READ: true, WRITE: true, EXECUTE: true }, default: false, id: 3001, who: 'evan' },
+        { tag: 'GROUP_OBJ', perms: { READ: true, WRITE: false, EXECUTE: true }, default: false, id: -1, who: 'apps' },
+        { tag: 'MASK', perms: { READ: true, WRITE: true, EXECUTE: true }, default: false, id: -1, who: null },
+        { tag: 'OTHER', perms: { READ: false, WRITE: false, EXECUTE: false }, default: false, id: -1, who: null },
+        { tag: 'USER_OBJ', perms: { READ: true, WRITE: true, EXECUTE: true }, default: true, id: -1, who: 'apps' },
+        { tag: 'GROUP_OBJ', perms: { READ: true, WRITE: false, EXECUTE: true }, default: true, id: -1, who: 'apps' },
+        { tag: 'OTHER', perms: { READ: false, WRITE: false, EXECUTE: false }, default: true, id: -1, who: null },
+      ] };
+      return { acltype: path === '/mnt/tank/backups' ? 'NFS4' : 'POSIX1E', trivial: true, acl: [] };
+    },
     'filesystem.setperm': (data) => { const pm = perms[data.path] || (perms[data.path] = {}); Object.assign(pm, { user: data.user || pm.user || 'root', group: data.group || pm.group || 'root', mode: data.mode ? parseInt(data.mode, 8) : pm.mode }); return null; },
     'filesystem.chown': (data) => { const pm = perms[data.path] || (perms[data.path] = { mode: 0o770 }); Object.assign(pm, { user: data.user || pm.user, group: data.group || pm.group }); return null; },
     'pool.attachments': (id) => (id === 1 ? [{ type: 'SMB Share', service: 'cifs', attachments: ['media', 'photos', 'documents'] }, { type: 'NFS Share', service: 'nfs', attachments: ['/mnt/tank/backups/proxmox'] }, { type: 'Snapshot Task', service: null, attachments: ['tank/photos', 'tank/documents'] }] : [{ type: 'Apps', service: 'docker', attachments: ['plex', 'tailscale'] }]),

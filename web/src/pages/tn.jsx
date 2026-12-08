@@ -174,7 +174,7 @@ export function Pools() {
   const smart = useLive(() => tn('tandem.smart').catch((e) => ({ error: e.message })), [], 180000);
   const smartErr = smart.data && !Array.isArray(smart.data) ? smart.data.error : null;
   const smartMap = Object.fromEntries((Array.isArray(smart.data) ? smart.data : []).map((m) => [m.name, m]));
-  const dsets = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, retrieve_children: false, properties: ['used'] } }), [], 60000);
+  const dsets = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used'] } }), [], 60000);
   const diskMap = Object.fromEntries((disks.data || []).map((d) => [d.name, d]));
   const details = (name) => ui.view({ title: `Disk ${name}`, content: <SmartDetails name={name} onDone={smart.reload} /> });
 
@@ -388,7 +388,7 @@ function ShareTags({ d, shares }) {
 export function Datasets() {
   const ui = useUI();
   const [showInternal, setShowInternal] = useState(false);
-  const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, retrieve_children: false, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
+  const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
   const rows = (st.data || []).filter((d) => showInternal || !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
   const sh = useLive(allShares, [], 30000);
   const shares = sh.data || [];
@@ -673,10 +673,48 @@ const PERM_WORD = { 7: 'Read, write and open', 6: 'Read and write', 5: 'Read and
 const ACL_WHO = { 'owner@': 'The owner', 'group@': 'The owning group', 'everyone@': 'Everyone else', USER_OBJ: 'The owner', GROUP_OBJ: 'The owning group', OTHER: 'Everyone else' };
 const ACL_PERM = { FULL_CONTROL: 'Full control', MODIFY: 'Read and change', READ: 'Read only', TRAVERSE: 'Pass through only' };
 
+// TrueNAS has two permission systems, and a dataset can be in four states.
+// Getting this wrong can lock people out, so Tandem only edits what is safe in each.
+function permKind(stat, acl) {
+  if (!stat) return null;
+  const nfs4 = acl && acl.acltype === 'NFS4';
+  const extra = !!(acl && acl.trivial === false);
+  if (nfs4 && extra) return { id: 'nfs4', title: 'Windows-style access list (NFSv4 ACL)', modeEdit: false, why: 'Access is decided by the list below, not by simple owner / group / everyone permissions. This is what SMB shares normally use.' };
+  if (!nfs4 && extra) return { id: 'posixacl', title: 'Unix permissions plus extra entries (POSIX ACL)', modeEdit: false, why: 'The basic owner / group / everyone permissions apply, and the list below adds named users or groups on top.' };
+  if (nfs4) return { id: 'nfs4-plain', title: 'Unix-style permissions (on an NFSv4 dataset)', modeEdit: true, why: 'No extra entries are set, so the simple owner / group / everyone permissions are everything.' };
+  return { id: 'posix', title: 'Unix permissions (POSIX)', modeEdit: true, why: 'The simple owner / group / everyone permissions are everything. No access list is in use.' };
+}
+const NFS4_READ = ['READ_DATA', 'READ_ATTRIBUTES', 'READ_NAMED_ATTRS', 'READ_ACL', 'EXECUTE'];
+function nfs4Perm(perms) {
+  if (!perms) return 'Nothing';
+  if (perms.BASIC) return ACL_PERM[perms.BASIC] || perms.BASIC;
+  const on = Object.entries(perms).filter(([, v]) => v === true).map(([k]) => k);
+  if (!on.length) return 'Nothing';
+  const writes = on.filter((k) => /WRITE_DATA|APPEND_DATA|DELETE/.test(k));
+  if (!writes.length && on.every((k) => NFS4_READ.includes(k) || k === 'SYNCHRONIZE')) return 'Custom: read only';
+  return `Custom: ${on.includes('WRITE_ACL') || on.includes('WRITE_OWNER') ? 'read, change, and manage permissions' : on.includes('DELETE') ? 'read, change and delete' : 'read and change (cannot delete this folder itself)'}`;
+}
+function nfs4Scope(flags) {
+  if (!flags) return '';
+  if (flags.BASIC) return flags.BASIC === 'INHERIT' ? 'This folder and everything inside' : 'This folder only';
+  const inh = flags.FILE_INHERIT || flags.DIRECTORY_INHERIT;
+  if (!inh) return 'This folder only';
+  if (flags.INHERIT_ONLY) return 'Only things inside (not this folder)';
+  return flags.FILE_INHERIT && flags.DIRECTORY_INHERIT ? 'This folder and everything inside' : flags.DIRECTORY_INHERIT ? 'This folder and sub-folders' : 'This folder and files in it';
+}
+const posixPerm = (p) => (!p ? 'Nothing' : PERM_WORD[(p.READ ? 4 : 0) + (p.WRITE ? 2 : 0) + (p.EXECUTE ? 1 : 0)]);
+function aclWho(e) {
+  if (e.tag === 'owner@' || e.tag === 'USER_OBJ') return `The owner${e.who ? ` (${e.who})` : ''}`;
+  if (e.tag === 'group@' || e.tag === 'GROUP_OBJ') return `The owning group${e.who ? ` (${e.who})` : ''}`;
+  if (e.tag === 'everyone@' || e.tag === 'OTHER') return 'Everyone else';
+  if (e.tag === 'MASK') return 'Limit for named users and groups (mask)';
+  return `${e.tag === 'GROUP' ? 'Group' : 'User'} ${e.who || e.id}`;
+}
+
 function DatasetInfo({ dataset }) {
   const ui = useUI();
   const st = useLive(async () => {
-    const list = await tn('pool.dataset.query', [['id', '=', dataset]], { extra: { retrieve_children: false } });
+    const list = await tn('pool.dataset.query', [['id', '=', dataset]], { extra: { flat: true } });
     const d = list[0];
     if (!d) throw new Error('That dataset no longer exists.');
     const mount = parsed(d.mountpoint);
@@ -688,39 +726,57 @@ function DatasetInfo({ dataset }) {
   const { d, mount, stat, acl } = x;
   const val = (p) => (p && typeof p === 'object' ? p.value : p);
   const { direct, inside } = sharesOf(d, x.shares);
-  const hasAcl = !!(stat && stat.acl && acl && acl.trivial === false);
+  const kind = permKind(stat, acl);
+  const hasAcl = !!(kind && !kind.modeEdit);
   const bits = stat ? stat.mode & 0o777 : 0;
   const trio = [(bits >> 6) & 7, (bits >> 3) & 7, bits & 7];
+  const status = useContext(StatusCtx);
 
   const editPerms = async () => {
     const opts = [7, 5, 0, 6, 4].map((n) => [String(n), PERM_WORD[n]]);
     const sel = (n) => (opts.some(([v]) => v === String(n)) ? opts : [[String(n), PERM_WORD[n]], ...opts]);
     const v = await ui.ask({
-      title: `Permissions for ${dataset}`,
-      body: hasAcl ? 'This dataset uses an access list, so only the owner and group can be changed here. Edit the list itself in TrueNAS.' : 'Who may open and change the files in this dataset.',
+      title: hasAcl ? `Owner of ${dataset}` : `Permissions for ${dataset}`,
+      body: hasAcl
+        ? `This dataset uses ${kind.id === 'nfs4' ? 'a Windows-style access list' : 'a POSIX access list'}. Tandem only changes who owns it here, and leaves every entry of the list exactly as it is. Change the list itself in TrueNAS.`
+        : 'Who may open and change the files in this dataset.',
       fields: [
-        { name: 'user', label: 'Owner (user name)', required: true, value: (stat && stat.user) || 'root' },
-        { name: 'group', label: 'Owning group', required: true, value: (stat && stat.group) || 'root' },
+        { name: 'user', label: 'Owner (user name)', required: true, value: (stat && stat.user) || String(stat.uid) },
+        { name: 'group', label: 'Owning group', required: true, value: (stat && stat.group) || String(stat.gid) },
         ...(hasAcl ? [] : [
           { name: 'u', label: 'The owner may', type: 'select', value: String(trio[0]), options: sel(trio[0]) },
           { name: 'g', label: 'The group may', type: 'select', value: String(trio[1]), options: sel(trio[1]) },
           { name: 'o', label: 'Everyone else may', type: 'select', value: String(trio[2]), options: sel(trio[2]) },
         ]),
-        { name: 'recursive', type: 'checkbox', label: 'Also apply to every file and folder inside', value: false, help: 'Can take a long time on a large dataset, and overwrites any different permissions set deeper down.' },
+        { name: 'recursive', type: 'checkbox', label: hasAcl ? 'Also change the owner of every file and folder inside' : 'Also apply to every file and folder inside', value: false, help: 'Can take a long time on a large dataset, and overwrites any different ownership set deeper down.' },
       ],
     });
     if (!v) return;
-    if (v.recursive) {
-      const ok = await ui.confirm({ title: 'Apply to everything inside?', body: `Every file and folder under ${dataset} gets these permissions.`, warning: 'Apps that rely on their own file ownership inside this dataset can stop working.', action: 'Apply to everything', danger: true });
-      if (!ok) return;
-    }
+    const changes = [];
+    if (v.user.trim() !== (stat.user || String(stat.uid))) changes.push(`owner ${stat.user || stat.uid} -> ${v.user.trim()}`);
+    if (v.group.trim() !== (stat.group || String(stat.gid))) changes.push(`group ${stat.group || stat.gid} -> ${v.group.trim()}`);
+    const mode = hasAcl ? null : `${v.u}${v.g}${v.o}`;
+    if (mode && mode !== trio.join('')) changes.push(`permissions ${trio.join('')} -> ${mode}`);
+    if (!changes.length && !v.recursive) return ui.toast('Nothing was changed.');
+    const ok = await ui.confirm({
+      title: `Apply to ${dataset}?`,
+      body: `${changes.length ? changes.join(', ') : 'Same owner and permissions'}${v.recursive ? ', applied to everything inside as well' : ', on the dataset folder itself only'}.`,
+      warning: v.recursive ? 'Apps and shares that rely on their own file ownership inside this dataset can stop working. There is no undo.' : hasAcl && kind.id === 'nfs4' ? 'The owner@ and group@ entries of the access list will now mean the new owner and group.' : undefined,
+      action: 'Apply',
+      danger: !!v.recursive,
+    });
+    if (!ok) return;
     const options = { recursive: !!v.recursive, traverse: false };
     await ui.act(
-      () => (hasAcl ? tn('filesystem.chown', { path: mount, user: v.user.trim(), group: v.group.trim(), options }) : tn('filesystem.setperm', { path: mount, user: v.user.trim(), group: v.group.trim(), mode: `${v.u}${v.g}${v.o}`, options: { ...options, stripacl: false } })),
-      v.recursive ? 'Permissions are being applied. Follow it under System, Recent jobs.' : 'Permissions saved'
+      // An access list is never stripped or rewritten: with one in place only ownership is changed.
+      () => (hasAcl ? tn('filesystem.chown', { path: mount, user: v.user.trim(), group: v.group.trim(), options }) : tn('filesystem.setperm', { path: mount, user: v.user.trim(), group: v.group.trim(), mode, options: { ...options, stripacl: false } })),
+      v.recursive ? 'Being applied. Follow it under System, Recent jobs.' : 'Saved'
     );
     setTimeout(st.reload, 1200);
   };
+  const entries = (acl && acl.acl) || [];
+  const live = entries.filter((e) => !e.default);
+  const defaults = entries.filter((e) => e.default);
 
   return (
     <>
@@ -763,39 +819,63 @@ function DatasetInfo({ dataset }) {
             </ul>
           )}
         </div>
-        <div className="panel">
+        <div className="panel perm-panel">
           <div className="section-head" style={{ marginBottom: 6 }}>
             <div className="panel-title" style={{ margin: 0 }}>Permissions</div>
-            {stat && <Btn sm onClick={editPerms}>Edit</Btn>}
+            {stat && <Btn sm onClick={editPerms}>{hasAcl ? 'Change owner' : 'Edit'}</Btn>}
           </div>
           {!stat ? (
             <p className="muted small">{mount ? 'Could not read the permissions.' : 'A volume has no file permissions.'}</p>
           ) : (
             <>
+              <p><span className="tag">{kind.title}</span></p>
+              <p className="muted small" style={{ margin: '8px 0 10px' }}>{kind.why}</p>
               <p style={{ marginBottom: 10 }}>Owned by <b>{stat.user || stat.uid}</b>, group <b>{stat.group || stat.gid}</b></p>
-              {hasAcl ? (
+              {kind.id === 'nfs4' && (
+                <Table
+                  rows={entries}
+                  rowKey={(e, k) => k}
+                  cols={[
+                    { key: 'who', head: 'Who', cell: (e) => aclWho(e) },
+                    { key: 'perm', head: 'May', cell: (e) => <span className={e.type === 'DENY' ? 'perm-no' : 'perm-yes'}>{e.type === 'DENY' ? 'DENIED: ' : ''}{nfs4Perm(e.perms)}</span> },
+                    { key: 'scope', head: 'Applies to', cell: (e) => nfs4Scope(e.flags) },
+                  ]}
+                />
+              )}
+              {kind.id === 'posixacl' && (
                 <>
-                  <p className="muted small" style={{ marginBottom: 8 }}>Uses an access list ({acl.acltype === 'NFS4' ? 'Windows-style' : 'POSIX'}), which is how SMB shares usually control access:</p>
-                  <ul className="list">
-                    {(acl.acl || []).slice(0, 12).map((e, k) => (
-                      <li key={k}>
-                        <span className="grow">{ACL_WHO[e.tag] || `${e.tag === 'GROUP' ? 'Group' : e.tag === 'USER' ? 'User' : e.tag} ${e.who || e.id}`}</span>
-                        <span className={e.type === 'DENY' ? 'perm-no' : 'perm-yes'}>{e.type === 'DENY' ? 'Denied: ' : ''}{e.perms && e.perms.BASIC ? ACL_PERM[e.perms.BASIC] || e.perms.BASIC : e.perms ? Object.entries(e.perms).filter(([, on]) => on === true).map(([k2]) => k2.toLowerCase()).join(', ') || 'special' : ''}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <Table
+                    rows={live}
+                    rowKey={(e, k) => k}
+                    cols={[
+                      { key: 'who', head: 'Who', cell: (e) => aclWho(e) },
+                      { key: 'perm', head: 'May', cell: (e) => <span className={posixPerm(e.perms) === 'No access' ? 'perm-no' : 'perm-yes'}>{posixPerm(e.perms)}</span> },
+                    ]}
+                  />
+                  {defaults.length > 0 && (
+                    <>
+                      <p className="muted small" style={{ margin: '12px 0 6px' }}>New files and folders created inside start with:</p>
+                      <Table rows={defaults} rowKey={(e, k) => k} cols={[{ key: 'who', head: 'Who', cell: (e) => aclWho(e) }, { key: 'perm', head: 'May', cell: (e) => posixPerm(e.perms) }]} />
+                    </>
+                  )}
                 </>
-              ) : (
+              )}
+              {kind.modeEdit && (
                 <div className="perm-grid">
                   <span /><span className="h">Read</span><span className="h">Write</span><span className="h">Open</span>
                   {[['Owner', trio[0]], ['Group', trio[1]], ['Everyone else', trio[2]]].map(([who, n]) => (
                     <React.Fragment key={who}>
                       <span>{who}</span>
-                      {[4, 2, 1].map((b) => <span key={b} className={n & b ? 'perm-yes' : 'perm-no'}>{n & b ? 'Yes' : 'No'}</span>)}
+                      {[4, 2, 1].map((bb) => <span key={bb} className={n & bb ? 'perm-yes' : 'perm-no'}>{n & bb ? 'Yes' : 'No'}</span>)}
                     </React.Fragment>
                   ))}
                 </div>
               )}
+              <p className="muted small" style={{ marginTop: 12 }}>
+                {hasAcl ? 'Tandem can change the owner and group here. It never edits, replaces or removes the access list; ' : 'Tandem never adds or removes an access list; '}
+                <a href={`${status.truenas.url}/ui/datasets/${encodeURIComponent(dataset)}`} target="_blank" rel="noreferrer noopener">open this dataset in TrueNAS</a> for the full permissions editor.
+                {val(d.acltype) && ` Dataset setting: ACL type ${String(val(d.acltype)).toLowerCase()}${val(d.aclmode) ? `, ACL mode ${String(val(d.aclmode)).toLowerCase()}` : ''}.`}
+              </p>
             </>
           )}
         </div>
@@ -873,7 +953,7 @@ export function Shares() {
     (kind === 'smb' ? smb : nfs).reload();
   };
   const pickPath = async () => {
-    const ds = await tn('pool.dataset.query', [], { extra: { flat: true, retrieve_children: false, properties: ['mountpoint'] } });
+    const ds = await tn('pool.dataset.query', [], { extra: { flat: true, properties: ['mountpoint'] } });
     return ds.filter((d) => d.type === 'FILESYSTEM' && !INTERNAL.test(d.id) && parsed(d.mountpoint)).map((d) => [parsed(d.mountpoint), d.id]);
   };
   const addSmb = async () => {

@@ -435,6 +435,8 @@ export function UIProvider({ children }) {
     confirm: (spec) => open('confirm', spec),
     ask: (spec) => open('form', spec),
     view: (spec) => open('view', spec),
+    // Free-form dialog: render(close) returns the content; resolves with whatever close() is given.
+    custom: (render) => open('custom', render),
     toast,
     act,
     // Right-click menu. items: [{ label, onClick, danger, disabled }] or '-' for a divider.
@@ -455,6 +457,7 @@ export function UIProvider({ children }) {
       {dialog && dialog.kind === 'confirm' && <ConfirmDialog spec={dialog.spec} done={dialog.done} />}
       {dialog && dialog.kind === 'form' && <FormDialog spec={dialog.spec} done={dialog.done} />}
       {dialog && dialog.kind === 'view' && <ViewDialog spec={dialog.spec} done={dialog.done} />}
+      {dialog && dialog.kind === 'custom' && <Modal wide onClose={() => dialog.done(null)}>{dialog.spec(dialog.done)}</Modal>}
       {menu && (
         <div className="ctx" role="menu" style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
           {menu.items.map((it, i) =>
