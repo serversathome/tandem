@@ -322,11 +322,11 @@ function GuestCharts({ base, isVm }) {
         <div className="panel"><AreaChart title={`Disk activity, ${w}`} times={t} format={rate} series={[{ name: 'Read', color: 'var(--m-io-r)', values: d.map((x) => x.diskread) }, { name: 'Write', color: 'var(--m-io-w)', values: d.map((x) => x.diskwrite) }]} /></div>
       </div>
       {(has('pressurecpusome') || has('pressureiosome') || has('pressurememorysome')) && (
-        <Section title="Waiting time (pressure)" hint="How much of the time this machine had work ready but was held up waiting for processor, disk or memory. Near zero is healthy. 'Some' means part of it was waiting; 'All' means everything in it was stalled.">
+        <Section title="Waiting time (pressure)" hint="Proxmox reports these already as percentages. How much of the time this machine had work ready but was held up waiting for processor, disk or memory. Near zero is healthy. 'Some' means part of it was waiting; 'All' means everything in it was stalled.">
           <div className="panel-grid">
             {[['cpu', 'Waiting for processor'], ['io', 'Waiting for disk'], ['memory', 'Waiting for memory']].map(([k, title]) => (
               <div className="panel" key={k}>
-                <AreaChart title={`${title}, ${w}`} times={t} format={pctf} height={90} series={[{ name: 'Some', color: 'var(--warn)', values: d.map((x) => (x[`pressure${k}some`] != null ? x[`pressure${k}some`] * 100 : null)) }, ...(has(`pressure${k}full`) ? [{ name: 'All', color: 'var(--bad)', values: d.map((x) => (x[`pressure${k}full`] != null ? x[`pressure${k}full`] * 100 : null)) }] : [])]} />
+                <AreaChart title={`${title}, ${w}`} times={t} format={pctf} height={90} series={[{ name: 'Some', color: 'var(--warn)', values: d.map((x) => (x[`pressure${k}some`] != null ? x[`pressure${k}some`] : null)) }, ...(has(`pressure${k}full`) ? [{ name: 'All', color: 'var(--bad)', values: d.map((x) => (x[`pressure${k}full`] != null ? x[`pressure${k}full`] : null)) }] : [])]} />
               </div>
             ))}
           </div>
