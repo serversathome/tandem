@@ -8,8 +8,7 @@ RUN npm run build
 FROM node:22-alpine
 LABEL org.opencontainers.image.title="Tandem" \
       org.opencontainers.image.description="One friendly web interface for Proxmox VE and TrueNAS" \
-      org.opencontainers.image.source="https://github.com/serversathome/tandem" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.source="https://github.com/serversathome/tandem"
 ENV NODE_ENV=production PORT=8080
 WORKDIR /app/server
 COPY server/package*.json ./

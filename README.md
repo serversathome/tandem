@@ -1,77 +1,79 @@
 # Tandem
 
-One clean, beginner-friendly web interface for **Proxmox VE** and **TrueNAS**, in a single
-Docker container. Give it each server's address and an API key; it shows both side by side
-and lets you do the everyday jobs without hunting through two very different web UIs.
+**One friendly web interface for Proxmox VE and TrueNAS, in a single Docker container.**
 
-> Status: early (0.1). It covers the everyday tasks listed below, not yet everything the
-> native UIs can do. See "Not yet" for what still needs the native UI.
+Give Tandem each server's address and an API key. It shows both side by side, explains things
+in plain language, and lets you do the everyday jobs without hunting through two very
+different web UIs.
 
-## What it does today
+![Tandem overview](docs/screenshots/theme-glass-dark.png)
 
-**Overview**: both servers at a glance, a plain-English "needs attention" list, and which
-Proxmox machines keep their disks on the TrueNAS (so you know what freezes if the NAS restarts).
+**[Try the live demo](https://tandem.serversatho.me)** (sample data only, nothing real behind
+it; it starts over every 30 minutes, so click anything).
 
-**Proxmox**
-- Virtual machines and containers: **create new ones** (guided form, sensible defaults for Linux
-  and Windows), start, shut down, restart, force stop, delete, open console in Proxmox
-- **Script library**: browse the Proxmox VE Community Scripts catalog (read live from their
-  GitHub repository) and deploy an app: Tandem opens a terminal on the Proxmox host, runs the
-  installer, and you answer its questions there (needs `ENABLE_SHELL=true`; otherwise it gives
-  you the command to copy)
-- Snapshots: take, roll back, delete. Backups: list, back up now
-- Hardware (VMs) / Resources (containers): memory, processors (sockets, cores, type, limit),
-  firmware, display, machine, disk controller; hard disks (grow, move, add, detach, delete),
-  CD/DVD drives (insert or change a disc), network cards (bridge, type, VLAN, firewall, and for
-  containers DHCP or a fixed address); passed-through USB, PCI and serial devices are listed
-- Network tab: every card with bridge, VLAN, MAC, firewall, cable state; for containers the
-  IPv4 and IPv6 address mode (DHCP, SLAAC or fixed), gateway, MTU, speed limit, and DNS
-- Notes on every VM and container, written in Markdown
-- Options: start at boot, start order and delay, protection, container features (nesting,
-  keyctl, FUSE), guest agent, system type, tags, notes
-- Storage and its contents, backup schedules (on/off), activity log with full task output
-- Host: load, pending updates with their changelogs, one click into Proxmox's upgrade console,
-  a reminder when a restart is needed to finish a kernel update, services, restart / shut down
+```bash
+docker run -d --name tandem -p 3040:8080 -e DEMO_MODE=true ghcr.io/serversathome/tandem:latest
+```
 
-**TrueNAS** (25.04 and newer, including 27)
-- Pools with health, usage, what is using the space, and a drive-bay view; scrub now, expand
-  to fill bigger disks, export / disconnect (never destroys data)
-- **Disk health (SMART) is back**: a plain verdict per disk, age, bad-sector counts, self-test
-  history, and buttons to run a short or long self-test. TrueNAS removed this from its own UI and
-  API, so Tandem reads it with `smartctl` through the TrueNAS shell (the API key's user must be
-  root or have passwordless sudo)
-- Datasets: create, delete, snapshot, and browse the plain folders inside each one, with
-  datasets and folders clearly told apart. Each dataset shows how it is shared (SMB, NFS,
-  iSCSI), its details, and its permissions (owner, group, read/write/open, or its access list),
-  which you can edit. Snapshots: list, roll back, delete
-- Files: browse pools, datasets and folders; create folders
-- SMB and NFS shares: create, switch on/off, remove
-- Data protection: snapshot schedules, replication, cloud sync, scrubs (status, run now, on/off)
-- **Apps: one page for catalog apps and every other container on the server.** Grouped by compose
-  stack, with live processor and memory trends, logs, details, start / stop / restart for one
-  container or a whole stack, and remove. Works with Dockge, Portainer, plain compose, `docker run`.
-- Virtual machines and LXC containers that TrueNAS runs: see, start, restart, shut down, edit
-  cores / memory / autostart, and open a shell or serial console
-  (works with the VM, Instances and Containers features of 25.04 through 27)
-- Scheduled tasks (cron jobs): add, edit, run now, switch on/off, delete
-- Network: name, gateway and DNS (editable), every port with link speed and addresses, live
-  traffic. Port, bridge and bond changes stay in TrueNAS on purpose
-- Services (start/stop, start at boot), alerts (dismiss/restore)
-- System info, **install TrueNAS updates** (download, apply, restart, with live progress),
-  read release notes, choose the update profile,
-  recent jobs, restart / shut down
+> Status: early (0.1). Tested against Proxmox VE 9.3, TrueNAS 25.10 and TrueNAS 27.0-RC.1.
+> It covers a lot, not yet everything the native UIs can do. See "Not yet".
 
-Glass-style interface with live charts (ring gauges, history graphs, storage breakdowns,
-drive bays), in light and dark themes (follows your system, or pick one). No external fonts, scripts or
-trackers: it works on an offline LAN.
+## What you get that the native UIs do not give you
+
+| | |
+|---|---|
+| **Both servers on one page**, with one plain-English "needs attention" list | **How they depend on each other**: which Proxmox machines keep their disks on the TrueNAS, and what freezes if the NAS restarts |
+| ![Overview on a phone](docs/screenshots/feat-phone.png) | ![How the two servers depend on each other](docs/screenshots/feat-depends.png) |
+| **Script library for Proxmox**: browse the Proxmox VE Community Scripts (descriptions, categories, most installed, newest) and deploy one in a terminal inside Tandem | **Every app on TrueNAS in one place**: catalog apps and every other container (Dockge, Portainer, plain compose, `docker run`), grouped by stack, with live usage, logs, shell, start / stop / restart |
+| ![Script library](docs/screenshots/feat-scripts.png) | ![Apps: catalog and Docker together](docs/screenshots/feat-apps.png) |
+| **Datasets and folders in one tree**, clearly told apart, with how each dataset is shared | **A file browser for TrueNAS**: walk pools, datasets and folders; create datasets and folders where you are |
+| ![Datasets and folders](docs/screenshots/feat-datasets.png) | ![File browser](docs/screenshots/feat-files.png) |
+| **Disk health (SMART) is back on TrueNAS**: a plain verdict per disk, age, bad-sector counts, self-test history, and buttons to run a short or long test | **New datasets always get permissions on purpose**: TrueNAS's presets, with a simple grid for Unix permissions or the actual access-list entries |
+| ![Disk health](docs/screenshots/feat-smart.png) | ![New dataset with permissions](docs/screenshots/feat-newdataset.png) |
+| **Step-by-step wizards** for new virtual machines and containers, with Windows presets and a review of exactly what is sent | **Consoles without a second login**: a shell into containers and both hosts, and the screen of a virtual machine, inside Tandem |
+| ![New virtual machine wizard](docs/screenshots/feat-vmwizard.png) | ![A container page](docs/screenshots/feat-guest.png) |
+
+More of the same idea:
+
+- Backups of a machine across every backup storage, with restore (as a new machine or over
+  the old one), notes, protection and removal.
+- Tasks that ended with warnings say so, instead of looking like failures or successes.
+- TrueNAS release notes shown as readable text before you update, and a choice of update profile.
+- Every table sorts by any column. Nothing scrolls sideways. Works on a phone.
+- `READ_ONLY=true` turns the whole thing into a safe status page, enforced by the server.
+
+## Themes
+
+Tandem ships eight looks, each in light and dark, picked from the Theme button. They are full
+re-skins, not just colors.
+
+| Glass (default) | Glass, light |
+|---|---|
+| ![Glass dark](docs/screenshots/theme-glass-dark.png) | ![Glass light](docs/screenshots/theme-glass-light.png) |
+
+| UniFi-style | UniFi-style, light |
+|---|---|
+| ![UniFi dark](docs/screenshots/theme-unifi-dark.png) | ![UniFi light](docs/screenshots/theme-unifi-light.png) |
+
+| GNOME-style | macOS-style |
+|---|---|
+| ![GNOME](docs/screenshots/theme-gnome-dark.png) | ![macOS](docs/screenshots/theme-macos-light.png) |
+
+| Windows XP-style | Terminal |
+|---|---|
+| ![Windows XP](docs/screenshots/theme-xp-light.png) | ![Terminal](docs/screenshots/theme-terminal-dark.png) |
+
+| Nord | High contrast |
+|---|---|
+| ![Nord](docs/screenshots/theme-nord-dark.png) | ![High contrast](docs/screenshots/theme-contrast-dark.png) |
 
 ## Quick start
 
 ```yaml
 services:
   tandem:
-    image: tandem:dev          # build it yourself for now: docker compose build
-    build: .
+    image: ghcr.io/serversathome/tandem:latest
+    container_name: tandem
     ports: ["3040:8080"]
     restart: unless-stopped
     environment:
@@ -80,20 +82,57 @@ services:
       TRUENAS_URL: https://192.168.1.20
       TRUENAS_API_KEY: 1-xxxxxxxxxxxxxxxxxxxxxxxx
       TRUENAS_USERNAME: truenas_admin
+      # READ_ONLY: "true"       # look, do not touch
+      # ENABLE_SHELL: "true"    # terminals and VM screens in the browser (read Security first)
 ```
 
-Then open `http://<docker-host-ip>:3040`. Just want to look first? Set `DEMO_MODE: "true"`
-and nothing else: you get realistic sample data and nothing real is touched.
+Then open `http://<docker-host-ip>:3040`. Either server is optional; configure one and only
+its pages appear. Just want to look first? Set `DEMO_MODE: "true"` and nothing else.
+
+A fuller example, including the Docker socket for the Apps page, is in [`compose.yaml`](compose.yaml).
 
 ### Getting the keys
 
 - **Proxmox**: Datacenter, Permissions, API Tokens, Add. For full control pick user
   `root@pam` and untick "Privilege Separation". Copy the token as `user@realm!name=secret`.
+  A token with fewer rights works too; Tandem simply cannot do (or sometimes see) what the
+  token is not allowed to. Proxmox hides backups from tokens without backup rights, and Tandem
+  tells you when that is the case.
 - **TrueNAS**: Credentials, Users, pick an admin user, API Keys, Add. Put that user's name in
   `TRUENAS_USERNAME`. `TRUENAS_URL` **must be https**: TrueNAS revokes any key it sees
-  over plain http.
+  over plain http. Disk health and self-tests need that user to be root or to have
+  passwordless sudo.
 
-Either server is optional; configure one and only its pages appear.
+## Everything it does
+
+**Proxmox**
+- Virtual machines and containers: create (step-by-step wizards), start, shut down, restart,
+  force stop, delete; shell into containers; the screen of a virtual machine
+- Script library: the Proxmox VE Community Scripts catalog with descriptions, categories,
+  most installed and newest, deployed in a terminal on the host
+- Snapshots: take, roll back, delete
+- Backups: list across storages, back up now, restore, notes, protection, show the stored
+  settings, remove
+- Hardware and resources: memory, processors, firmware, display, disk controller; disks (grow,
+  move, add, detach, delete), CD/DVD drives, network cards; passed-through devices are listed
+- Network tab per machine, notes in Markdown, options (start at boot, order, protection,
+  container features, guest agent, tags)
+- History graphs per machine: processor, memory, network, disk, and waiting time (pressure)
+- Storage and its contents, backup schedules, activity log with full task output
+- Host: load, pending updates with changelogs, services, restart / shut down, shell
+
+**TrueNAS** (25.04 and newer, including 27)
+- Pools: health, usage, what uses the space, drive bays; scrub, expand, export / disconnect
+- Disk health (SMART) and self-tests
+- Datasets: create with a preset and explicit permissions, delete, snapshot; the folders inside
+  each one; how each is shared; permissions shown for both Unix permissions and access lists
+- Files: browse, create datasets and folders (a new folder takes its parent's owner and permissions)
+- Snapshots: list, roll back, delete. SMB and NFS shares: create, switch on/off, remove
+- Data protection: snapshot schedules, replication, cloud sync, scrubs
+- Apps: catalog apps and every Docker container, by stack, with usage, logs, shell and controls
+- Virtual machines and containers that TrueNAS runs: see, start, stop, edit, shell
+- Scheduled tasks, network settings, services, alerts (with dismiss all)
+- System: live graphs, updates with release notes and update profile, recent jobs, shell
 
 ## Settings
 
@@ -105,15 +144,18 @@ Either server is optional; configure one and only its pages appear.
 | `DOCKER_HOST` | Where the Docker engine is. Empty = use `/var/run/docker.sock` if it is mounted. Also accepts `tcp://host:2375` (for a socket proxy) |
 | `DOCKER_ENABLED` | `false` = ignore Docker even if the socket is mounted |
 | `DEMO_MODE` | `true` = sample data only |
+| `DEMO_RESET_MINUTES` | With demo mode: start over with fresh sample data every N minutes (for a public demo) |
 | `ENABLE_SHELL` | `true` = allow terminals from the browser: TrueNAS host, any Docker container, Proxmox host and containers. Off by default; see Security |
 | `READ_ONLY` | `true` = every change is refused by the server, not just hidden |
 | `ALLOWED_HOSTS` | Hostnames Tandem may be reached by (comma separated). Needed behind a reverse proxy |
 | `PROXMOX_VERIFY_TLS`, `TRUENAS_VERIFY_TLS` | `true` = require a trusted certificate (default `false`, for self-signed) |
-| `COMMUNITY_SCRIPTS` | `false` = hide the script library and never contact GitHub for it |
+| `COMMUNITY_SCRIPTS` | `false` = hide the script library and never contact GitHub or community-scripts.org for it |
+| `SCRIPT_ICONS` | `false` = no app icons in the script library (they are fetched by the server from the selfh.st icon collection) |
 | `UPDATE_CHECK` | `false` = never ask GitHub whether a newer Tandem exists (default: checks every 12 hours, sends nothing about you) |
 | `PORT` | Port inside the container (default 8080) |
 
 Every secret also accepts a `_FILE` form (`TRUENAS_API_KEY_FILE=/run/secrets/...`).
+
 
 ## Security: read this
 
@@ -135,13 +177,14 @@ What Tandem does do:
 ### Shells
 
 With `ENABLE_SHELL=true` Tandem can open a terminal in the browser on the TrueNAS host (as the
-user the API key belongs to), inside any running Docker container, and on the Proxmox host or
-in a Proxmox container. That is a root shell handed to **anyone who can open Tandem**, and
+user the API key belongs to), inside any running Docker container, on the Proxmox host and in
+Proxmox containers, and it can show the screen of a Proxmox virtual machine. That is a root shell handed to **anyone who can open Tandem**, and
 Tandem has no login. Only turn it on behind real authentication. It is always off in
 read-only mode. Every shell that is opened is written to the audit log (not what is typed).
 
-Proxmox note: Proxmox does not always let API tokens open consoles. If the Proxmox shells are
-refused, use the "Screen in Proxmox" button instead.
+Proxmox note: Proxmox only gives an automatic root shell to a root password login. With an API
+token, even root's own, the host shell starts at Proxmox's normal `login:` prompt, so you sign in
+as root there. Consoles of containers and screens of virtual machines need no extra login.
 
 ### The Docker socket
 
@@ -154,6 +197,7 @@ container when `ENABLE_SHELL=true`. There is no way to create a container throug
 are never sent to the browser (names only). Container logs are shown as they are, so treat
 anyone who can open Tandem as someone who can read them.
 
+
 ## How it talks to the servers
 
 - Proxmox: the REST API (`/api2/json`) with an API token.
@@ -161,19 +205,35 @@ anyone who can open Tandem as someone who can read them.
   in TrueNAS 27, so Tandem never uses it. Methods retired in 27 (`service.start/stop`) are
   avoided in favour of ones present on both (`service.control`).
 
+
 ## Not yet
 
-Restoring backups, graphical VM consoles (Tandem links to the Proxmox one), shrinking or removing disks, network card edits, installing Proxmox updates without leaving Tandem (Proxmox has no API
-for it, only its upgrade console), installing apps, editing compose files and updating container images, creating TrueNAS VMs/containers, users and permissions, pool creation and disk
-replacement, certificates, network settings. Use the native UI for those for now.
+Moving a machine between hosts, shrinking disks, installing Proxmox updates without its own
+upgrade console (Proxmox has no API for it), installing or editing apps and compose files,
+updating container images, creating TrueNAS virtual machines, users and groups, a full
+access-list editor, pool creation and disk replacement, certificates, file upload and
+download. Use the native UI for those for now.
+
+## Building it yourself
+
+```bash
+git clone https://github.com/serversathome/tandem && cd tandem
+docker compose -f compose.dev.yaml up --build     # add DEMO_MODE=true to .env for sample data
+```
+
+`server/` is a small Node service (its only dependency is `ws`). `web/` is React + Vite with
+hand-written CSS and hand-drawn SVG charts (no UI or chart library).
+
+## Credits
+
+- [Proxmox VE Community Scripts](https://community-scripts.org) for the script library's
+  catalog. Tandem only lists and launches their scripts; it is not affiliated with the project.
+- [selfh.st icons](https://selfh.st/icons/) for app icons, [Lucide](https://lucide.dev) for
+  two interface icons, [noVNC](https://novnc.com) for the virtual machine screen and
+  [xterm.js](https://xtermjs.org) for terminals.
 
 ## Trademarks
 
 Proxmox and TrueNAS, and their logos, are trademarks of Proxmox Server Solutions GmbH and
 iXsystems, Inc. Tandem is an independent project, not affiliated with or endorsed by either.
 The logos appear only to show which product a section of the interface controls.
-
-## Development
-
-`server/` is a small dependency-light Node service (only `ws`). `web/` is React + Vite with
-hand-written CSS and hand-drawn SVG charts (no UI or chart library). `docker compose up --build` with `DEMO_MODE=true` is the fastest loop.
