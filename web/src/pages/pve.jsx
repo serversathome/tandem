@@ -158,7 +158,8 @@ async function createVm(ui, done) {
 export function Guests() {
   const ui = useUI();
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState('all');
+  // The Overview's "running" and "stopped" tiles jump here with that filter already chosen.
+  const [filter, setFilter] = useState(() => { const f = sessionStorage.getItem('tandem-guest-filter'); sessionStorage.removeItem('tandem-guest-filter'); return ['running', 'stopped'].includes(f) ? f : 'all'; });
   const [kind, setKind] = useState('all');
   const st = useLive(() => pve.get('/cluster/resources', { type: 'vm' }), [], 6000);
   const all = (st.data || []).filter((g) => !g.template).sort((a, b) => a.vmid - b.vmid);

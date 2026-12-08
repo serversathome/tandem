@@ -1595,3 +1595,15 @@ table.t th.r .th-sort { flex-direction: row-reverse; }
 .brand { gap: 10px; }
 .u-app { background: none; width: auto; height: auto; }
 :root[data-skin='unifi'] .brand, :root[data-skin='gnome'] .brand .mark { display: none; }
+
+/* Overview: nearly everything jumps to its page */
+a.plain { color: inherit; text-decoration: none; }
+a.plain.block { display: block; }
+a.plain.jump { border-radius: 14px; transition: background 0.15s; }
+a.plain.jump:hover { background: var(--hover); }
+h2 a.plain:hover { text-decoration: underline; text-underline-offset: 4px; }
+a.figure { color: inherit; text-decoration: none; cursor: pointer; transition: border-color 0.15s, transform 0.15s; }
+a.figure:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); transform: translateY(-1px); }
+.list li.click { cursor: pointer; border-radius: 10px; transition: background 0.15s; }
+.list li.click:hover { background: var(--hover); }
+a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

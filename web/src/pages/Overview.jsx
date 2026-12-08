@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { pve, tn } from '../api.js';
+import { docker, pve, tn } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct } from '../format.js';
@@ -21,7 +21,7 @@ function Attention({ items, allClear }) {
   return (
     <ul className="list">
       {items.map((it, i) => (
-        <li key={i}>
+        <li key={i} className={it.href ? 'click' : undefined} onClick={it.href ? (e) => { if (!e.target.closest('a, button')) window.location.hash = it.href.replace(/^#/, ''); } : undefined}>
           <span className="grow">
             <Status tone={it.tone}><span style={{ whiteSpace: 'normal' }}>{it.text}</span></Status>
           </span>
@@ -74,32 +74,34 @@ function ProxmoxHost() {
         <div className="host-head">
           <div>
             <div className="eyebrow pve">Proxmox</div>
-            <h2>{d.nodes.length === 1 ? first.node : `${d.nodes.length} hosts`}</h2>
+            <h2><a className="plain" href="#/pve/node" title="Open the host page">{d.nodes.length === 1 ? first.node : `${d.nodes.length} hosts`}</a></h2>
             <div className="host-meta">
               {d.detail ? `${String(d.detail.pveversion || '').replace('pve-manager/', 'version ').split('/')[0]} · up ${duration(d.detail.uptime)}` : ''}
             </div>
           </div>
-          <Status tone={d.nodes.every((n) => n.status === 'online') ? 'good' : 'bad'}>{d.nodes.every((n) => n.status === 'online') ? 'Online' : 'Problem'}</Status>
+          <a className="plain" href="#/pve/node"><Status tone={d.nodes.every((n) => n.status === 'online') ? 'good' : 'bad'}>{d.nodes.every((n) => n.status === 'online') ? 'Online' : 'Problem'}</Status></a>
         </div>
         <div className="rings">
-          <Ring label="Processor" size={112} value={maxcpu ? (cpu / maxcpu) * 100 : 0} sub={`${maxcpu} threads`} />
-          <Ring label="Memory" size={112} value={pct(mem, maxmem)} sub={`${bytes(mem)} / ${bytes(maxmem)}`} />
-          <Ring label="Storage" size={112} value={pct(storeUsed, storeTotal)} sub={`${bytes(storeUsed)} / ${bytes(storeTotal)}`} />
+          <a className="plain jump" href="#/pve/node" title="Open the host page"><Ring label="Processor" size={112} value={maxcpu ? (cpu / maxcpu) * 100 : 0} sub={`${maxcpu} threads`} /></a>
+          <a className="plain jump" href="#/pve/guests" title="See what is using the memory"><Ring label="Memory" size={112} value={pct(mem, maxmem)} sub={`${bytes(mem)} / ${bytes(maxmem)}`} /></a>
+          <a className="plain jump" href="#/pve/storage" title="Open storage"><Ring label="Storage" size={112} value={pct(storeUsed, storeTotal)} sub={`${bytes(storeUsed)} / ${bytes(storeTotal)}`} /></a>
         </div>
+        <a className="plain jump block" href="#/pve/node" title="Open the host page for more graphs">
         <AreaChart title="Processor, last hour" times={rrd.map((x) => x.time * 1000)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: rrd.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} />
         <AreaChart title="Network, last hour" times={rrd.map((x) => x.time * 1000)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: rrd.map((x) => x.netin) }, { name: 'Out', color: 'var(--m-net-out)', values: rrd.map((x) => x.netout) }]} />
+        </a>
         <div style={{ height: 14 }} />
         <div className="figures">
-          <div className="figure"><b>{running.length}</b><span>running</span></div>
-          <div className="figure"><b>{guests.length - running.length}</b><span>stopped</span></div>
-          <div className="figure"><b>{guests.length}</b><span>VMs and containers</span></div>
+          <a className="figure" href="#/pve/guests" onClick={() => sessionStorage.setItem('tandem-guest-filter', 'running')}><b>{running.length}</b><span>running</span></a>
+          <a className="figure" href="#/pve/guests" onClick={() => sessionStorage.setItem('tandem-guest-filter', 'stopped')}><b>{guests.length - running.length}</b><span>stopped</span></a>
+          <a className="figure" href="#/pve/guests" onClick={() => sessionStorage.setItem('tandem-guest-filter', 'all')}><b>{guests.length}</b><span>VMs and containers</span></a>
         </div>
         <div className="subhead">Needs attention</div>
         <Attention items={attention} allClear="Nothing needs you right now" />
         <div className="subhead">Storage</div>
         <ul className="list">
           {uniqueStores.map((s) => (
-            <li key={s.id}>
+            <li key={s.id} className="click" onClick={() => (window.location.hash = `/pve/storage/${s.node}/${s.storage}`)} title={`See what is on ${s.storage}`}>
               <span style={{ width: 130, fontWeight: 600 }}>{s.storage}</span>
               <span className="grow"><Meter compact metric="disk" value={pct(s.disk, s.maxdisk)} text={`${bytes(s.disk)} / ${bytes(s.maxdisk)}`} /></span>
             </li>
@@ -125,7 +127,9 @@ function TrueNASHost() {
       tn('app.query').catch(() => []),
       tn('tandem.history').catch(() => []),
     ]);
-    return { info, pools, alerts, rt, apps, hist: hist || [] };
+    // With the Docker socket connected, count every running container, not only catalog apps.
+    const info2 = await docker('info').catch(() => null);
+    return { info, pools, alerts, rt, apps, hist: hist || [], containers: info2 ? info2.running : null };
   }, [], 6000);
   const d = st.data;
 
@@ -137,44 +141,49 @@ function TrueNASHost() {
     const memTotal = m.physical_memory_total || d.info.physmem;
     const memAvail = m.physical_memory_available;
     const active = d.alerts.filter((a) => !a.dismissed);
+    const serious = active.filter((a) => !/^(INFO|NOTICE)$/.test(String(a.level)));
+    const notices = active.filter((a) => /^(INFO|NOTICE)$/.test(String(a.level)));
     const poolUsed = d.pools.reduce((a, x) => a + (x.allocated || 0), 0);
     const poolTotal = d.pools.reduce((a, x) => a + (x.size || 0), 0);
     const healthy = d.pools.every((p) => p.status === 'ONLINE' && p.healthy);
     const attention = [
       ...d.pools.filter((p) => !(p.status === 'ONLINE' && p.healthy)).map((p) => ({ tone: 'bad', text: `Pool ${p.name} is ${String(p.status).toLowerCase()}`, href: '#/tn/storage' })),
       ...d.pools.filter((p) => pct(p.allocated, p.size) >= 80 && !active.some((a) => String(a.formatted).includes(`"${p.name}"`) && /space|usage|full/i.test(a.formatted))).map((p) => ({ tone: 'warn', text: `Pool ${p.name} is ${pct(p.allocated, p.size).toFixed(0)}% full. ZFS slows down above 80%.`, href: '#/tn/storage' })),
-      ...active.slice(0, 4).map((a) => ({ tone: ALERT_TONE[a.level] || 'off', text: String(a.formatted).split('\n')[0].slice(0, 160), href: '#/tn/alerts' })),
-      ...(active.length > 4 ? [{ tone: 'off', text: `and ${active.length - 4} more alerts`, href: '#/tn/alerts', cta: 'See all' }] : []),
+      ...serious.slice(0, 4).map((a) => ({ tone: ALERT_TONE[a.level] || 'warn', text: String(a.formatted).split('\n')[0].slice(0, 160), href: '#/tn/alerts' })),
+      ...(serious.length > 4 ? [{ tone: 'warn', text: `and ${serious.length - 4} more warnings`, href: '#/tn/alerts', cta: 'See all' }] : []),
+      ...(notices.length ? [{ tone: 'off', text: `${notices.length} notice${notices.length === 1 ? '' : 's'} for information only (${String(notices[0].formatted).split('\n')[0].slice(0, 70)}${notices.length > 1 ? ', …' : ''})`, href: '#/tn/alerts', cta: 'Read' }] : []),
     ];
     body = (
       <>
         <div className="host-head">
           <div>
             <div className="eyebrow tn">TrueNAS</div>
-            <h2>{d.info.hostname}</h2>
+            <h2><a className="plain" href="#/tn/system" title="Open the system page">{d.info.hostname}</a></h2>
             <div className="host-meta">version {d.info.version} · up {duration(d.info.uptime_seconds)}</div>
           </div>
-          <Status tone={healthy ? 'good' : 'bad'}>{healthy ? 'Healthy' : 'Problem'}</Status>
+          <a className="plain" href="#/tn/storage"><Status tone={healthy ? 'good' : 'bad'}>{healthy ? 'Healthy' : 'Problem'}</Status></a>
         </div>
         <div className="rings">
-          {cpuPct != null ? <Ring label="Processor" size={112} value={cpuPct} sub={`${d.info.cores} threads`} /> : <Ring label="Load" size={112} value={pct(d.info.loadavg ? d.info.loadavg[0] : 0, d.info.cores)} text={d.info.loadavg ? d.info.loadavg[0].toFixed(2) : '-'} sub={`${d.info.cores} threads`} />}
-          {memAvail != null && <Ring label="Memory" size={112} value={pct(memTotal - memAvail, memTotal)} sub={`${bytes(memTotal - memAvail)} / ${bytes(memTotal)}`} />}
-          <Ring label="Storage" size={112} value={pct(poolUsed, poolTotal)} sub={`${bytes(poolUsed)} / ${bytes(poolTotal)}`} />
+          <a className="plain jump" href="#/tn/system" title="Open the system page">{cpuPct != null ? <Ring label="Processor" size={112} value={cpuPct} sub={`${d.info.cores} threads`} /> : <Ring label="Load" size={112} value={pct(d.info.loadavg ? d.info.loadavg[0] : 0, d.info.cores)} text={d.info.loadavg ? d.info.loadavg[0].toFixed(2) : '-'} sub={`${d.info.cores} threads`} />}</a>
+          {memAvail != null && <a className="plain jump" href="#/tn/system" title="Open the system page"><Ring label="Memory" size={112} value={pct(memTotal - memAvail, memTotal)} sub={`${bytes(memTotal - memAvail)} / ${bytes(memTotal)}`} /></a>}
+          <a className="plain jump" href="#/tn/storage" title="Open pools and disks"><Ring label="Storage" size={112} value={pct(poolUsed, poolTotal)} sub={`${bytes(poolUsed)} / ${bytes(poolTotal)}`} /></a>
         </div>
+        <a className="plain jump block" href="#/tn/system" title="Open the system page for more graphs">
         <AreaChart title="Processor, live" times={d.hist.map((x) => x.t)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: d.hist.map((x) => x.cpu) }]} />
         <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--m-net-out)', values: d.hist.map((x) => x.tx) }]} />
+        </a>
         <div style={{ height: 14 }} />
         <div className="figures">
-          <div className="figure"><b>{d.pools.length}</b><span>pool{d.pools.length === 1 ? '' : 's'}</span></div>
-          <div className="figure"><b>{active.length}</b><span>active alert{active.length === 1 ? '' : 's'}</span></div>
-          <div className="figure"><b>{d.apps.filter((a) => a.state === 'RUNNING').length}</b><span>apps running</span></div>
+          <a className="figure" href="#/tn/storage"><b>{d.pools.length}</b><span>pool{d.pools.length === 1 ? '' : 's'}</span></a>
+          <a className="figure" href="#/tn/alerts"><b>{active.length}</b><span>active alert{active.length === 1 ? '' : 's'}</span></a>
+          <a className="figure" href="#/tn/apps"><b>{d.containers != null ? d.containers : d.apps.filter((a) => a.state === 'RUNNING').length}</b><span>{d.containers != null ? 'containers running' : 'apps running'}</span></a>
         </div>
         <div className="subhead">Needs attention</div>
         <Attention items={attention} allClear="Nothing needs you right now" />
         <div className="subhead">Pools</div>
         <ul className="list">
           {d.pools.map((p) => (
-            <li key={p.name}>
+            <li key={p.name} className="click" onClick={() => (window.location.hash = '/tn/storage')} title="Open pools and disks">
               <span style={{ width: 130, fontWeight: 600 }}>{p.name}</span>
               <span className="grow"><Meter compact metric="disk" value={pct(p.allocated, p.size)} text={`${bytes(p.allocated)} / ${bytes(p.size)}`} /></span>
             </li>
