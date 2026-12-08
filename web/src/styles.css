@@ -1447,3 +1447,10 @@ button.bay:hover { border-color: var(--accent); transform: translateY(-1px); }
 :root[data-skin='unifi'] .panel-grid > .panel.wide > .rings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 :root[data-skin='unifi'] .panel-grid > .panel.wide > .rings .ring-center span { font-size: 9px; }
 :root[data-skin='unifi'] .panel-grid > .panel.wide > .rings .ring-sub { font-size: 10.5px; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+
+.wiz-grid .field input[type='password'], .wiz-grid .field textarea { width: 100%; }
+.wiz-grid.three { grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.7fr) minmax(0, 1.2fr); gap: 0 16px; }
+.wiz-mount { margin-top: 16px; padding: 12px 14px 6px; border: 1px solid var(--rule); border-radius: var(--radius-sm); }
+.wiz-mount-head { display: flex; justify-content: space-between; align-items: center; }
+.wiz-mount .wiz-grid > .field { margin-top: 10px; }
+@media (max-width: 720px) { .wiz-grid.three { grid-template-columns: minmax(0, 1fr); } }

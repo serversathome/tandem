@@ -669,7 +669,9 @@ export function Files({ path }) {
   );
 }
 
-const PERM_WORD = { 7: 'Read, write and open', 6: 'Read and write', 5: 'Read and open', 4: 'Read only', 3: 'Write and open', 2: 'Write only', 1: 'Open only', 0: 'No access' };
+// The Unix 'execute' bit on a folder means 'may go into it'. The two everyday cases (7 and 5) are named
+// without it, and the unusual ones say plainly that folders cannot be entered.
+const PERM_WORD = { 7: 'Read and change', 6: 'Read and change files, but not enter folders', 5: 'Read only', 4: 'Read files, but not enter folders', 3: 'Change and enter folders, but not read', 2: 'Change only', 1: 'Enter folders only', 0: 'No access' };
 const ACL_WHO = { 'owner@': 'The owner', 'group@': 'The owning group', 'everyone@': 'Everyone else', USER_OBJ: 'The owner', GROUP_OBJ: 'The owning group', OTHER: 'Everyone else' };
 const ACL_PERM = { FULL_CONTROL: 'Full control', MODIFY: 'Read and change', READ: 'Read only', TRAVERSE: 'Pass through only' };
 
@@ -862,7 +864,7 @@ function DatasetInfo({ dataset }) {
               )}
               {kind.modeEdit && (
                 <div className="perm-grid">
-                  <span /><span className="h">Read</span><span className="h">Write</span><span className="h">Open</span>
+                  <span /><span className="h">Read</span><span className="h">Change</span><span className="h">Enter folders</span>
                   {[['Owner', trio[0]], ['Group', trio[1]], ['Everyone else', trio[2]]].map(([who, n]) => (
                     <React.Fragment key={who}>
                       <span>{who}</span>
@@ -871,6 +873,7 @@ function DatasetInfo({ dataset }) {
                   ))}
                 </div>
               )}
+              {kind.modeEdit && <p className="muted small" style={{ marginTop: 8 }}>"Enter folders" is the Unix execute permission. Without it a folder cannot be gone into, even when Read is Yes; on a program file it means the file may be run.</p>}
               <p className="muted small" style={{ marginTop: 12 }}>
                 {hasAcl ? 'Tandem can change the owner and group here. It never edits, replaces or removes the access list; ' : 'Tandem never adds or removes an access list; '}
                 <a href={`${status.truenas.url}/ui/datasets/${encodeURIComponent(dataset)}`} target="_blank" rel="noreferrer noopener">open this dataset in TrueNAS</a> for the full permissions editor.

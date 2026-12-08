@@ -8,6 +8,7 @@ import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, 
 import { AreaChart, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
 import VmWizard from './VmWizard.jsx';
+import CtWizard from './CtWizard.jsx';
 
 const enc = encodeURIComponent;
 const rate = (v) => `${bytes(v)}/s`;
@@ -128,51 +129,12 @@ async function createContext(ui) {
 const validName = (n) => /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(n);
 
 async function createContainer(ui, done) {
-  let cx;
-  let templates;
-  try {
-    cx = await createContext(ui);
-    templates = await cx.files('vztmpl');
-  } catch (e) {
-    return ui.toast(e.message, 'bad');
-  }
-  const disks = cx.diskOptions('rootdir');
-  if (!templates.length) return ui.toast('No container templates are downloaded yet. In Proxmox, open a storage, choose CT Templates, then Templates, and download one (Debian or Ubuntu are good starts).', 'bad');
-  if (!disks.length) return ui.toast('No storage on this host can hold container disks.', 'bad');
-  const v = await ui.ask({
-    title: 'New container',
-    body: 'A container is a lightweight Linux system. It starts in seconds and is ideal for running one service.',
-    fields: [
-      { name: 'hostname', label: 'Name', required: true, placeholder: 'my-service', help: 'Letters, numbers and dashes.' },
-      { name: 'template', label: 'What to install', type: 'select', value: templates[0].volid, options: templates.map((t) => [t.volid, t.volid.split('/').pop().replace(/\.tar\.(zst|xz|gz)$/, '')]) },
-      { name: 'password', label: 'Password for the root user', type: 'password', required: true, help: 'At least 5 characters. You log in to the container with user root and this password.' },
-      { name: 'cores', label: 'Processor cores', type: 'number', min: 1, value: 1, required: true },
-      { name: 'memory', label: 'Memory (MB)', type: 'number', min: 64, value: 1024, required: true, help: '1024 MB is 1 GB.' },
-      { name: 'size', label: 'Disk size (GB)', type: 'number', min: 1, value: 8, required: true },
-      { name: 'storage', label: 'Keep its disk on', type: 'select', value: disks[0][0], options: disks },
-      { name: 'bridge', label: 'Network', type: 'select', value: cx.bridgeOptions[0][0], options: cx.bridgeOptions, help: 'It gets an address automatically from your router (DHCP).' },
-      { name: 'nesting', type: 'checkbox', label: 'I plan to run Docker inside it', value: false, help: 'Turns on the "nesting" feature Docker needs.' },
-      { name: 'start', type: 'checkbox', label: 'Start it as soon as it is created', value: true },
-      { name: 'onboot', type: 'checkbox', label: 'Start automatically when the host boots', value: true },
-    ],
-    action: 'Create container',
-  });
-  if (!v) return;
-  const hostname = v.hostname.trim();
-  if (!validName(hostname)) return ui.toast('The name can only contain letters, numbers and dashes, and cannot start or end with a dash.', 'bad');
-  if (String(v.password).length < 5) return ui.toast('The password needs at least 5 characters.', 'bad');
-  const body = {
-    vmid: cx.vmid, hostname, ostemplate: v.template, password: v.password,
-    cores: Number(v.cores), memory: Number(v.memory), swap: 512,
-    rootfs: `${v.storage}:${Number(v.size)}`,
-    net0: `name=eth0,bridge=${v.bridge},ip=dhcp`,
-    unprivileged: 1, start: v.start ? 1 : 0, onboot: v.onboot ? 1 : 0,
-  };
-  if (v.nesting) body.features = 'nesting=1';
-  ui.toast(`Creating ${hostname}…`);
-  const ok = await ui.act(async () => waitTask(cx.node, await pve.post(`/nodes/${cx.node}/lxc`, body), 300000), `${hostname} created (ID ${cx.vmid})`);
+  const made = await ui.custom((close) => <CtWizard close={close} />);
+  if (!made) return;
+  ui.toast(`Creating ${made.name}…`);
+  const ok = await ui.act(() => waitTask(made.node, made.upid, 300000), `${made.name} created (ID ${made.vmid})`);
   done();
-  if (ok) window.location.hash = `/pve/guest/${cx.node}/lxc/${cx.vmid}`;
+  if (ok) window.location.hash = `/pve/guest/${made.node}/lxc/${made.vmid}`;
 }
 
 async function createVm(ui, done) {

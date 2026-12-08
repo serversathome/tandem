@@ -123,7 +123,7 @@ function problems(s, cx) {
 }
 
 /* ---------- small form pieces ---------- */
-function F({ label, help, wide, children }) {
+export function F({ label, help, wide, children }) {
   return (
     <div className={`field ${wide ? 'span' : ''}`}>
       <label>{label}</label>
@@ -132,14 +132,14 @@ function F({ label, help, wide, children }) {
     </div>
   );
 }
-const Sel = ({ value, onChange, options, disabled }) => (
+export const Sel = ({ value, onChange, options, disabled }) => (
   <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
     {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
   </select>
 );
-const Num = ({ value, onChange, min, max, placeholder }) => <input type="number" value={value} min={min} max={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
-const Txt = ({ value, onChange, placeholder, autoFocus }) => <input type="text" value={value} placeholder={placeholder} autoFocus={autoFocus} autoComplete="off" onChange={(e) => onChange(e.target.value)} />;
-function Chk({ checked, onChange, label, help, disabled }) {
+export const Num = ({ value, onChange, min, max, placeholder }) => <input type="number" value={value} min={min} max={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+export const Txt = ({ value, onChange, placeholder, autoFocus }) => <input type="text" value={value} placeholder={placeholder} autoFocus={autoFocus} autoComplete="off" onChange={(e) => onChange(e.target.value)} />;
+export function Chk({ checked, onChange, label, help, disabled }) {
   return (
     <div className="field check">
       <label>
