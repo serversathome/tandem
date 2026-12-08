@@ -321,7 +321,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
           <main className="main">
             {status.demo && (
               <div className="banner">
-                <strong>Demo mode.</strong> Everything on screen is sample data and nothing you do here touches a real server.
+                <strong>Demo mode.</strong> Everything on screen is sample data and nothing you do here touches a real server.{status.demoResetAt ? ` Try anything: the demo starts over at ${new Date(status.demoResetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}
               </div>
             )}
             {status.update && status.update.available && !hideUpdate && (

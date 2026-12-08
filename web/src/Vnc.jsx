@@ -26,7 +26,7 @@ export default function Vnc({ node, kind = 'qemu', vmid }) {
         rfb.addEventListener('disconnect', (e) => setState((s) => (s.phase === 'error' ? s : { phase: e.detail && e.detail.clean ? 'closed' : 'error', message: e.detail && e.detail.clean ? 'The screen was closed.' : 'Lost the connection to the screen. Shells and screens need ENABLE_SHELL=true and READ_ONLY off.' })));
         rfb.addEventListener('securityfailure', (e) => setState({ phase: 'error', message: `Proxmox refused the screen${e.detail && e.detail.reason ? `: ${e.detail.reason}` : '.'}` }));
       } catch (e) {
-        if (!dead) setState({ phase: 'error', message: e.message || 'Could not open the screen.' });
+        if (!dead) setState({ phase: 'error', message: /demo/i.test(String(e.message)) ? e.message : e.message || 'Could not open the screen.' });
       }
     })();
     return () => {

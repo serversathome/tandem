@@ -240,6 +240,17 @@ function serveStatic(req, res, pathname) {
   });
 }
 
+// A public demo collects whatever visitors create. Exiting lets the container's restart
+// policy bring it back with fresh sample data; it takes a second or two.
+let demoResetAt = null;
+if (config.demo && config.demoResetMinutes > 0) {
+  demoResetAt = Date.now() + config.demoResetMinutes * 60000;
+  setTimeout(() => {
+    console.log('Demo reset: starting over with fresh sample data');
+    process.exit(0);
+  }, config.demoResetMinutes * 60000).unref();
+}
+
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
   if (pathname === '/api/health') return send(res, 200, { ok: true });
@@ -258,6 +269,7 @@ const server = http.createServer((req, res) => {
       version: VERSION,
       update: versionCheck.state,
       demo: config.demo,
+      demoResetAt,
       readOnly: config.readOnly,
       sessions: shellSessions(),
       shell: (config.shell || config.demo) && !config.readOnly,

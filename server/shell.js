@@ -226,7 +226,7 @@ export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed
       // The screen of a Proxmox guest: a plain relay of VNC bytes. The browser got its one-time
       // screen ticket from Proxmox through /api/call; Tandem adds its API token on the way out.
       const q = Object.fromEntries(u.searchParams);
-      if (!pve || !/^[a-zA-Z0-9-]+$/.test(q.node || '') || !/^(qemu|lxc)$/.test(q.kind || '') || !/^\d+$/.test(q.vmid || '') || !/^\d+$/.test(q.port || '') || !q.ticket || q.ticket.length > 800) return refuse(400, 'Bad Request');
+      if (config.demo || !pve || !/^[a-zA-Z0-9-]+$/.test(q.node || '') || !/^(qemu|lxc)$/.test(q.kind || '') || !/^\d+$/.test(q.vmid || '') || !/^\d+$/.test(q.port || '') || !q.ticket || q.ticket.length > 800) return refuse(400, 'Bad Request');
       return wss.handleUpgrade(req, socket, head, (ws) => {
         audit(req, 'shell', `open screen ${q.node} ${q.vmid}`, 'ok');
         const base = new URL(config.proxmox.url);

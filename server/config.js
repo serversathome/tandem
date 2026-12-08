@@ -21,6 +21,8 @@ export const config = {
   readOnly: bool(env.READ_ONLY, false),
   shell: bool(env.ENABLE_SHELL, false),
   communityScripts: bool(env.COMMUNITY_SCRIPTS, true),
+  // Public demo: start over with fresh sample data every N minutes (0 = never).
+  demoResetMinutes: Math.max(0, Number(env.DEMO_RESET_MINUTES) || 0),
   scriptIcons: bool(env.SCRIPT_ICONS, true),
   allowedHosts: (env.ALLOWED_HOSTS || '')
     .split(',')
