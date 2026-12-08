@@ -122,11 +122,21 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, o
         <tbody>
           {shown.map((r, i) => (
             <tr key={rowKey ? rowKey(r) : i} className={`${onRow ? 'click' : ''} ${rowClass ? rowClass(r) : ''}`} onClick={onRow ? () => onRow(r) : undefined} onContextMenu={onContext ? (e) => onContext(e, r) : undefined}>
-              {cols.map((c) => (
-                <td key={c.key} className={`${c.right ? 'r' : ''} ${c.cls || ''}`} data-label={typeof c.head === 'string' ? c.head : ''}>
-                  {c.cell ? c.cell(r) : r[c.key]}
-                </td>
-              ))}
+              {(() => {
+                // a column may say "for this row I span n columns" (colSpan), and the next n-1 are skipped
+                const cells = [];
+                for (let ci = 0; ci < cols.length; ci++) {
+                  const c = cols[ci];
+                  const span = c.colSpan ? Math.max(1, Math.min(cols.length - ci, c.colSpan(r) || 1)) : 1;
+                  cells.push(
+                    <td key={c.key} colSpan={span > 1 ? span : undefined} className={`${c.right ? 'r' : ''} ${c.cls || ''}`} data-label={typeof c.head === 'string' ? c.head : ''}>
+                      {c.cell ? c.cell(r) : r[c.key]}
+                    </td>
+                  );
+                  ci += span - 1;
+                }
+                return cells;
+              })()}
             </tr>
           ))}
         </tbody>

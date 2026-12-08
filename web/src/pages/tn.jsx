@@ -877,8 +877,9 @@ export function Datasets() {
           empty="No datasets"
           cols={[
             {
-              // the name gets the lion's share of the row, so long folder names rarely need to wrap
-              key: 'name', head: 'Name', cls: 'name', width: '48%',
+              // A folder has no size, sharing or compression of its own, so its name runs across
+              // those columns instead of being squeezed into the width datasets need.
+              key: 'name', head: 'Name', cls: 'name', colSpan: (r) => (r.kind === 'dataset' ? 1 : 6),
               cell: (r) => (
                 <span className="tree-cell" style={{ paddingLeft: r.depth * 22 }}>
                   {r.kind === 'note' ? (
@@ -894,6 +895,7 @@ export function Datasets() {
                       <Twist path={r.path} />
                       <FolderIcon />
                       <span>{r.name}</span>
+                      <i className="tag kind-dir tree-tag" title="An ordinary folder: its size is part of its dataset">Folder</i>
                     </>
                   )}
                 </span>

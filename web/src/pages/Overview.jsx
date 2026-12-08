@@ -89,6 +89,10 @@ function ProxmoxHost() {
         <a className="plain jump block" href="#/pve/node" title="Open the host page for more graphs">
         <AreaChart title="Processor, last hour" times={rrd.map((x) => x.time * 1000)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: rrd.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} />
         <AreaChart title="Network, last hour" times={rrd.map((x) => x.time * 1000)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: rrd.map((x) => x.netin) }, { name: 'Out', color: 'var(--m-net-out)', values: rrd.map((x) => x.netout) }]} />
+        <div className="u-only"><AreaChart title="Memory, last hour" times={rrd.map((x) => x.time * 1000)} max={maxmem || undefined} format={bytes} height={80} series={[{ name: 'Used', color: 'var(--m-mem)', values: rrd.map((x) => x.memused) }]} /></div>
+        <div className="u-only"><AreaChart title="Load, last hour" times={rrd.map((x) => x.time * 1000)} format={(v) => v.toFixed(2)} height={80} series={[{ name: 'Load average', color: 'var(--m-cpu)', values: rrd.map((x) => x.loadavg) }]} /></div>
+        <div className="u-only"><AreaChart title="Waiting on disks, last hour" times={rrd.map((x) => x.time * 1000)} format={(v) => `${v.toFixed(2)}%`} height={80} series={[{ name: 'IO delay', color: 'var(--m-io-w)', values: rrd.map((x) => (x.iowait != null ? x.iowait * 100 : null)) }, ...(rrd.some((x) => x.pressureiosome != null) ? [{ name: 'IO pressure', color: 'var(--warn)', values: rrd.map((x) => (x.pressureiosome != null ? x.pressureiosome * 100 : null)) }] : [])]} /></div>
+        <div className="u-only"><AreaChart title="Processor pressure, last hour" times={rrd.map((x) => x.time * 1000)} format={(v) => `${v.toFixed(2)}%`} height={80} series={[{ name: 'Work held up', color: 'var(--warn)', values: rrd.map((x) => (x.pressurecpusome != null ? x.pressurecpusome * 100 : null)) }]} /></div>
         </a>
         <div style={{ height: 14 }} />
         <div className="figures">
@@ -171,6 +175,8 @@ function TrueNASHost() {
         <a className="plain jump block" href="#/tn/system" title="Open the system page for more graphs">
         <AreaChart title="Processor, live" times={d.hist.map((x) => x.t)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: d.hist.map((x) => x.cpu) }]} />
         <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--m-net-out)', values: d.hist.map((x) => x.tx) }]} />
+        <div className="u-only"><AreaChart title="Memory, live" times={d.hist.map((x) => x.t)} max={memTotal || undefined} format={bytes} height={80} series={[{ name: 'Used', color: 'var(--m-mem)', values: d.hist.map((x) => x.mem) }, { name: 'ZFS cache', color: 'var(--m-disk)', values: d.hist.map((x) => x.arc) }]} /></div>
+        <div className="u-only"><AreaChart title="Disk activity, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'Read', color: 'var(--m-io-r)', values: d.hist.map((x) => x.dr) }, { name: 'Write', color: 'var(--m-io-w)', values: d.hist.map((x) => x.dw) }]} /></div>
         </a>
         <div style={{ height: 14 }} />
         <div className="figures">

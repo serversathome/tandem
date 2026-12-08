@@ -1642,3 +1642,15 @@ a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus);
 :root[data-skin='gnome'] table.t td { padding-top: 9px; padding-bottom: 9px; }
 :root[data-skin='gnome'] table.t .btn.sm { height: 28px; padding: 0 11px; font-size: 13px; }
 :root[data-skin='gnome'] table.t .row-actions { gap: 5px; }
+
+.tree-tag { font-style: normal; margin-left: 4px; flex: none; }
+/* the folder name is the middle child now that a tag follows it */
+@media (min-width: 1300px) { .tree-cell > span:not(.muted) { overflow-wrap: normal; word-break: normal; white-space: normal; } }
+
+/* UniFi overview: the wide right side shows a grid of graphs; the extra ones exist only in that theme */
+.u-only { display: none; }
+:root[data-skin='unifi'] .u-only { display: block; }
+:root[data-skin='unifi'] .host > a.jump.block { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 26px; align-content: start; justify-content: stretch; }
+:root[data-skin='unifi'] .host > a.jump.block .chart { flex: none; }
+@media (max-width: 1300px) { :root[data-skin='unifi'] .host > a.jump.block { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1000px) { :root[data-skin='unifi'] .host > a.jump.block { display: block; } }
