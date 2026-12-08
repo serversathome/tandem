@@ -142,6 +142,14 @@ function audit(req, target, what, outcome) {
   console.log(JSON.stringify({ t: new Date().toISOString(), audit: target, action: what, outcome, from: req.socket.remoteAddress }));
 }
 
+// TrueNAS returns password hashes, SSH keys and API key ids with each user. None of that
+// may reach a browser, so only the harmless fields are passed on.
+function scrub(method, data) {
+  if (!/^user\.(query|get_instance)$/.test(method)) return data;
+  const safe = (u) => (u && typeof u === 'object' ? { id: u.id, uid: u.uid, username: u.username, full_name: u.full_name, builtin: u.builtin, local: u.local, locked: u.locked, smb: u.smb, home: u.home, shell: u.shell, group: u.group && { id: u.group.id, bsdgrp_gid: u.group.bsdgrp_gid, bsdgrp_group: u.group.bsdgrp_group }, groups: u.groups } : u);
+  return Array.isArray(data) ? data.map(safe) : safe(data);
+}
+
 async function handleCall(req, res) {
   if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
     return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
@@ -177,7 +185,7 @@ async function handleCall(req, res) {
       if (/^auth\.|^api_key\.|^core\.resize_shell/.test(method)) return send(res, 403, { error: 'That method is not available through Tandem.' });
       if (config.readOnly && !TN_READ.test(method)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
       const params = Array.isArray(body.params) ? body.params : [];
-      if (TN_READ.test(method)) return send(res, 200, { data: await tn.call(method, params) });
+      if (TN_READ.test(method)) return send(res, 200, { data: scrub(method, await tn.call(method, params)) });
       try {
         const data = await tn.call(method, params);
         audit(req, 'truenas', method, 'ok');

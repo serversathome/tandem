@@ -263,12 +263,44 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     }
     if (!ready) await connect();
     else await ready;
-    if (LONG_JOBS.has(method)) {
-      const job = raw(method, params, 0);
-      job.catch(() => {});
-      return Promise.race([job, new Promise((r) => setTimeout(() => r({ tandem_job_running: true }), LONG_JOB_WAIT_MS))]);
+    const out = await raw(method, params, method === 'service.control' ? 150000 : 60000);
+    // A job method answers with a job number straight away and does the work afterwards,
+    // so the real outcome (including a refusal) has to be read from the job itself.
+    if (typeof out === 'number' && (await isJob(method))) return waitJob(method, out, LONG_JOBS.has(method) ? LONG_JOB_WAIT_MS : 120000);
+    return out;
+  }
+
+  const jobMethods = new Map(); // service -> Set of its job methods (null when it could not be read)
+  async function isJob(method) {
+    const svc = method.slice(0, method.lastIndexOf('.'));
+    if (!jobMethods.has(svc)) {
+      try {
+        const m = await raw('core.get_methods', [svc]);
+        jobMethods.set(svc, new Set(Object.keys(m || {}).filter((k) => m[k] && m[k].job)));
+      } catch {
+        jobMethods.set(svc, null);
+      }
     }
-    return raw(method, params, method === 'service.control' ? 150000 : 60000);
+    const set = jobMethods.get(svc);
+    return set ? set.has(method) : LONG_JOBS.has(method);
+  }
+  async function waitJob(method, id, maxMs) {
+    const start = Date.now();
+    let delay = 200;
+    for (;;) {
+      const found = await raw('core.get_jobs', [[['id', '=', id]]]);
+      const job = Array.isArray(found) ? found[0] : null;
+      if (!job || job.method !== method) return id; // not a job after all: hand back what TrueNAS said
+      if (job.state === 'SUCCESS') return job.result === undefined ? null : job.result;
+      if (job.state === 'FAILED' || job.state === 'ABORTED') {
+        const err = new Error(String(job.error || `TrueNAS reported the job as ${job.state.toLowerCase()}`).trim());
+        err.status = 422;
+        throw err;
+      }
+      if (Date.now() - start > maxMs) return { tandem_job_running: true, job: id };
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(1500, Math.round(delay * 1.5));
+    }
   }
 
   return { call };
