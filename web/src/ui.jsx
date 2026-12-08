@@ -281,6 +281,50 @@ export function Md({ text }) {
   return <div className="md">{blocks}</div>;
 }
 
+/* ---------- Copy to clipboard ---------- */
+
+// Browsers only offer the modern clipboard to pages served over https or from localhost,
+// and Tandem is usually opened by plain http on a LAN address. So fall back to the older
+// way: select the text in a hidden box and ask the browser to copy the selection.
+export async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  const host = document.querySelector('dialog[open]') || document.body; // an open dialog traps focus
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
+  host.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {}
+  host.removeChild(ta);
+  return ok;
+}
+
+// A block of text (a command, a path) with a one-click Copy button.
+export function CopyBox({ text, label = 'Copy' }) {
+  const [state, setState] = useState('');
+  const go = async () => {
+    setState((await copyText(text)) ? 'done' : 'fail');
+    setTimeout(() => setState(''), 2200);
+  };
+  return (
+    <div className="copybox">
+      <pre className="log">{text}</pre>
+      <button type="button" className={`btn sm ${state}`} onClick={go} aria-live="polite">
+        {state === 'done' ? 'Copied' : state === 'fail' ? 'Select it and press Ctrl+C' : label}
+      </button>
+    </div>
+  );
+}
+
 /* ---------- Dialogs, forms, toasts ---------- */
 
 const Ctx = createContext(null);

@@ -9,7 +9,7 @@ import * as T from './pages/tn.jsx';
 import { DockerApps } from './pages/docker.jsx';
 import { Cron, Network } from './pages/tn2.jsx';
 import { Scripts } from './pages/scripts.jsx';
-import { BottomChrome, Ico, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
+import { BottomChrome, Ico, Mark, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PVE_NAV = [
   ['/pve/guests', 'Virtual machines & containers', 'guests'],
@@ -284,10 +284,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
           {hasBar && <div className="winhead"><WindowBar skin={skin} title={title} section={section} route={route} /></div>}
           <aside className="rail">
             <a className="brand" href="#/" style={{ textDecoration: 'none' }}>
-              <span className="brand-rings" aria-hidden="true">
-                <i />
-                <i />
-              </span>
+              <Mark size={26} />
               <span className="brand-mark">Tandem</span>
             </a>
             <nav className="nav">

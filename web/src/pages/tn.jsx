@@ -4,7 +4,7 @@ import { nasDependents } from '../links.js';
 import { tn } from '../api.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, toDate, when } from '../format.js';
-import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Switch, Table, useUI } from '../ui.jsx';
+import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Switch, Table, copyText, useUI } from '../ui.jsx';
 
 import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
@@ -961,7 +961,7 @@ export function Files({ path }) {
           dsAt(e.path) && { label: 'New dataset inside', onClick: () => addDs(dsAt(e.path)) },
           e.is_mountpoint && { label: 'See snapshots of this dataset', onClick: () => (window.location.hash = `/tn/snapshots/${e.path.replace(/^\/mnt\//, '')}`) },
         ]
-      : [{ label: 'Copy its path', onClick: () => navigator.clipboard && navigator.clipboard.writeText(e.path).then(() => ui.toast('Path copied')) }];
+      : [{ label: 'Copy its path', onClick: async () => ((await copyText(e.path)) ? ui.toast('Path copied') : ui.toast('Could not copy the path.', 'bad')) }];
   return (
     <Page
       scope="tn"

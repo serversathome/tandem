@@ -2,7 +2,7 @@ import React, { useContext, useState } from 'react';
 import { catalog, pve } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
-import { Btn, Loading, Meter, Page, Search, useUI } from '../ui.jsx';
+import { Btn, CopyBox, Loading, Meter, Page, Search, copyText, useUI } from '../ui.jsx';
 import Term from '../Term.jsx';
 import { KindBadge } from './pve.jsx';
 
@@ -61,7 +61,7 @@ export function Scripts() {
       <>
         <p>Runs the community installer for <b>{it.name}</b> on the Proxmox host{node ? ` ${node}` : ''}. It creates a new {what} and installs {it.name} in it. The installer asks its own questions in the terminal (default or advanced settings, storage, ID), and you answer them there.</p>
         {size(it) && <p className="muted" style={{ marginTop: 8 }}>Its defaults: {size(it)}{osOf(it) ? ` · ${osOf(it)}` : ''}.</p>}
-        <pre className="log" style={{ maxHeight: 'none' }}>{command}</pre>
+        <CopyBox text={command} label="Copy command" />
         <p className="small" style={{ marginTop: 10 }}>
           <a href={`https://github.com/community-scripts/ProxmoxVE/blob/main/${it.path}`} target="_blank" rel="noreferrer noopener">Read the script on GitHub</a>
           {' · '}
@@ -77,7 +77,7 @@ export function Scripts() {
             {info}
             <div className="danger-note" style={{ marginTop: 14 }}>{status.readOnly ? 'Tandem is in read-only mode (READ_ONLY=true), so it cannot run this for you.' : "Tandem's terminal is switched off (ENABLE_SHELL is not true), so it cannot run this for you."} Copy the command and paste it into the Proxmox host shell yourself. The button below opens Proxmox's own shell in a new tab; it only works if this browser is already logged in to Proxmox at {status.proxmox.url}, otherwise Proxmox answers "Error 401: No ticket".</div>
             <div className="page-actions" style={{ marginTop: 12 }}>
-              <Btn kind="primary" onClick={() => navigator.clipboard && navigator.clipboard.writeText(command).then(() => ui.toast('Command copied'))}>Copy the command</Btn>
+              <Btn kind="primary" onClick={async () => ui.toast((await copyText(command)) ? 'Command copied' : 'Could not copy. Select the command and press Ctrl+C.', (await copyText(command)) ? 'good' : 'bad')}>Copy the command</Btn>
               {node && <a className="btn" href={`${status.proxmox.url}/?console=shell&node=${encodeURIComponent(node)}&xtermjs=1`} target="_blank" rel="noreferrer noopener">Open the Proxmox shell</a>}
             </div>
           </>

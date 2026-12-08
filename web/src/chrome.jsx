@@ -60,12 +60,23 @@ export function Clock({ withDate }) {
   return <span className="clock">{withDate ? `${now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}  ${time}` : time}</span>;
 }
 
-const Rings = () => (
-  <span className="brand-rings" aria-hidden="true">
-    <i />
-    <i />
-  </span>
-);
+// Tandem's mark: one tile split in two, a screen on the orange half (the machines
+// Proxmox runs) and a disk stack on the blue half (the storage TrueNAS keeps).
+export function Mark({ size = 26 }) {
+  return (
+    <svg className="mark" viewBox="0 0 32 32" width={size} height={size} style={{ borderRadius: '22%', flex: 'none', display: 'block' }} aria-hidden="true">
+      <path d="M0 0h32L0 32z" fill="#FF7E3C" />
+      <path d="M32 0v32H0z" fill="#198AC8" />
+      <g fill="none" stroke="#fff" strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="4" y="4.500" width="12.600" height="8.600" rx="1.600" />
+        <path d="M8 16.200h4.600M10.300 13.100v3.100" />
+        <ellipse cx="22.500" cy="17.300" rx="5.500" ry="2.300" />
+        <path d="M17 17.300v8.300c0 1.300 2.500 2.300 5.500 2.300s5.500-1 5.500-2.300v-8.300M17 21.400c0 1.300 2.500 2.300 5.500 2.300s5.500-1 5.500-2.300" />
+      </g>
+    </svg>
+  );
+}
+const Rings = () => <Mark size={17} />;
 
 /* ---------- top of the screen ---------- */
 export function TopChrome({ skin, title, section, openTheme }) {

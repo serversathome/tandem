@@ -1584,3 +1584,14 @@ table.t th.r .th-sort { flex-direction: row-reverse; }
 .script-card.click:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* highlight rows show exactly one full row of cards, however many columns fit */
 .script-grid.one-row { grid-template-rows: auto; grid-auto-rows: 0; overflow: hidden; row-gap: 0; padding: 2px 0 0; }
+
+.copybox { position: relative; margin: 12px 0; }
+.copybox pre.log { margin: 0; max-height: none; padding-bottom: 44px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.copybox .btn { position: absolute; bottom: 8px; right: 8px; }
+.copybox .btn.done { color: var(--good); border-color: color-mix(in srgb, var(--good) 50%, transparent); }
+@media (max-width: 520px) { .copybox pre.log { padding-right: 14px; padding-bottom: 46px; } .copybox .btn { top: auto; bottom: 8px; } }
+
+/* the split-tile mark replaces the old rings wherever a theme showed them */
+.brand { gap: 10px; }
+.u-app { background: none; width: auto; height: auto; }
+:root[data-skin='unifi'] .brand, :root[data-skin='gnome'] .brand .mark { display: none; }
