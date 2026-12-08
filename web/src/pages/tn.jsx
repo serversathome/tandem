@@ -27,6 +27,8 @@ export function cronWords(s) {
   if (dom === '*' && month === '*') {
     if (dow === '*' && hm) return `Every day at ${hm}`;
     if (dow === '*' && hour === '*' && /^\d+$/.test(minute)) return `Every hour at :${String(minute).padStart(2, '0')}`;
+    const every = /^\*\/(\d+)$/.exec(hour);
+    if (dow === '*' && every && /^\d+$/.test(minute)) return `Every ${every[1]} hours at :${String(minute).padStart(2, '0')}`;
     if (hm && DAYS[String(dow).toLowerCase()]) return `Every ${DAYS[String(dow).toLowerCase()]} at ${hm}`;
   }
   if (month === '*' && dow === '*' && /^\d+$/.test(dom) && hm) return `Day ${dom} of every month at ${hm}`;
@@ -886,11 +888,11 @@ export function Machines() {
     const rows = [];
     for (const v of vms || []) {
       const state = (v.status && v.status.state) || 'STOPPED';
-      rows.push({ key: `vm-${v.id}`, src: 'vm', id: v.id, type: 'qemu', name: v.name, note: v.description, running: state === 'RUNNING', state, cpus: (v.vcpus || 1) * (v.cores || 1) * (v.threads || 1), mem: v.memory ? v.memory * 1024 * 1024 : null, autostart: v.autostart });
+      rows.push({ raw: v, key: `vm-${v.id}`, src: 'vm', id: v.id, type: 'qemu', name: v.name, note: v.description, running: state === 'RUNNING', state, cpus: (v.vcpus || 1) * (v.cores || 1) * (v.threads || 1), mem: v.memory ? v.memory * 1024 * 1024 : null, autostart: v.autostart });
     }
     for (const v of virt || []) {
       const addr = (v.aliases || []).filter((a) => a.type === 'INET').map((a) => a.address).join(', ');
-      rows.push({ key: `virt-${v.id}`, src: 'virt', id: v.id, type: v.type === 'VM' ? 'qemu' : 'lxc', name: v.name, note: v.image ? [v.image.os, v.image.release].filter(Boolean).join(' ') : '', running: v.status === 'RUNNING', state: v.status, cpus: v.cpu || null, mem: v.memory || null, autostart: v.autostart, addr });
+      rows.push({ raw: v, key: `virt-${v.id}`, src: 'virt', id: v.id, type: v.type === 'VM' ? 'qemu' : 'lxc', name: v.name, note: v.image ? [v.image.os, v.image.release].filter(Boolean).join(' ') : '', running: v.status === 'RUNNING', state: v.status, cpus: v.cpu || null, mem: v.memory || null, autostart: v.autostart, addr });
     }
     for (const v of cts || []) {
       const state = (v.status && v.status.state) || v.status || 'STOPPED';
@@ -922,7 +924,55 @@ export function Machines() {
     setTimeout(st.reload, 1500);
     setTimeout(st.reload, 6000);
   };
+  const status = useContext(StatusCtx);
+  const canShell = (r) => status.shell && r.running && r.src !== 'container';
+  const shell = (r) =>
+    ui.view({
+      title: `${r.type === 'qemu' ? 'Serial console' : 'Shell'}: ${r.name}`,
+      content: (
+        <>
+          <Term params={r.src === 'vm' ? { target: 'tn', vm: r.id } : { target: 'tn', virt: r.id }} />
+          {r.type === 'qemu' && <p className="muted small" style={{ marginTop: 8 }}>This is the virtual machine's serial console. It only shows something if the system inside it uses a serial console; press Enter once to wake it.</p>}
+        </>
+      ),
+    });
+  const edit = async (r) => {
+    if (r.src === 'vm') {
+      const v = await ui.ask({
+        title: `Settings for ${r.name}`,
+        body: 'Processor and memory changes take effect the next time the virtual machine is shut down and started.',
+        fields: [
+          { name: 'name', label: 'Name', required: true, value: r.raw.name, help: 'Letters, numbers and underscores.' },
+          { name: 'description', label: 'Description', value: r.raw.description || '' },
+          { name: 'cores', label: 'Processor cores', type: 'number', min: 1, required: true, value: r.raw.cores || 1, help: r.raw.threads > 1 || r.raw.vcpus > 1 ? `This machine has ${r.raw.vcpus} virtual processor(s) with ${r.raw.threads} thread(s) per core, so it sees ${r.raw.vcpus} x cores x ${r.raw.threads} in total.` : undefined },
+          { name: 'memory', label: 'Memory (MB)', type: 'number', min: 256, required: true, value: r.raw.memory, help: '1024 MB is 1 GB.' },
+          { name: 'autostart', type: 'checkbox', label: 'Start automatically with TrueNAS', value: !!r.raw.autostart },
+        ],
+      });
+      if (!v) return;
+      if (!/^[a-zA-Z0-9_]+$/.test(v.name.trim())) return ui.toast('The name can only contain letters, numbers and underscores.', 'bad');
+      await ui.act(() => tn('vm.update', r.id, { name: v.name.trim(), description: v.description || '', cores: Number(v.cores), memory: Number(v.memory), autostart: !!v.autostart }), 'Settings saved');
+    } else if (r.src === 'virt') {
+      const v = await ui.ask({
+        title: `Settings for ${r.name}`,
+        body: 'Limits how much of the server this container may use. Leave a box empty for no limit.',
+        fields: [
+          { name: 'cpu', label: 'Processor cores it may use', type: 'number', min: 1, value: r.raw.cpu || '', placeholder: 'No limit' },
+          { name: 'memory', label: 'Memory it may use (MB)', type: 'number', min: 32, value: r.raw.memory ? Math.round(r.raw.memory / 1048576) : '', placeholder: 'No limit', help: '1024 MB is 1 GB.' },
+          { name: 'autostart', type: 'checkbox', label: 'Start automatically with TrueNAS', value: !!r.raw.autostart },
+        ],
+      });
+      if (!v) return;
+      await ui.act(() => tn('virt.instance.update', r.id, { cpu: v.cpu === '' ? null : String(v.cpu), memory: v.memory === '' ? null : Number(v.memory) * 1048576, autostart: !!v.autostart }), 'Settings saved');
+    } else {
+      return ui.toast('Editing containers on this TrueNAS version is not in Tandem yet. Use TrueNAS for now.', 'bad');
+    }
+    setTimeout(st.reload, 800);
+  };
   const menuFor = (r) => [
+    r.src !== 'container' && { label: 'Edit settings', onClick: () => edit(r) },
+    canShell(r) && { label: r.type === 'qemu' ? 'Open serial console' : 'Open a shell inside it', onClick: () => shell(r) },
+    '-',
     !r.running && { label: 'Start', onClick: () => power(r, 'start') },
     r.running && { label: 'Restart', onClick: () => power(r, 'restart') },
     r.running && { label: 'Shut down', danger: true, onClick: () => power(r, 'stop') },
@@ -930,7 +980,7 @@ export function Machines() {
   const running = all.filter((r) => r.running).length;
 
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Virtual machines & containers" lede="Machines that TrueNAS itself runs: full virtual machines and lightweight LXC containers. Creating and editing them is done in TrueNAS for now; here you can see and control them.">
+    <Page scope="tn" eyebrow="TrueNAS" title="Virtual machines & containers" lede="Machines that TrueNAS itself runs: full virtual machines and lightweight LXC containers. Change their settings, open a shell, and start or stop them here. Creating new ones is done in TrueNAS for now.">
       <Loading state={st}>
         {all.length > 0 && (
           <div className="toolbar">
@@ -952,6 +1002,7 @@ export function Machines() {
           rows={rows}
           rowKey={(r) => r.key}
           onContext={(r, e) => ui.menu(e, menuFor(r))}
+          onRow={(r) => (r.src !== 'container' ? edit(r) : null)}
           empty={all.length ? 'Nothing of that kind' : 'No virtual machines or containers on this TrueNAS'}
           emptyHint={all.length ? undefined : 'Create one in TrueNAS and it will appear here.'}
           cols={[
@@ -966,6 +1017,8 @@ export function Machines() {
               key: 'act', head: '', right: true,
               cell: (r) => (
                 <div className="row-actions">
+                  {r.src !== 'container' && <Btn sm onClick={() => edit(r)}>Edit</Btn>}
+                  {canShell(r) && <Btn sm onClick={() => shell(r)}>{r.type === 'qemu' ? 'Console' : 'Shell'}</Btn>}
                   {r.running ? (
                     <>
                       <Btn sm onClick={() => power(r, 'restart')}>Restart</Btn>

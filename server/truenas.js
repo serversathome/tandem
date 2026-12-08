@@ -23,7 +23,9 @@ const LONG_JOBS = new Set([
   'virt.instance.start',
   'virt.instance.stop',
   'virt.instance.restart',
+  'virt.instance.update',
   'container.stop',
+  'cronjob.run',
 ]);
 const LONG_JOB_WAIT_MS = 6000;
 

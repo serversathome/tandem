@@ -7,6 +7,7 @@ import Overview from './pages/Overview.jsx';
 import * as P from './pages/pve.jsx';
 import * as T from './pages/tn.jsx';
 import { DockerApps } from './pages/docker.jsx';
+import { Cron, Network } from './pages/tn2.jsx';
 
 const PVE_NAV = [
   ['/pve/guests', 'Virtual machines & containers'],
@@ -23,6 +24,8 @@ const TN_NAV = [
   ['/tn/protection', 'Data protection'],
   ['/tn/apps', 'Apps'],
   ['/tn/machines', 'Virtual machines & containers'],
+  ['/tn/cron', 'Scheduled tasks'],
+  ['/tn/network', 'Network'],
   ['/tn/services', 'Services'],
   ['/tn/alerts', 'Alerts'],
   ['/tn/system', 'System & updates'],
@@ -47,6 +50,8 @@ function resolve(route) {
     if (b === 'snapshots') return <T.Snapshots dataset={rest.join('/')} />;
     if (b === 'files') return <T.Files path={rest.join('/')} />;
     if (b === 'machines') return <T.Machines />;
+    if (b === 'cron') return <Cron />;
+    if (b === 'network') return <Network />;
     if (b === 'shares') return <T.Shares />;
     if (b === 'protection') return <T.Protection />;
     if (b === 'apps' || b === 'docker') return <DockerApps scope="tn" />;

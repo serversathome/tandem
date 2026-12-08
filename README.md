@@ -35,8 +35,12 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 - **Apps: one page for catalog apps and every other container on the server.** Grouped by compose
   stack, with live processor and memory trends, logs, details, start / stop / restart for one
   container or a whole stack, and remove. Works with Dockge, Portainer, plain compose, `docker run`.
-- Virtual machines and LXC containers that TrueNAS runs: see, start, restart, shut down
+- Virtual machines and LXC containers that TrueNAS runs: see, start, restart, shut down, edit
+  cores / memory / autostart, and open a shell or serial console
   (works with the VM, Instances and Containers features of 25.04 through 27)
+- Scheduled tasks (cron jobs): add, edit, run now, switch on/off, delete
+- Network: name, gateway and DNS (editable), every port with link speed and addresses, live
+  traffic. Port, bridge and bond changes stay in TrueNAS on purpose
 - Services (start/stop, start at boot), alerts (dismiss/restore)
 - System info, **install TrueNAS updates** (download, apply, restart, with live progress),
   read release notes, choose the update profile,

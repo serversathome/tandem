@@ -310,6 +310,12 @@ export function makeMock() {
     { id: 'adguard', name: 'adguard', type: 'CONTAINER', status: 'RUNNING', cpu: '2', memory: 1073741824, autostart: true, image: { os: 'Alpine', release: '3.21' }, aliases: [{ type: 'INET', address: '192.168.1.54', netmask: 24 }] },
     { id: 'scratch', name: 'scratch', type: 'CONTAINER', status: 'STOPPED', cpu: '1', memory: 536870912, autostart: false, image: { os: 'Ubuntu', release: 'noble' }, aliases: [] },
   ];
+  const crons = [
+    { id: 1, description: 'S.M.A.R.T. short test', command: "midclt call disk.smart_test SHORT '[\"*\"]'", user: 'root', schedule: { minute: '00', hour: '1', dom: '*', month: '*', dow: '*' }, enabled: true, stdout: true, stderr: true },
+    { id: 2, description: 'Sync photos to the family laptop share', command: '/mnt/tank/scripts/sync-photos.sh', user: 'root', schedule: { minute: '30', hour: '4', dom: '*', month: '*', dow: '0' }, enabled: true, stdout: true, stderr: true },
+    { id: 3, description: 'Old cleanup script', command: '/mnt/tank/scripts/cleanup-old.sh', user: 'root', schedule: { minute: '0', hour: '*/6', dom: '*', month: '*', dow: '*' }, enabled: false, stdout: true, stderr: true },
+  ];
+  const netCfg = { id: 1, hostname: 'truenas', domain: 'local', ipv4gateway: '192.168.1.1', nameserver1: '1.1.1.1', nameserver2: '9.9.9.9', nameserver3: '8.8.8.8' };
   const smartRunning = {};
   const updateCfg = { id: 1, autocheck: true, profile: 'GENERAL' };
   const plainDirs = { '/mnt/tank/media/movies': ['4K', 'Kids', 'Documentaries'], '/mnt/tank/media/tv': ['Comedy', 'Drama'], '/mnt/tank/photos': ['2023', '2024', '2025', '2026', 'Scans'], '/mnt/tank/photos/2026': ['01 January', '02 February', 'Holiday'], '/mnt/tank/documents': ['Taxes', 'House', 'Manuals'], '/mnt/tank/documents/Taxes': ['2024', '2025'], '/mnt/fast/apps': ['plex', 'immich', 'nextcloud'] };
@@ -392,7 +398,12 @@ export function makeMock() {
   const T = {
     'system.info': () => ({ hostname: 'truenas', version: '25.10.8', system_manufacturer: 'Supermicro', system_product: 'X11SCL-F', model: 'Intel(R) Xeon(R) E-2236 CPU @ 3.40GHz', cores: 12, physical_cores: 6, physmem: 64 * GB, ecc_memory: true, uptime_seconds: now() - boot + 4000, timezone: 'America/New_York', loadavg: [wobble(1.1, 0.4), 0.9, 0.8] }),
     'tandem.realtime': () => ({ cpu: { cpu: { usage: wobble(14, 8) } }, memory: { physical_memory_total: 64 * GB, physical_memory_available: 64 * GB * wobble(0.38, 0.02), arc_size: 28 * GB } }),
-    'interface.query': () => [{ name: 'eno1', aliases: [{ type: 'INET', address: '192.168.1.20', netmask: 24 }], state: { aliases: [{ type: 'INET', address: '192.168.1.20', netmask: 24 }] } }],
+    'interface.query': () => [
+      { id: 'eno1', name: 'eno1', type: 'PHYSICAL', description: 'Onboard 10 GbE', mtu: null, ipv4_dhcp: false, aliases: [], bridge_members: null, lag_ports: null, state: { link_state: 'LINK_STATE_UP', active_media_subtype: '10000Mb/s Twisted Pair', mtu: 1500, aliases: [], link_address: '3c:ec:ef:12:34:56' } },
+      { id: 'eno2', name: 'eno2', type: 'PHYSICAL', description: '', mtu: null, ipv4_dhcp: true, aliases: [], bridge_members: null, lag_ports: null, state: { link_state: 'LINK_STATE_DOWN', active_media_subtype: '', mtu: 1500, aliases: [], link_address: '3c:ec:ef:12:34:57' } },
+      { id: 'br0', name: 'br0', type: 'BRIDGE', description: 'Shared with apps and virtual machines', mtu: 1500, ipv4_dhcp: false, aliases: [{ type: 'INET', address: '192.168.1.20', netmask: 24 }], bridge_members: ['eno1'], lag_ports: null, state: { link_state: 'LINK_STATE_UP', active_media_subtype: '10000Mb/s Other', mtu: 1500, aliases: [{ type: 'INET', address: '192.168.1.20', netmask: 24 }], link_address: '2e:b2:7e:d1:5b:d0' } },
+      { id: 'veth3a1c9f0', name: 'veth3a1c9f0', type: 'PHYSICAL', description: '', mtu: null, ipv4_dhcp: false, aliases: [], bridge_members: null, lag_ports: null, state: { link_state: 'LINK_STATE_UP', active_media_subtype: '', mtu: 1500, aliases: [], link_address: '' } },
+    ],
     'tandem.history': () => {
       const out = [];
       const end = Date.now();
@@ -533,10 +544,20 @@ export function makeMock() {
     'vm.start': (id) => void (byId(tnVms, id, 'VM').status = { state: 'RUNNING' }),
     'vm.stop': (id) => void (byId(tnVms, id, 'VM').status = { state: 'STOPPED' }),
     'vm.restart': (id) => void (byId(tnVms, id, 'VM').status = { state: 'RUNNING' }),
+    'vm.update': (id, data) => Object.assign(byId(tnVms, id, 'VM'), data),
+    'virt.instance.update': (id, data) => Object.assign(byId(tnVirt, id, 'Instance'), data),
     'virt.instance.query': () => tnVirt,
     'virt.instance.start': (id) => void (byId(tnVirt, id, 'Instance').status = 'RUNNING'),
     'virt.instance.stop': (id) => void (byId(tnVirt, id, 'Instance').status = 'STOPPED'),
     'virt.instance.restart': (id) => void (byId(tnVirt, id, 'Instance').status = 'RUNNING'),
+    'cronjob.query': () => crons,
+    'cronjob.create': (data) => { const j = { id: seq++, stdout: true, stderr: true, enabled: true, ...data }; crons.push(j); return j; },
+    'cronjob.update': (id, data) => Object.assign(byId(crons, id, 'Cron job'), data),
+    'cronjob.delete': (id) => { crons.splice(crons.indexOf(byId(crons, id, 'Cron job')), 1); return true; },
+    'cronjob.run': (id) => { byId(crons, id, 'Cron job'); addJob('cronjob.run'); return null; },
+    'network.configuration.config': () => ({ ...netCfg, state: { ipv4gateway: netCfg.ipv4gateway, nameserver1: netCfg.nameserver1, nameserver2: netCfg.nameserver2, nameserver3: netCfg.nameserver3 } }),
+    'network.configuration.update': (data) => Object.assign(netCfg, data),
+    'staticroute.query': () => [{ id: 1, destination: '10.8.0.0/24', gateway: '192.168.1.2', description: 'VPN clients' }],
     'service.query': () => svc,
     'service.control': (verb, name) => {
       const s = svc.find((x) => x.service === name);

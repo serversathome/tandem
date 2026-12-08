@@ -21,12 +21,12 @@ const say = (ws, type, message) => {
 };
 
 /* ---------- TrueNAS host shell ---------- */
-async function truenasShell(ws, { tn, config }) {
+async function truenasShell(ws, { tn, config, options }) {
   const token = await tn.call('auth.generate_token', [120, {}, true, true]);
   const base = new URL(config.truenas.url);
   const up = new WebSocket(`wss://${base.host}/websocket/shell`, { rejectUnauthorized: config.truenas.verifyTls, handshakeTimeout: 15000 });
   let id = null;
-  up.on('open', () => up.send(JSON.stringify({ token })));
+  up.on('open', () => up.send(JSON.stringify(options ? { token, options } : { token })));
   up.on('message', (data, isBinary) => {
     if (!isBinary && id === null) {
       let m = {};
@@ -35,7 +35,7 @@ async function truenasShell(ws, { tn, config }) {
       } catch {}
       if (m.msg === 'connected') {
         id = m.id;
-        return say(ws, 'ready', 'TrueNAS shell');
+        return say(ws, 'ready', options ? (options.vm_id ? 'serial console' : 'container shell') : 'TrueNAS shell');
       }
       say(ws, 'error', (m.error && m.error.reason) || 'TrueNAS refused the shell');
       return up.close();
@@ -193,7 +193,7 @@ export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed
     if (!config.shell || config.readOnly) return refuse(403, 'Forbidden');
     wss.handleUpgrade(req, socket, head, (ws) => {
       const q = Object.fromEntries(u.searchParams);
-      const label = `${q.target}${q.id ? ' ' + q.id.slice(0, 12) : ''}${q.node ? ' ' + q.node : ''}${q.vmid ? ' ' + q.vmid : ''}`;
+      const label = `${q.target}${q.id ? ' ' + q.id.slice(0, 12) : ''}${q.vm ? ' vm ' + q.vm : ''}${q.virt ? ' instance ' + q.virt : ''}${q.node ? ' ' + q.node : ''}${q.vmid ? ' ' + q.vmid : ''}`;
       let session = null;
       const pending = [];
       ws.on('message', (data, isBinary) => {
@@ -212,7 +212,16 @@ export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed
         if (config.demo) return demoShell(ws, q.target === 'docker' ? 'container' : q.target === 'tn' ? 'truenas' : 'proxmox');
         if (q.target === 'tn') {
           if (!tn) throw new Error('TrueNAS is not connected');
-          return truenasShell(ws, { tn, config });
+          // Optionally a machine TrueNAS runs: a VM's serial console or an Instances container.
+          let options = null;
+          if (q.vm != null) {
+            if (!/^\d+$/.test(q.vm)) throw new Error('Bad VM id');
+            options = { vm_id: Number(q.vm) };
+          } else if (q.virt != null) {
+            if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$/.test(q.virt)) throw new Error('Bad instance id');
+            options = { virt_instance_id: q.virt };
+          }
+          return truenasShell(ws, { tn, config, options });
         }
         if (q.target === 'docker') {
           if (!dockerTarget) throw new Error('Docker is not connected');
