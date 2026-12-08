@@ -62,7 +62,7 @@ export default function Term({ params }) {
 
   return (
     <div className="term">
-      <div className={`term-status ${state.phase}`}>
+      <div className={`tty-status ${state.phase}`}>
         {state.phase === 'connecting' && 'Connecting…'}
         {state.phase === 'open' && `Connected: ${state.message}. Closing this window ends the session.`}
         {state.phase === 'closed' && (state.message || 'Session ended')}

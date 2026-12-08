@@ -111,7 +111,7 @@ async function dockerShell(ws, { target, id }) {
    after connecting, send "user:ticket\n"; the server answers "OK". Then
    keystrokes go as "0:<bytes>:<data>", a resize as "1:<cols>:<rows>:", and a
    keep-alive "2" every 30 s. Output arrives as plain data. */
-async function proxmoxShell(ws, { pve, config, node, kind, vmid }) {
+async function proxmoxShell(ws, { pve, config, node, kind, vmid, run }) {
   if (!/^[a-zA-Z0-9-]+$/.test(node || '')) throw new Error('Bad node name');
   if (kind !== 'node' && !/^\d+$/.test(String(vmid || ''))) throw new Error('Bad ID');
   const basePath = kind === 'node' ? `/nodes/${node}` : `/nodes/${node}/${kind}/${vmid}`;
@@ -134,6 +134,8 @@ async function proxmoxShell(ws, { pve, config, node, kind, vmid }) {
       }
       authed = true;
       say(ws, 'ready', kind === 'node' ? 'Proxmox host shell' : 'Console');
+      // Deploying a catalog script: type its (server-built) command once the shell has settled.
+      if (run) setTimeout(() => { const d = Buffer.from(run + '\n'); if (up.readyState === WebSocket.OPEN) up.send(Buffer.concat([Buffer.from(`0:${d.length}:`), d])); }, 1200);
       buf = buf.subarray(2);
       if (!buf.length) return;
     }
@@ -149,11 +151,15 @@ async function proxmoxShell(ws, { pve, config, node, kind, vmid }) {
 }
 
 /* ---------- Demo shell ---------- */
-function demoShell(ws, what) {
+function demoShell(ws, what, run) {
   say(ws, 'ready', what);
   const prompt = `\r\n\x1b[38;5;208mdemo@${what.replace(/\s+/g, '-').toLowerCase()}\x1b[0m:~$ `;
   let line = '';
   ws.send(Buffer.from(`\x1b[2mThis is the demo. Nothing you type reaches a real machine.\x1b[0m${prompt}`), { binary: true });
+  if (run) {
+    const lines = [run, '', '\x1b[1;36m  Community Scripts installer (demo)\x1b[0m', '  This is where the real installer shows its menus:', '    1) Default settings', '    2) Advanced settings', '', '  \x1b[32m✓\x1b[0m Using default settings', '  \x1b[32m✓\x1b[0m Container ID: 115', '  \x1b[32m✓\x1b[0m Downloading template', '  \x1b[32m✓\x1b[0m Creating LXC container', '  \x1b[32m✓\x1b[0m Installing', '', '  \x1b[1;32mCompleted (demo): nothing was actually created.\x1b[0m'];
+    lines.forEach((l, k) => setTimeout(() => ws.readyState === WebSocket.OPEN && ws.send(Buffer.from((k ? '\r\n' : '') + l + (k === lines.length - 1 ? prompt : '')), { binary: true }), 500 + k * 450));
+  }
   const answers = { ls: 'bin  data  etc  home  var', whoami: 'demo', uptime: ' 19 days,  2:41,  load average: 0.84, 0.71, 0.66', help: 'Try: ls, whoami, uptime, date, exit' };
   return {
     write: (d) => {
@@ -177,7 +183,7 @@ function demoShell(ws, what) {
   };
 }
 
-export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed, audit }) {
+export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed, audit, community }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     const u = new URL(req.url, 'http://x');
@@ -193,7 +199,7 @@ export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed
     if (!config.shell || config.readOnly) return refuse(403, 'Forbidden');
     wss.handleUpgrade(req, socket, head, (ws) => {
       const q = Object.fromEntries(u.searchParams);
-      const label = `${q.target}${q.id ? ' ' + q.id.slice(0, 12) : ''}${q.vm ? ' vm ' + q.vm : ''}${q.virt ? ' instance ' + q.virt : ''}${q.node ? ' ' + q.node : ''}${q.vmid ? ' ' + q.vmid : ''}`;
+      const label = `${q.script ? 'deploy ' + q.script + ' on ' : ''}${q.target}${q.id ? ' ' + q.id.slice(0, 12) : ''}${q.vm ? ' vm ' + q.vm : ''}${q.virt ? ' instance ' + q.virt : ''}${q.node ? ' ' + q.node : ''}${q.vmid ? ' ' + q.vmid : ''}`;
       let session = null;
       const pending = [];
       ws.on('message', (data, isBinary) => {
@@ -209,7 +215,14 @@ export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed
       });
       ws.on('close', () => session && session.close());
       (async () => {
-        if (config.demo) return demoShell(ws, q.target === 'docker' ? 'container' : q.target === 'tn' ? 'truenas' : 'proxmox');
+        // A script deploy never accepts command text from the browser: only the
+        // path of a script that is in the catalog, from which the server builds the command.
+        let run = null;
+        if (q.script != null) {
+          if (q.target !== 'pve' || (q.kind && q.kind !== 'node') || !community || !community.has(q.script)) throw new Error('That script is not in the catalog');
+          run = community.command(q.script);
+        }
+        if (config.demo) return demoShell(ws, q.target === 'docker' ? 'container' : q.target === 'tn' ? 'truenas' : 'proxmox', run);
         if (q.target === 'tn') {
           if (!tn) throw new Error('TrueNAS is not connected');
           // Optionally a machine TrueNAS runs: a VM's serial console or an Instances container.
@@ -229,7 +242,7 @@ export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed
         }
         if (q.target === 'pve') {
           if (!pve) throw new Error('Proxmox is not connected');
-          return proxmoxShell(ws, { pve, config, node: q.node, kind: q.kind === 'lxc' ? 'lxc' : q.kind === 'qemu' ? 'qemu' : 'node', vmid: q.vmid });
+          return proxmoxShell(ws, { pve, config, node: q.node, kind: q.kind === 'lxc' ? 'lxc' : q.kind === 'qemu' ? 'qemu' : 'node', vmid: q.vmid, run });
         }
         throw new Error('Unknown shell target');
       })().then(

@@ -8,10 +8,12 @@ import * as P from './pages/pve.jsx';
 import * as T from './pages/tn.jsx';
 import { DockerApps } from './pages/docker.jsx';
 import { Cron, Network } from './pages/tn2.jsx';
+import { Scripts } from './pages/scripts.jsx';
 import { BottomChrome, Ico, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PVE_NAV = [
   ['/pve/guests', 'Virtual machines & containers', 'guests'],
+  ['/pve/scripts', 'Script library', 'apps'],
   ['/pve/storage', 'Storage', 'storage'],
   ['/pve/backups', 'Backups', 'backups'],
   ['/pve/tasks', 'Activity', 'tasks'],
@@ -42,6 +44,7 @@ function resolve(route) {
   if (!a) return <Overview />;
   if (a === 'pve') {
     if (b === 'guests') return <P.Guests />;
+    if (b === 'scripts') return <Scripts />;
     if (b === 'guest') return <P.Guest node={rest[0]} kind={rest[1]} vmid={rest[2]} />;
     if (b === 'storage' && rest.length) return <P.StorageContent node={rest[0]} storage={rest[1]} />;
     if (b === 'storage') return <P.Storage />;

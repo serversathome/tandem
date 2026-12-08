@@ -20,6 +20,7 @@ export const config = {
   demo: bool(env.DEMO_MODE, false),
   readOnly: bool(env.READ_ONLY, false),
   shell: bool(env.ENABLE_SHELL, false),
+  communityScripts: bool(env.COMMUNITY_SCRIPTS, true),
   allowedHosts: (env.ALLOWED_HOSTS || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())

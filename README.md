@@ -15,6 +15,10 @@ Proxmox machines keep their disks on the TrueNAS (so you know what freezes if th
 **Proxmox**
 - Virtual machines and containers: **create new ones** (guided form, sensible defaults for Linux
   and Windows), start, shut down, restart, force stop, delete, open console in Proxmox
+- **Script library**: browse the Proxmox VE Community Scripts catalog (read live from their
+  GitHub repository) and deploy an app: Tandem opens a terminal on the Proxmox host, runs the
+  installer, and you answer its questions there (needs `ENABLE_SHELL=true`; otherwise it gives
+  you the command to copy)
 - Snapshots: take, roll back, delete. Backups: list, back up now
 - Resources and disks: cores, processor limit, memory, minimum memory, swap, start at boot;
   grow a disk, move it to other storage, add a disk
@@ -97,6 +101,7 @@ Either server is optional; configure one and only its pages appear.
 | `READ_ONLY` | `true` = every change is refused by the server, not just hidden |
 | `ALLOWED_HOSTS` | Hostnames Tandem may be reached by (comma separated). Needed behind a reverse proxy |
 | `PROXMOX_VERIFY_TLS`, `TRUENAS_VERIFY_TLS` | `true` = require a trusted certificate (default `false`, for self-signed) |
+| `COMMUNITY_SCRIPTS` | `false` = hide the script library and never contact GitHub for it |
 | `UPDATE_CHECK` | `false` = never ask GitHub whether a newer Tandem exists (default: checks every 12 hours, sends nothing about you) |
 | `PORT` | Port inside the container (default 8080) |
 

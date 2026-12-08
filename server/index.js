@@ -10,11 +10,13 @@ import { makeMock } from './mock.js';
 import { dockerTarget, makeDocker } from './docker.js';
 import { makeVersionCheck } from './version.js';
 import { attachShell } from './shell.js';
+import { makeCommunity, makeDemoCommunity } from './community.js';
 
 const VERSION = '0.1.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
+const community = config.demo ? makeDemoCommunity() : makeCommunity({ enabled: config.communityScripts });
 const problems = { proxmox: null, truenas: null, docker: null };
 let pve = null;
 let tn = null;
@@ -184,6 +186,11 @@ async function handleCall(req, res) {
         throw e;
       }
     }
+    if (body.target === 'catalog') {
+      const op = String(body.op || '');
+      if (!Object.prototype.hasOwnProperty.call(community.ops, op)) return send(res, 400, { error: 'Unknown catalog operation' });
+      return send(res, 200, { data: await community.ops[op]() });
+    }
     if (body.target === 'docker') {
       if (!docker) return send(res, 503, { error: problems.docker || 'Docker is not connected. Mount /var/run/docker.sock into the Tandem container.' });
       const op = String(body.op || '');
@@ -255,7 +262,7 @@ const server = http.createServer((req, res) => {
   serveStatic(req, res, pathname);
 });
 
-attachShell(server, { config: { ...config, shell: config.shell || config.demo }, pve, tn, dockerTarget: dockerSock, hostAllowed, audit });
+attachShell(server, { config: { ...config, shell: config.shell || config.demo }, pve, tn, dockerTarget: dockerSock, hostAllowed, audit, community });
 
 server.listen(config.port, () => {
   console.log(`Tandem ${VERSION} listening on :${config.port}${config.demo ? ' (DEMO MODE, fake data)' : ''}${config.readOnly ? ' (read-only)' : ''}${config.shell && !config.readOnly ? ' (shells ENABLED)' : ''}`);

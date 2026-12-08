@@ -1,0 +1,134 @@
+import React, { useContext, useState } from 'react';
+import { catalog, pve } from '../api.js';
+import { StatusCtx } from '../ctx.js';
+import { useLive } from '../hooks.js';
+import { Btn, Loading, Meter, Page, Search, useUI } from '../ui.jsx';
+import Term from '../Term.jsx';
+import { KindBadge } from './pve.jsx';
+
+const RAW = 'https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/';
+const size = (it) => [it.cpu && `${it.cpu} core${it.cpu === 1 ? '' : 's'}`, it.ram && (it.ram >= 1024 ? `${+(it.ram / 1024).toFixed(1)} GB memory` : `${it.ram} MB memory`), it.disk && `${it.disk} GB disk`].filter(Boolean).join(' · ');
+const osOf = (it) => (it.os ? `${it.os[0].toUpperCase()}${it.os.slice(1)}${it.version ? ` ${it.version}` : ''}` : '');
+
+export function Scripts() {
+  const ui = useUI();
+  const status = useContext(StatusCtx);
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState('all');
+  const [tag, setTag] = useState('');
+  const st = useLive(() => catalog('list'), [], 4000);
+  const nodes = useLive(() => pve.get('/nodes'), [], 0);
+  const node = ((nodes.data || []).find((n) => n.status === 'online') || {}).node;
+  const d = st.data || { items: [] };
+  const all = d.items || [];
+  const tagCount = {};
+  for (const it of all) for (const t of it.tags) tagCount[t] = (tagCount[t] || 0) + 1;
+  const topTags = Object.entries(tagCount).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([t]) => t);
+  const rows = all.filter((it) => (kind === 'all' || it.kind === kind) && (!tag || it.tags.includes(tag)) && (!q || `${it.name} ${it.slug} ${it.tags.join(' ')}`.toLowerCase().includes(q.toLowerCase())));
+
+  const deploy = async (it) => {
+    const command = `bash -c "$(curl -fsSL ${RAW}${it.path})"`;
+    const what = it.kind === 'vm' ? 'virtual machine' : 'LXC container';
+    const info = (
+      <>
+        <p>Runs the community installer for <b>{it.name}</b> on the Proxmox host{node ? ` ${node}` : ''}. It creates a new {what} and installs {it.name} in it. The installer asks its own questions in the terminal (default or advanced settings, storage, ID), and you answer them there.</p>
+        {size(it) && <p className="muted" style={{ marginTop: 8 }}>Its defaults: {size(it)}{osOf(it) ? ` · ${osOf(it)}` : ''}.</p>}
+        <pre className="log" style={{ maxHeight: 'none' }}>{command}</pre>
+        <p className="small" style={{ marginTop: 10 }}>
+          <a href={`https://github.com/community-scripts/ProxmoxVE/blob/main/${it.path}`} target="_blank" rel="noreferrer noopener">Read the script on GitHub</a>
+          {' · '}
+          <a href={`https://community-scripts.org/scripts/${it.slug.replace(/-vm$/, '')}`} target="_blank" rel="noreferrer noopener">Its page on community-scripts.org</a>
+        </p>
+      </>
+    );
+    if (!status.shell) {
+      return ui.view({
+        title: `Deploy ${it.name}`,
+        content: (
+          <>
+            {info}
+            <div className="danger-note" style={{ marginTop: 14 }}>Tandem's terminal is switched off, so it cannot run this for you. Copy the command and paste it into the Proxmox host shell, or set ENABLE_SHELL=true.</div>
+            <div className="page-actions" style={{ marginTop: 12 }}>
+              <Btn kind="primary" onClick={() => navigator.clipboard && navigator.clipboard.writeText(command).then(() => ui.toast('Command copied'))}>Copy the command</Btn>
+              {node && <a className="btn" href={`${status.proxmox.url}/?console=shell&node=${encodeURIComponent(node)}&xtermjs=1`} target="_blank" rel="noreferrer noopener">Open the Proxmox shell</a>}
+            </div>
+          </>
+        ),
+      });
+    }
+    if (!node) return ui.toast('No Proxmox host is online.', 'bad');
+    const ok = await ui.confirm({
+      title: `Deploy ${it.name}?`,
+      body: info,
+      warning: 'This runs a script from the internet as root on your Proxmox host. It is maintained by the community-scripts project, not by Tandem or Proxmox. Only continue if you trust it.',
+      action: 'Open terminal and run it',
+    });
+    if (!ok) return;
+    ui.view({ title: `Deploying ${it.name} on ${node}`, content: <><Term params={{ target: 'pve', kind: 'node', node, script: it.path }} /><p className="muted small" style={{ marginTop: 8 }}>Answer the installer's questions with the arrow keys, Tab and Enter. When it says it is finished, close this window; the new machine appears under Virtual machines & containers.</p></> });
+  };
+
+  return (
+    <Page
+      scope="pve"
+      eyebrow="Proxmox"
+      title="Script library"
+      lede="Ready-made installers from the Proxmox VE Community Scripts project. Pick an app and Tandem runs its installer on your Proxmox host in a terminal, where you answer its questions."
+      actions={<Btn onClick={() => catalog('refresh').then(st.reload)}>Refresh the list</Btn>}
+    >
+      {d.disabled ? (
+        <div className="empty"><strong>The script library is switched off</strong>Remove COMMUNITY_SCRIPTS=false from the container's settings to use it.</div>
+      ) : (
+        <>
+          {d.error && <div className="banner bad"><strong>Could not load the catalog:</strong> {d.error}. Tandem needs to reach github.com for this page.</div>}
+          {d.loading && (
+            <div className="panel" style={{ marginBottom: 14 }}>
+              <Meter label={`Reading the script list from GitHub (${d.done} of ${d.total || '…'})`} value={d.total ? (d.done / d.total) * 100 : 3} />
+            </div>
+          )}
+          <div className="toolbar">
+            <div className="seg" role="group" aria-label="Kind">
+              {[['all', `Everything ${all.length}`], ['ct', `LXC containers ${all.filter((i) => i.kind === 'ct').length}`], ['vm', `Virtual machines ${all.filter((i) => i.kind === 'vm').length}`]].map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>
+              ))}
+            </div>
+            <Search value={q} onChange={setQ} placeholder="Search apps" />
+          </div>
+          {topTags.length > 0 && (
+            <div className="tag-row">
+              <button type="button" className={`chip ${tag === '' ? 'on' : ''}`} onClick={() => setTag('')}>All topics</button>
+              {topTags.map((t) => (
+                <button key={t} type="button" className={`chip ${tag === t ? 'on' : ''}`} onClick={() => setTag(tag === t ? '' : t)}>{t}</button>
+              ))}
+            </div>
+          )}
+          <Loading state={st}>
+            {rows.length === 0 ? (
+              <div className="empty"><strong>{all.length ? 'Nothing matches' : d.loading ? 'Loading the catalog…' : 'The catalog is empty'}</strong>{all.length ? 'Try another search or topic.' : ''}</div>
+            ) : (
+              <div className="script-grid">
+                {rows.map((it) => (
+                  <div className="script-card panel" key={it.path}>
+                    <div className="script-top">
+                      <span className="script-ava" aria-hidden="true">{it.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <b>{it.name}</b>
+                        <span className="muted small">{it.tags.slice(0, 3).join(', ') || (it.kind === 'vm' ? 'virtual machine' : 'container')}</span>
+                      </div>
+                      <KindBadge type={it.kind === 'vm' ? 'qemu' : 'lxc'} />
+                    </div>
+                    <div className="script-meta">{size(it) || 'The installer picks the size'}{osOf(it) ? ` · ${osOf(it)}` : ''}</div>
+                    <div className="page-actions">
+                      <Btn sm kind="primary" onClick={() => deploy(it)}>Deploy</Btn>
+                      {it.website && <a className="btn sm" href={it.website} target="_blank" rel="noreferrer noopener">About {it.name.length > 16 ? 'it' : it.name}</a>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Loading>
+          <p className="muted small" style={{ marginTop: 18 }}>Scripts come from github.com/{d.repo || 'community-scripts/ProxmoxVE'} (MIT license). Tandem is not affiliated with that project.{d.fetchedAt ? ` List read ${new Date(d.fetchedAt).toLocaleString()}.` : ''}</p>
+        </>
+      )}
+    </Page>
+  );
+}

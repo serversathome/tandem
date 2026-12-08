@@ -738,9 +738,9 @@ table.t tr.row-file td.name { font-weight: 400; color: var(--ink-2); }
 
 /* ---------- Terminal ---------- */
 .term { margin-top: 10px; }
-.term-status { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
-.term-status.open { color: var(--good); }
-.term-status.error { color: var(--bad); }
+.tty-status { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+.tty-status.open { color: var(--good); }
+.tty-status.error { color: var(--bad); }
 .term-box { height: min(60vh, 560px); padding: 10px 8px 6px 12px; background: #0e0d0c; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); overflow: hidden; }
 .term-box .xterm, .term-box .xterm-viewport { height: 100% !important; }
 dialog.dlg.wide { width: min(1040px, calc(100vw - 32px)); }
@@ -1294,3 +1294,19 @@ button.bay:hover { border-color: var(--accent); transform: translateY(-1px); }
 }
 
 @media (max-width: 620px) { .host .rings { flex-wrap: wrap; } }
+
+
+/* ---------- Script library ---------- */
+.tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.chip { all: unset; cursor: pointer; font-size: 12.500px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--glass-border); background: var(--glass-soft); color: var(--ink-2); }
+.chip:hover { border-color: var(--rule-strong); }
+.chip.on { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.script-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.script-card { display: grid; gap: 10px; align-content: start; padding: 14px 16px; }
+.script-card + .script-card { margin-top: 0; }
+.script-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 11px; align-items: center; }
+.script-top b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.script-ava { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--on-accent); background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+.script-meta { font-size: 12.500px; color: var(--muted); min-height: 18px; }
+:root[data-skin]:not([data-skin='glass']) .chip, :root[data-skin]:not([data-skin='glass']) .script-ava { border-radius: var(--radius-sm); }
