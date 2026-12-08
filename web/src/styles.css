@@ -1546,3 +1546,6 @@ a.nav-head { text-decoration: none; color: inherit; }
 .acl-row span { overflow-wrap: anywhere; }
 .acl-row select { width: 100%; }
 @media (max-width: 520px) { .acl-row { grid-template-columns: minmax(0, 1fr); padding: 8px 10px; gap: 6px; } }
+
+/* a stopped guest has no gauges: let its facts use the freed width */
+@media (min-width: 1081px) { .guest-top.stopped { grid-template-columns: auto minmax(0, 1fr); } }

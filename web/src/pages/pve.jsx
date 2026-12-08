@@ -451,7 +451,7 @@ function GuestSummary({ g, cfg, base, reload }) {
   ].filter((x) => x && x[1] != null && x[1] !== '');
   return (
     <>
-      <div className="panel guest-top" style={{ marginBottom: 16 }}>
+      <div className={`panel guest-top ${running ? '' : 'stopped'}`} style={{ marginBottom: 16 }}>
         <div className="guest-state">
           <KindBadge type={g.type} />
           <Status tone={guestTone(g)}>{guestWord(g)}</Status>
