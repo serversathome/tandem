@@ -11,6 +11,7 @@ import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
 import { KindBadge } from './pve.jsx';
 import { ataRows, nvmeRows, smartIssues, statRows } from '../smart.js';
+import { CopyDataset } from './transfer.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
 
@@ -765,10 +766,13 @@ function ShareTags({ d, shares }) {
 export function Datasets() {
   const { tn, pve, docker } = useApi();
   const ui = useUI();
+  const status = useContext(StatusCtx);
+  const others = (status.servers || []).filter((x) => x.kind === 'tn' && !x.problem && status.curTn && x.id !== status.curTn.id);
+  const copyAway = (d) => ui.custom((close) => <CopyDataset dataset={d} from={status.curTn} others={others} close={close} />).then(() => st.reload());
   const [showInternal, setShowInternal] = useState(false);
   const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
   const rows = (st.data || []).filter((d) => showInternal || !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
-  const sh = useLive(allShares, [], 30000);
+  const sh = useLive(() => allShares(tn), [], 30000);
   const shares = sh.data || [];
 
   // Plain folders are loaded only when their parent is opened. `counts` says how
@@ -922,6 +926,7 @@ export function Datasets() {
           { label: 'Take snapshot', onClick: () => snapshot(r.d) },
           r.d.type !== 'VOLUME' && { label: 'New dataset inside', onClick: () => create(r.d) },
           r.mount && { label: 'New folder inside', onClick: () => addFolder(r.mount) },
+          others.length > 0 && { label: 'Copy to another server', onClick: () => copyAway(r.d) },
           r.d.id.includes('/') && '-',
           r.d.id.includes('/') && { label: 'Delete dataset', danger: true, onClick: () => remove(r.d) },
         ]

@@ -62,3 +62,15 @@ export async function serverAction(action, server, id) {
   if (!r.ok) throw new Error(j.error || 'Request failed');
   return j.data;
 }
+
+// Copy something from one server to another. action: 'dataset'.
+export async function transferAction(action, body) {
+  const r = await fetch('/api/transfer', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-tandem': '1' },
+    body: JSON.stringify({ action, ...body }),
+  });
+  const j = await r.json().catch(() => ({ error: r.statusText || 'Request failed' }));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j.data;
+}

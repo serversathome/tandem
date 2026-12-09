@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { makeServers } from './servers.js';
+import { makeTransfer } from './transfer.js';
 import { makeMock } from './mock.js';
 import { dockerTarget, makeDocker } from './docker.js';
 import { makeVersionCheck } from './version.js';
@@ -38,6 +39,7 @@ if (config.demo) {
 }
 // Every Proxmox and TrueNAS that Tandem manages. Added in the web interface.
 const servers = makeServers({ dataDir: config.dataDir, demo: config.demo, mock, mock2: config.demo ? makeMock({ second: true }) : null, localDocker: docker });
+const transfer = makeTransfer({ servers, demo: config.demo });
 
 // TrueNAS methods that only read. Used when READ_ONLY=true.
 const TN_READ = /(^tandem\.(?!smarttest))|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions|listdir|stat|getacl|attachments)$)|(_choices$)/;
@@ -207,6 +209,31 @@ async function handleCall(req, res) {
   }
 }
 
+// Copy things from one server to another (see transfer.js).
+async function handleTransfer(req, res) {
+  if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
+    return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  }
+  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+  const what = String(body.action || '');
+  if (!Object.prototype.hasOwnProperty.call(transfer, what)) return send(res, 400, { error: 'Unknown action' });
+  const label = `${what} ${body.dataset || ''} -> ${body.target || ''}`;
+  try {
+    const data = await transfer[what](body);
+    audit(req, 'transfer', label, 'ok');
+    return send(res, 200, { data });
+  } catch (e) {
+    audit(req, 'transfer', label, 'failed: ' + e.message);
+    return send(res, 422, { error: e.message || 'That did not work' });
+  }
+}
+
 // Add, test, change and remove servers. Secrets go in and never come back out.
 async function handleServers(req, res) {
   if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
@@ -297,6 +324,7 @@ const server = http.createServer((req, res) => {
   }
   if (pathname === '/api/call' && req.method === 'POST') return handleCall(req, res);
   if (pathname === '/api/servers' && req.method === 'POST') return handleServers(req, res);
+  if (pathname === '/api/transfer' && req.method === 'POST') return handleTransfer(req, res);
   if (pathname.startsWith('/api/')) return send(res, 404, { error: 'Not found' });
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
   serveStatic(req, res, pathname);

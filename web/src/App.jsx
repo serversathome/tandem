@@ -225,7 +225,7 @@ function ServerChips({ kind, status }) {
     <div className="seg server-seg" role="group" aria-label="Servers to show">
       <button type="button" aria-pressed={isAll} onClick={() => status.select(kind, 'all')} title="Show every server together">All</button>
       {every.map((c) => (
-        <button key={c.id} type="button" aria-pressed={!isAll && shown.some((x) => x.id === c.id)} onClick={() => status.toggle(kind, c.id)} title={isAll ? `Show only ${c.name}` : `Add or remove ${c.name}`}>{c.name}</button>
+        <button key={c.id} type="button" aria-pressed={!isAll && shown.some((x) => x.id === c.id)} onClick={() => status.toggle(kind, c.id)} title={isAll || every.length === 2 ? `Show only ${c.name}` : `Add or remove ${c.name}`}>{c.name}</button>
       ))}
     </div>
   );
@@ -322,7 +322,8 @@ export default function App() {
   const toggle = (kind, id) => {
     const every = of(kind);
     const now = shownOf(kind).map((x) => x.id);
-    if (now.length === every.length) return select(kind, id);
+    // With just two servers a name always means "only this one"; All is its own button.
+    if (now.length === every.length || every.length === 2) return select(kind, id);
     let next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
     if (!next.length) return undefined;
     next = every.map((x) => x.id).filter((x) => next.includes(x));

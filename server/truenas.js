@@ -13,6 +13,7 @@ const LONG_JOBS = new Set([
   'pool.scrub.scrub',
   'zpool.scrub.run',
   'replication.run',
+  'replication.run_onetime',
   'cloudsync.sync',
   'app.start',
   'app.stop',
