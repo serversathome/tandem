@@ -1850,6 +1850,18 @@ export function System() {
   const lastH = h[h.length - 1] || {};
   const i = info.data;
   const newV = upd.data && upd.data.status && upd.data.status.new_version;
+  // "Check again" asks TrueNAS to look at the update server right now, and says what it found.
+  const [checking, setChecking] = useState(false);
+  const checkNow = async () => {
+    setChecking(true);
+    const r = await tn('update.status').catch((e) => ({ code: 'ERROR', error: { reason: e.message } }));
+    await upd.reload();
+    setChecking(false);
+    const found = r && r.status && r.status.new_version;
+    if (!r || r.code === 'ERROR') ui.toast(`TrueNAS could not check for updates${r && r.error && r.error.reason ? `: ${r.error.reason}` : ''}`, 'bad');
+    else if (found) ui.toast(`Checked just now: version ${found.version} is available.`);
+    else ui.toast('Checked just now: you are up to date.');
+  };
 
   const status = useContext(StatusCtx);
   const prof = useLive(async () => {
@@ -1962,7 +1974,7 @@ export function System() {
           />
         )}
       </Loading>
-      <Section title="Updates" hint="Installing an update downloads it, applies it and restarts TrueNAS. Your data and settings are kept, and the previous version stays available as a boot environment you can go back to." actions={<Btn onClick={upd.reload}>Check again</Btn>}>
+      <Section title="Updates" hint="Installing an update downloads it, applies it and restarts TrueNAS. Your data and settings are kept, and the previous version stays available as a boot environment you can go back to." actions={<Btn onClick={checkNow} disabled={checking}>{checking ? 'Checking…' : 'Check again'}</Btn>}>
         <Loading state={upd}>
           {updJob ? (
             <div className="panel">
