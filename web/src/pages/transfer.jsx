@@ -133,7 +133,7 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
                 </F>
               )}
               <F label={backup ? 'Back up to' : move ? 'Move to' : 'Copy to'}>
-                <Sel value={to} onChange={setTo} options={places.map((x) => [x.id, x.id === from.id ? `${x.name} (this server)` : x.name])} />
+                <Sel value={to} onChange={setTo} options={[[from.id, `Another pool on ${from.name} (same server)`], ...others.map((x) => [x.id, `${x.name} (another server)`])]} />
               </F>
               <F label="Put it inside" help={free != null ? `${bytes(free)} free there` : 'A pool or dataset to keep it in'}>
                 {parents ? <Sel value={parent} onChange={setParent} options={parents.map((d) => [d.id, d.id])} /> : <select disabled><option>Loading…</option></select>}
@@ -496,7 +496,7 @@ export function CopyFolder({ path, from, others, close }) {
           <>
             <p className="muted" style={{ marginTop: 0 }}>Copies this folder and everything in it. The two servers send the files directly to each other; the original stays where it is.</p>
             <div className="wiz-grid">
-              <F label="Copy to"><Sel value={to} onChange={setTo} options={places.map((x) => [x.id, x.id === from.id ? `${x.name} (this server)` : x.name])} /></F>
+              <F label="Copy to"><Sel value={to} onChange={setTo} options={[[from.id, `Another pool on ${from.name} (same server)`], ...others.map((x) => [x.id, `${x.name} (another server)`])]} /></F>
               <F label="Put it inside" help={room && room.available ? `${bytes(room.available.parsed)} free there` : 'A dataset on that server'}>
                 {parents ? <Sel value={parent} onChange={setParent} options={parents.map((d) => [d.id, d.id])} /> : <select disabled><option>Loading…</option></select>}
               </F>
