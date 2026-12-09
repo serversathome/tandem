@@ -244,5 +244,20 @@ export function makeTransfer({ servers, demo }) {
     return { done: !running, job: running ? r.job : null, runOn: runner.spec.id, task: running ? task.id : null, mode, target, from: src.spec.name, to: dst.spec.name, ownedBy };
   }
 
-  return { dataset, backup, guest, folder };
+  // Pull newer images for the compose stack a container belongs to, and recreate what changed.
+  async function compose({ server, id }) {
+    if (demo) return { log: 'Pulling\nfake/image Pulled\nContainer recreated\n(this is the demo: nothing was really updated)' };
+    const hit = pick(server);
+    const docker = servers.docker(String(server));
+    if (!docker) throw new Error('Docker is not reachable on that server.');
+    const c = await docker.ops.inspect({ id: String(id || '') });
+    const labels = (c && c.Config && c.Config.Labels) || {};
+    const project = labels['com.docker.compose.project'];
+    const dir = labels['com.docker.compose.project.working_dir'];
+    const files = String(labels['com.docker.compose.project.config_files'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (!project || !dir || !files.length) throw new Error('That container was not started from a compose file, so there is nothing for Tandem to pull and recreate it from.');
+    return hit.client.composeUpdate({ project, dir, files });
+  }
+
+  return { dataset, backup, guest, folder, compose };
 }

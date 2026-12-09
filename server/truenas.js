@@ -439,6 +439,76 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     });
   }
 
+  // ---- files in and out ----
+  // Hand a file to the browser: TrueNAS gives a one-time link, and the bytes are passed
+  // straight through without being held in memory.
+  async function fileOut(filePath) {
+    if (!ready) await connect();
+    else await ready;
+    const got = await raw('core.download', ['filesystem.get', [filePath], filePath.split('/').pop() || 'file']);
+    const link = Array.isArray(got) ? got[1] : null;
+    if (!link) throw new Error('TrueNAS did not offer the file.');
+    return new Promise((resolve, reject) => {
+      const req = https.get({ host: base.hostname, port: base.port || 443, path: link, rejectUnauthorized: verifyTls }, (res) => {
+        if (res.statusCode !== 200) { res.resume(); return reject(new Error(`TrueNAS answered ${res.statusCode} for that file.`)); }
+        resolve(res);
+      });
+      req.on('error', reject);
+    });
+  }
+  // Put a file into a folder. It ends up owned by whoever owns that folder, so it fits in
+  // with what is already there (and on datasets with access lists it inherits the folder's).
+  async function fileIn(dir, name, stream) {
+    if (!ready) await connect();
+    else await ready;
+    const target = `${dir.replace(/\/+$/, '')}/${name}`;
+    const parent = await raw('filesystem.stat', [dir]);
+    const boundary = `----tandem${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+    const head = `--${boundary}\r\nContent-Disposition: form-data; name="data"\r\n\r\n${JSON.stringify({ method: 'filesystem.put', params: [target, { mode: null }] })}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="upload"\r\nContent-Type: application/octet-stream\r\n\r\n`;
+    const job = await new Promise((resolve, reject) => {
+      const req = https.request({ host: base.hostname, port: base.port || 443, path: '/_upload', method: 'POST', rejectUnauthorized: verifyTls, headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'Transfer-Encoding': 'chunked' } }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          if (res.statusCode !== 200) return reject(new Error(`TrueNAS refused the upload (${res.statusCode}): ${text.slice(0, 200)}`));
+          try {
+            resolve(JSON.parse(text).job_id);
+          } catch {
+            reject(new Error('TrueNAS gave an answer to the upload that Tandem did not understand.'));
+          }
+        });
+      });
+      req.on('error', reject);
+      req.write(head);
+      stream.on('error', (e) => req.destroy(e));
+      stream.on('end', () => req.end(`\r\n--${boundary}--\r\n`));
+      stream.pipe(req, { end: false });
+    });
+    await waitJob('filesystem.put', job, 6 * 3600000);
+    if (parent && parent.uid != null) await raw('filesystem.chown', [{ path: target, uid: parent.uid, gid: parent.gid, options: {} }]).then((j) => (typeof j === 'number' ? waitJob('filesystem.chown', j, 60000) : j)).catch(() => {});
+    return { path: target, uid: parent && parent.uid, gid: parent && parent.gid };
+  }
+
+  // ---- update a compose stack ----
+  // Pull newer images for one compose project and recreate what changed, with the stack's
+  // own compose files, the way you would by hand on the server. Fixed command, checked paths.
+  async function composeUpdate({ project, dir, files }) {
+    const okPath = (p) => /^\/[A-Za-z0-9_.@:+\-/ ]{1,300}$/.test(p) && !p.includes('..');
+    if (!/^[a-z0-9][a-z0-9_-]{0,80}$/.test(project) || !okPath(dir) || !files.length || !files.every(okPath)) throw new Error('That stack has names Tandem will not put on a command line.');
+    if (!ready) await connect();
+    else await ready;
+    const q = (x) => `'${x}'`;
+    const dc = `docker compose -p ${q(project)} --project-directory ${q(dir)} ${files.map((f) => `-f ${q(f)}`).join(' ')}`;
+    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; { if [ ! -f ${q(files[0])} ]; then echo "TANDEM_NOFILE"; else S ${dc} pull 2>&1 && S ${dc} up -d 2>&1; echo "TANDEM_RC=$?"; fi; } | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
+    const out = shellOutput(await runShell(cmd, 20 * 60000)).toString('utf8');
+    if (out.includes('TANDEM_NOFILE')) throw new Error(`The compose file ${files[0]} is not on this server at that path. If the stack is managed by an app that keeps its files inside its own container, update it from that app.`);
+    const rc = /TANDEM_RC=(\d+)/.exec(out);
+    const log = out.replace(/TANDEM_RC=\d+\s*$/, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n|\r/).filter((l) => l.trim()).slice(-40).join('\n');
+    if (!rc || rc[1] !== '0') throw Object.assign(new Error(`Compose reported a problem:\n${log.split('\n').slice(-6).join('\n')}`), { log });
+    return { log };
+  }
+
   // Drop the connection for good (the server was removed or its details changed).
   function close() {
     try {
@@ -448,5 +518,5 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     ready = null;
   }
 
-  return { call, close, download, docker: { request: dockerRequest, allStats: dockerAllStats } };
+  return { call, close, download, fileOut, fileIn, composeUpdate, docker: { request: dockerRequest, allStats: dockerAllStats } };
 }

@@ -16,6 +16,8 @@ export const config = {
   // Public demo: start over with fresh sample data every N minutes (0 = never).
   demoResetMinutes: Math.max(0, Number(env.DEMO_RESET_MINUTES) || 0),
   scriptIcons: bool(env.SCRIPT_ICONS, true),
+  // Downloading and uploading files through the file browser.
+  fileTransfer: bool(env.FILE_TRANSFER, true),
   allowedHosts: (env.ALLOWED_HOSTS || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())

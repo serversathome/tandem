@@ -14,7 +14,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.15.0';
+const VERSION = '0.16.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -211,6 +211,51 @@ async function handleCall(req, res) {
   }
 }
 
+// Files in and out of a TrueNAS, for the file browser.
+const FILE_PATH = /^\/mnt\/[^\0]{1,1000}$/;
+async function handleFileGet(req, res, q) {
+  if (!config.fileTransfer) return send(res, 403, 'File download is switched off (FILE_TRANSFER=false).');
+  const hit = servers.pick('tn', q.get('server') || '');
+  const p = q.get('path') || '';
+  if (!hit || !hit.client || !q.get('server')) return send(res, 404, 'That TrueNAS is not connected.');
+  if (!FILE_PATH.test(p) || p.split('/').includes('..')) return send(res, 400, 'Bad path');
+  if (config.demo) return send(res, 200, 'This is the demo: there is no real file behind this name.\n', { 'Content-Disposition': 'attachment; filename="demo.txt"' });
+  try {
+    const up = await hit.client.fileOut(p);
+    const name = p.split('/').pop().replace(/[\r\n"]/g, '_');
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${encodeURIComponent(name)}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      ...(up.headers['content-length'] ? { 'Content-Length': up.headers['content-length'] } : {}),
+      'X-Content-Type-Options': 'nosniff',
+    });
+    audit(req, `truenas ${hit.spec.name}`, `download ${p}`, 'ok');
+    up.pipe(res);
+    up.on('error', () => res.destroy());
+  } catch (e) {
+    send(res, 502, e.message || 'Could not fetch that file');
+  }
+}
+async function handleFilePut(req, res, q) {
+  if (req.headers['x-tandem'] !== '1' || !sameOrigin(req)) return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  if (!config.fileTransfer) return send(res, 403, { error: 'File upload is switched off (FILE_TRANSFER=false).' });
+  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  const hit = servers.pick('tn', q.get('server') || '');
+  const dir = q.get('dir') || '';
+  const name = q.get('name') || '';
+  if (!hit || !hit.client || !q.get('server')) return send(res, 404, { error: 'That TrueNAS is not connected.' });
+  if (!FILE_PATH.test(dir) || dir.split('/').includes('..') || !name || name === '.' || name === '..' || /[/\0]/.test(name) || name.length > 255) return send(res, 400, { error: 'Bad file or folder name' });
+  if (config.demo) { req.resume(); return req.on('end', () => send(res, 200, { data: { path: `${dir}/${name}`, demo: true } })); }
+  try {
+    const data = await hit.client.fileIn(dir, name, req);
+    audit(req, `truenas ${hit.spec.name}`, `upload ${dir}/${name}`, 'ok');
+    send(res, 200, { data });
+  } catch (e) {
+    audit(req, `truenas ${hit.spec.name}`, `upload ${dir}/${name}`, 'failed: ' + e.message);
+    send(res, 502, { error: e.message || 'The upload failed' });
+  }
+}
+
 // Update several servers in a row (see fleet.js).
 async function handleFleet(req, res) {
   if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
@@ -252,7 +297,7 @@ async function handleTransfer(req, res) {
   }
   const what = String(body.action || '');
   if (!Object.prototype.hasOwnProperty.call(transfer, what)) return send(res, 400, { error: 'Unknown action' });
-  const label = what === 'folder' ? `folder ${body.path || ''} -> ${body.target || ''}` : what === 'guest' ? `migrate ${body.kind} ${body.vmid} -> ${body.to || body.targetNode || ''}` : `${what} ${body.dataset || ''} -> ${body.target || ''}`;
+  const label = what === 'compose' ? `update compose stack of ${String(body.id || '').slice(0, 12)} on ${body.server || ''}` : what === 'folder' ? `folder ${body.path || ''} -> ${body.target || ''}` : what === 'guest' ? `migrate ${body.kind} ${body.vmid} -> ${body.to || body.targetNode || ''}` : `${what} ${body.dataset || ''} -> ${body.target || ''}`;
   try {
     const data = await transfer[what](body);
     audit(req, 'transfer', label, 'ok');
@@ -340,6 +385,7 @@ const server = http.createServer((req, res) => {
       demo: config.demo,
       demoResetAt,
       readOnly: config.readOnly,
+      fileTransfer: config.fileTransfer,
       sessions: shellSessions(),
       shell: (config.shell || config.demo) && !config.readOnly,
       servers: servers.list(),
@@ -358,6 +404,8 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/servers' && req.method === 'POST') return handleServers(req, res);
   if (pathname === '/api/transfer' && req.method === 'POST') return handleTransfer(req, res);
   if (pathname === '/api/fleet' && req.method === 'POST') return handleFleet(req, res);
+  if (pathname === '/api/file' && req.method === 'GET') return handleFileGet(req, res, new URL(req.url, 'http://x').searchParams);
+  if (pathname === '/api/file' && req.method === 'POST') return handleFilePut(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname.startsWith('/api/')) return send(res, 404, { error: 'Not found' });
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
   serveStatic(req, res, pathname);

@@ -1090,6 +1090,30 @@ export function Files({ path }) {
   const addDs = async (d) => {
     if (await newDataset(ui, d.id)) { st.reload(); dss.reload(); }
   };
+  // Files out and in. A download is handed over by the browser itself; an upload goes into
+  // the folder being looked at and takes that folder's owner, so it fits in with the rest.
+  const canMove = status.fileTransfer !== false && status.curTn;
+  const download = (e) => { window.location.href = `/api/file?server=${encodeURIComponent(status.curTn.id)}&path=${encodeURIComponent(e.path)}`; };
+  const picker = React.useRef(null);
+  const [sending, setSending] = useState('');
+  const upload = async (files) => {
+    let done = 0;
+    for (const f of files) {
+      setSending(`Uploading ${f.name} (${done + 1} of ${files.length})…`);
+      try {
+        const r = await fetch(`/api/file?server=${encodeURIComponent(status.curTn.id)}&dir=${encodeURIComponent(here)}&name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'x-tandem': '1', 'content-type': 'application/octet-stream' }, body: f });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'The upload failed');
+        done += 1;
+      } catch (err) {
+        ui.toast(`${f.name}: ${err.message}`, 'bad');
+      }
+    }
+    setSending('');
+    if (done) ui.toast(`${done} file${done === 1 ? '' : 's'} uploaded. ${done === 1 ? 'It has' : 'They have'} the same owner as this folder.`);
+    st.reload();
+  };
+
   const menuFor = (e) =>
     e.type === 'DIRECTORY'
       ? [
@@ -1099,7 +1123,10 @@ export function Files({ path }) {
           dsAt(e.path) && { label: 'New dataset inside', onClick: () => addDs(dsAt(e.path)) },
           e.is_mountpoint && { label: 'See snapshots of this dataset', onClick: () => (window.location.hash = `/tn/snapshots/${e.path.replace(/^\/mnt\//, '')}`) },
         ]
-      : [{ label: 'Copy its path', onClick: async () => ((await copyText(e.path)) ? ui.toast('Path copied') : ui.toast('Could not copy the path.', 'bad')) }];
+      : [
+          canMove && { label: 'Download', onClick: () => download(e) },
+          { label: 'Copy its path', onClick: async () => ((await copyText(e.path)) ? ui.toast('Path copied') : ui.toast('Could not copy the path.', 'bad')) },
+        ];
   return (
     <Page
       scope="tn"
@@ -1109,6 +1136,12 @@ export function Files({ path }) {
       actions={!atRoot && (
         <>
           <Btn kind="primary" onClick={add}>New folder here</Btn>
+          {canMove && !status.readOnly && (
+            <>
+              <input ref={picker} type="file" multiple style={{ display: 'none' }} onChange={(e) => { const list = [...e.target.files]; e.target.value = ''; if (list.length) upload(list); }} />
+              <Btn disabled={!!sending} onClick={() => picker.current && picker.current.click()} title="Uploaded files take the owner of this folder">{sending || 'Upload files'}</Btn>
+            </>
+          )}
           {hereDs ? <Btn onClick={() => addDs(hereDs)}>New dataset here</Btn> : <button type="button" className="btn" disabled title="A dataset can only be created directly inside another dataset. This is an ordinary folder.">New dataset here</button>}
         </>
       )}

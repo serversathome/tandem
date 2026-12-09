@@ -1,5 +1,5 @@
 import React, { useContext, useState } from 'react';
-import { docker, tn } from '../api.js';
+import { docker, tn, transferAction } from '../api.js';
 import { snap, useApi } from '../scope.jsx';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
@@ -123,6 +123,25 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, o
     await ui.act(() => tn(start ? 'app.start' : 'app.stop', app.name), `${title} ${start ? 'starting' : 'stopping'}`);
     setTimeout(reload, 1500);
   };
+  // A compose stack: pull newer images and recreate what changed, with its own compose file.
+  const [pulling, setPulling] = useState(false);
+  const pullImages = async () => {
+    const ok = await ui.confirm({
+      title: `Update the images of ${title}?`,
+      body: 'Tandem runs this stack\'s own compose file on the server: it pulls newer images and recreates only the containers whose image changed. Those containers restart; data in their folders and volumes is kept.',
+      action: 'Update images',
+    });
+    if (!ok) return;
+    setPulling(true);
+    try {
+      const r = await transferAction('compose', { server: status.curTn ? status.curTn.id : '', id: items[0].Id });
+      ui.view({ title: `${title}: images updated`, content: <pre className="task-tail" style={{ maxHeight: '50vh' }}>{r.log || 'Done.'}</pre> });
+    } catch (e) {
+      ui.view({ title: `${title}: the update did not finish`, content: <pre className="task-tail" style={{ maxHeight: '50vh' }}>{e.message}</pre> });
+    }
+    setPulling(false);
+    reload();
+  };
   // Update a catalog app to the newest version in the TrueNAS catalog.
   // TrueNAS refuses to update an app that is stopped.
   const canUpgrade = !!app && app.state !== 'STOPPED' && app.state !== 'CRASHED';
@@ -190,6 +209,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, o
           ) : (
             <>
               {!plain && running.length < items.length && <Btn sm kind="primary" onClick={() => all('start', items.filter((c) => c.State !== 'running'), 'Start')}>Start all</Btn>}
+              {!plain && items.length > 0 && <Btn sm disabled={pulling} onClick={pullImages} title="Pull newer images for this stack and recreate the containers that changed">{pulling ? 'Updating…' : 'Update images'}</Btn>}
               {!plain && running.length > 0 && <Btn sm onClick={() => all('restart', running, 'Restart')}>Restart all</Btn>}
               {!plain && running.length > 0 && <Btn sm kind="danger" onClick={() => all('stop', running, 'Stop')}>Stop all</Btn>}
             </>
