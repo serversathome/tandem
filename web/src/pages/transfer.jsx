@@ -501,7 +501,10 @@ export function CopyFolder({ path, from, others, close }) {
             <Meter label={(job && job.progress && job.progress.description) || 'Copying'} value={pct} text={pct ? `${Math.round(pct)}%` : ''} />
           </>
         ) : phase === 'done' ? (
-          <div className="banner good"><strong>Copied.</strong> The folder is now also on {dest.name} at <b>{target}</b>.</div>
+          <>
+            <div className="banner good"><strong>Copied.</strong> The folder is now also on {dest.name} at <b>{target}</b>.</div>
+            {run && run.ownedBy && <p className="muted">On {dest.name} the copied files belong to the user <b>{run.ownedBy}</b>, because that is the user the two servers connect as. Change the owner there if you need the original owners back.</p>}
+          </>
         ) : (
           <div className="banner bad"><strong>The copy did not finish.</strong> {error}</div>
         )}

@@ -216,15 +216,24 @@ export function makeTransfer({ servers, demo }) {
     const { mode, cred } = await connect(src, dst);
     const runner = mode === 'PUSH' ? src : dst;
     const far = mode === 'PUSH' ? dst : src;
-    // rsync copies the folder's contents into the target folder
+    // The folder has to exist on the receiving side. When the sending server writes into it
+    // as an ordinary (non-root) user, that user must own it, or it could not write there.
+    const farUser = far.spec.username || 'root';
+    await dst.client.call('filesystem.mkdir', [{ path: target }]).catch(() => {});
+    let ownedBy = null;
+    if (mode === 'PUSH' && farUser !== 'root') {
+      await dst.client.call('filesystem.chown', [{ path: target, user: farUser, options: {} }]);
+      ownedBy = farUser;
+    }
+    // rsync copies the folder's contents into the target folder. It runs as root on the
+    // server doing the work, so every file can be read (or, when fetching, written as it was).
     const task = await runner.client.call('rsynctask.create', [{
       path: `${mode === 'PUSH' ? source : target}/`, remotepath: `${mode === 'PUSH' ? target : source}/`, direction: mode, mode: 'SSH', ssh_credentials: cred,
-      user: runner.spec.username || 'root', desc: `Tandem copy: ${source} to ${dst.spec.name}`, recursive: true, archive: true, times: true, compress: true,
+      user: 'root', desc: `Tandem copy: ${source} to ${dst.spec.name}`, recursive: true, archive: ownedBy == null, times: true, compress: true,
       delete: false, enabled: false, validate_rpath: false,
     }]);
     let r;
     try {
-      if (mode === 'PULL') await dst.client.call('filesystem.mkdir', [target]).catch(() => {});
       r = await runner.client.call('rsynctask.run', [task.id]);
     } catch (e) {
       await runner.client.call('rsynctask.delete', [task.id]).catch(() => {});
@@ -232,7 +241,7 @@ export function makeTransfer({ servers, demo }) {
     }
     const running = r && r.tandem_job_running;
     if (!running) await runner.client.call('rsynctask.delete', [task.id]).catch(() => {});
-    return { done: !running, job: running ? r.job : null, runOn: runner.spec.id, task: running ? task.id : null, mode, target, from: src.spec.name, to: dst.spec.name, far: far.spec.name };
+    return { done: !running, job: running ? r.job : null, runOn: runner.spec.id, task: running ? task.id : null, mode, target, from: src.spec.name, to: dst.spec.name, ownedBy };
   }
 
   return { dataset, backup, guest, folder };
