@@ -167,7 +167,7 @@ export function Fleet() {
             empty="No servers yet"
             cols={[
               { key: 'server', head: 'Server', sort: (r) => r.s.name, cell: (r) => <Tag s={r.s} /> },
-              { key: 'kind', head: 'Kind', sort: (r) => r.s.kind, cell: (r) => (r.s.kind === 'pve' ? `Proxmox${r.data && r.data.nodes > 1 ? ` (${r.data.nodes} nodes)` : ''}` : 'TrueNAS') },
+              { key: 'kind', head: 'Kind', sort: (r) => r.s.kind, cell: (r) => <span style={{ whiteSpace: 'nowrap' }}>{r.s.kind === 'pve' ? `Proxmox${r.data && r.data.nodes > 1 ? ` (${r.data.nodes} nodes)` : ''}` : 'TrueNAS'}</span> },
               { key: 'version', head: 'Version', cls: 'mono', sort: (r) => (r.data ? r.data.version : ''), cell: (r) => (r.data ? r.data.version : '-') },
               {
                 key: 'upd', head: 'System update', sort: (r) => (r.error ? -1 : r.s.kind === 'pve' ? (r.data.packages || 0) + (r.data.restart.length ? 0.5 : 0) : r.data.next ? 1 : 0),

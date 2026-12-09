@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { walk, writeZip } from './zip.js';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
@@ -14,7 +15,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.19.1';
+const VERSION = '0.20.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -220,6 +221,33 @@ async function handleFileGet(req, res, q) {
   if (!hit || !hit.client || !q.get('server')) return send(res, 404, 'That TrueNAS is not connected.');
   if (!FILE_PATH.test(p) || p.split('/').includes('..')) return send(res, 400, 'Bad path');
   if (config.demo) return send(res, 200, 'This is the demo: there is no real file behind this name.\n', { 'Content-Disposition': 'attachment; filename="demo.txt"' });
+  if (q.get('zip') === '1') {
+    // A whole folder, as one zip made on the fly.
+    const top = (p.replace(/\/+$/, '').split('/').pop() || 'folder').replace(/[\r\n"]/g, '_');
+    let found;
+    try {
+      const st = await hit.client.call('filesystem.stat', [p]);
+      if (!st || st.type !== 'DIRECTORY') return send(res, 400, 'That is not a folder.');
+      found = await walk((dir) => hit.client.call('filesystem.listdir', [dir, [], { limit: 60000 }]), p.replace(/\/+$/, ''));
+    } catch (e) {
+      return send(res, 502, e.message || 'Could not read that folder');
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${encodeURIComponent(top)}.zip"; filename*=UTF-8''${encodeURIComponent(top)}.zip`,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    try {
+      const done = await writeZip({ entries: found.entries, top, open: (f) => hit.client.fileOut(f), out: res });
+      res.end();
+      audit(req, `truenas ${hit.spec.name}`, `download ${p} as a zip (${done.files} files)`, 'ok');
+    } catch (e) {
+      // The headers have gone out already, so the only honest signal left is a broken download.
+      audit(req, `truenas ${hit.spec.name}`, `download ${p} as a zip`, 'failed: ' + e.message);
+      res.destroy();
+    }
+    return;
+  }
   try {
     const up = await hit.client.fileOut(p);
     const name = p.split('/').pop().replace(/[\r\n"]/g, '_');

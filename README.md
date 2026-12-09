@@ -98,6 +98,8 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   turn, keeping your configuration files. Restarting for a new kernel is your choice.
 - **Snapshot schedules from the dataset itself**: right-click a dataset to put it on a schedule or
   change the one it has (how often, when, how long to keep).
+- **Download a whole folder as one zip** from the file browser, made on the fly without using
+  space on the server.
 - **Download and upload in the file browser**: an uploaded file takes the owner of the folder it
   lands in, so it fits in with what is already there. If a file of that name is already there,
   Tandem asks first: replace it, keep both, or skip. `FILE_TRANSFER=false` switches both off.
@@ -182,7 +184,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.19.1` | Exactly that release. Never changes |
+| `0.20.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
@@ -350,6 +352,8 @@ hand-written CSS and hand-drawn SVG charts (no UI or chart library).
 | ![Disk health](docs/screenshots/feat-smart.png) | ![New dataset with permissions](docs/screenshots/feat-newdataset.png) |
 | **New virtual machine wizard** | **A container page** |
 | ![New virtual machine wizard](docs/screenshots/feat-vmwizard.png) | ![A container page](docs/screenshots/feat-guest.png) |
+| **Back up a dataset on a schedule** | **Every setting of a replication task** |
+| ![Backup wizard](docs/screenshots/feat-backup.png) | ![Replication editor](docs/screenshots/feat-replication.png) |
 
 ### Several servers
 
@@ -359,8 +363,8 @@ hand-written CSS and hand-drawn SVG charts (no UI or chart library).
 | ![Overview with four servers](docs/screenshots/multi-overview.png) | ![All virtual machines and containers](docs/screenshots/multi-guests.png) |
 | **Every pool and disk** | **Each server's shares on one page** |
 | ![All pools and disks](docs/screenshots/multi-pools.png) | ![Shares on every TrueNAS](docs/screenshots/multi-shares.png) |
-| **The Servers page** | |
-| ![Servers](docs/screenshots/multi-servers.png) | |
+| **The Servers page** | **Health & updates: update everything from one list** |
+| ![Servers](docs/screenshots/multi-servers.png) | ![Health and updates](docs/screenshots/multi-health.png) |
 
 ### Themes
 

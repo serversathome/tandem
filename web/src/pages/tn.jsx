@@ -1130,7 +1130,7 @@ export function Files({ path }) {
   // Files out and in. A download is handed over by the browser itself; an upload goes into
   // the folder being looked at and takes that folder's owner, so it fits in with the rest.
   const canMove = status.fileTransfer !== false && status.curTn;
-  const download = (e) => { window.location.href = `/api/file?server=${encodeURIComponent(status.curTn.id)}&path=${encodeURIComponent(e.path)}`; };
+  const download = (e, zip) => { window.location.href = `/api/file?server=${encodeURIComponent(status.curTn.id)}&path=${encodeURIComponent(e.path)}${zip ? '&zip=1' : ''}`; if (zip) ui.toast(`Getting ${e.name} ready. The download starts once Tandem has looked through the folder.`); };
   const picker = React.useRef(null);
   const [sending, setSending] = useState('');
   const upload = async (picked) => {
@@ -1182,6 +1182,7 @@ export function Files({ path }) {
       ? [
           { label: 'Open', onClick: () => (window.location.href = filesHref(e.path)) },
           { label: 'New folder inside', onClick: async () => { if (await newFolder(ui, e.path)) st.reload(); } },
+          canMove && !atRoot && { label: 'Download as a zip', onClick: () => download(e, true) },
           others.length > 0 && !e.is_mountpoint && { label: 'Copy to another server', onClick: () => ui.custom((close) => <CopyFolder path={e.path} from={status.curTn} others={others} close={close} />) },
           dsAt(e.path) && { label: 'New dataset inside', onClick: () => addDs(dsAt(e.path)) },
           e.is_mountpoint && { label: 'See snapshots of this dataset', onClick: () => (window.location.hash = `/tn/snapshots/${e.path.replace(/^\/mnt\//, '')}`) },
