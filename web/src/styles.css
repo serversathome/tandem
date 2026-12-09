@@ -1772,3 +1772,9 @@ button.tag.update-tag:hover, button.tag.update-tag:focus-visible { background: v
 
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; padding: 8px 12px; border-radius: 12px; background: var(--glass-soft); border: 1px solid var(--glass-border); }
 .bulk-bar b { margin-right: 6px; }
+
+/* a choice with a tick box in front */
+.opt.check-opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; cursor: pointer; text-align: left; }
+.opt.check-opt > span > b { margin-right: 10px; }
+.opt.check-opt > span > .mono { margin-right: 10px; font-size: 12.5px; }
+.opt.check-opt > span > .tag { margin-right: 6px; }

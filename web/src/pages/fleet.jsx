@@ -1,10 +1,10 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { pveOf, tnOf } from '../api.js';
+import { fleetAction, pveOf, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago } from '../format.js';
 import { nasDependents } from '../links.js';
-import { Btn, Loading, Page, Section, Status, Table } from '../ui.jsx';
+import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
 
 const INTERNAL = /(^|\/)(\.system|\.ix-virt|ix-apps|ix-applications)(\/|$)/;
 const settle = (list, fn) => Promise.all(list.map((s) => fn(s).then((data) => ({ s, data }), (e) => ({ s, error: e.message }))));
@@ -29,7 +29,8 @@ export function Fleet() {
       const tn = tnOf(s.id);
       const [info, st, apps, deps] = await Promise.all([tn('system.info'), tn('update.status').catch(() => null), tn('app.query').catch(() => []), hosts.length ? nasDependents(s.url, tn).catch(() => []) : []]);
       const nv = st && st.status && st.status.new_version;
-      return { version: info.version, next: nv ? nv.version : null, apps: apps.filter((a) => a.upgrade_available).length, running: deps.flatMap((d) => d.guests.filter((g) => g.running).map((g) => g.name)) };
+      const live = deps.flatMap((d) => d.guests.filter((g) => g.running));
+      return { version: info.version, next: nv ? nv.version : null, apps: apps.filter((a) => a.upgrade_available).length, running: live.map((g) => g.name), guests: live };
     });
     return [...p, ...t];
   }, [], 120000);
@@ -66,13 +67,47 @@ export function Fleet() {
     return { guests, sets };
   }, [], 300000);
 
+  // An update run across several TrueNAS servers (it lives in Tandem's server, so it
+  // carries on when this page is closed).
+  const ui = useUI();
+  const runSt = useLive(() => fleetAction('status'), [], 4000);
+  const run = runSt.data || null;
+  const ready = (upd.data || []).filter((r) => r.s.kind === 'tn' && r.data && r.data.next);
+  const startAll = async () => {
+    const plan = await ui.custom((close) => <UpdateAll rows={ready} close={close} />);
+    if (!plan) return;
+    if (await ui.act(() => fleetAction('start', plan), 'Update run started')) runSt.reload();
+  };
+  const dismiss = async () => { await fleetAction('dismiss').catch(() => {}); runSt.reload(); upd.reload(); };
+  const TONE = { waiting: 'off', checking: 'warn', saving: 'warn', guests: 'warn', updating: 'warn', rebooting: 'warn', verifying: 'warn', done: 'good', skipped: 'off', failed: 'bad' };
+  const WORD = { waiting: 'Waiting its turn', checking: 'Checking', saving: 'Saving its configuration', guests: 'Shutting down machines', updating: 'Updating', rebooting: 'Restarting', verifying: 'Checking it is healthy', done: 'Done', skipped: 'Skipped', failed: 'Failed' };
+
   const week = Date.now() / 1000 - 7 * 86400;
   const bareGuests = prot.data ? prot.data.guests.flatMap((x) => (x.data || []).filter((r) => r.last < week).map((r) => ({ ...r, s: x.s }))) : [];
   const bareSets = prot.data ? prot.data.sets.flatMap((x) => (x.data || []).filter((r) => !r.snaps || !r.copy).map((r) => ({ ...r, s: x.s }))) : [];
 
   return (
     <Page title="Health & updates" lede="Every server in one list: what can be updated, what a restart would interrupt, and what has no backup.">
-      <Section title="Updates" hint="Choose a server to update it on its own page. Restart a TrueNAS only when the machines that keep their disks on it can pause." actions={<Btn onClick={upd.reload}>Check again</Btn>}>
+      {run && (
+        <Section
+          title={run.status === 'running' ? 'Updating your TrueNAS servers' : run.status === 'done' ? 'Update run finished' : 'Update run stopped'}
+          hint={run.status === 'running' ? 'One server at a time. You can close this page: the run carries on. If the server Tandem runs on is in the list it goes last, and Tandem will be unreachable for a few minutes while it restarts.' : run.status === 'done' ? 'Every server in the run was dealt with.' : 'A server failed, so the ones after it were not touched.'}
+          actions={run.status !== 'running' ? <Btn onClick={dismiss}>Dismiss</Btn> : null}
+        >
+          <Table
+            rows={run.steps}
+            rowKey={(x) => x.id}
+            sortable={false}
+            cols={[
+              { key: 'name', head: 'Server', cell: (x) => (<><span className="tag kind-tn">{x.name}</span>{x.local ? <span className="sub">Tandem runs here: last</span> : null}</>) },
+              { key: 'ver', head: 'Version', cls: 'mono', cell: (x) => (x.from ? (x.to && x.to !== x.from ? `${x.from} → ${x.to}` : x.from) : '-') },
+              { key: 'state', head: 'Status', cell: (x) => <Status tone={TONE[x.state] || 'off'}>{WORD[x.state] || x.state}</Status> },
+              { key: 'detail', head: 'Detail', cell: (x) => (<span style={{ whiteSpace: 'normal' }}>{x.detail}{x.note ? ` ${x.note}` : ''}</span>) },
+            ]}
+          />
+        </Section>
+      )}
+      <Section title="Updates" hint="Choose a server to update it on its own page. Restart a TrueNAS only when the machines that keep their disks on it can pause." actions={<>{ready.length > 0 && !(run && run.status === 'running') && <Btn kind="primary" onClick={startAll}>Update all TrueNAS ({ready.length})</Btn>}<Btn onClick={upd.reload}>Check again</Btn></>}>
         <Loading state={upd}>
           <Table
             rows={upd.data || []}
@@ -135,6 +170,59 @@ export function Fleet() {
         </Section>
       )}
     </Page>
+  );
+}
+
+/* ---------- the plan for updating several TrueNAS servers ---------- */
+function UpdateAll({ rows, close }) {
+  const [on, setOn] = useState(() => new Set(rows.map((r) => r.s.id)));
+  const [shutdown, setShutdown] = useState(false);
+  const [sure, setSure] = useState(false);
+  const flip = (id) => setOn((old) => { const n = new Set(old); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const major = (r) => String(r.data.version).split('.')[0] !== String(r.data.next).split('.')[0];
+  const chosen = rows.filter((r) => on.has(r.s.id)).sort((a, b) => (a.s.dockerVia === 'socket' ? 1 : 0) - (b.s.dockerVia === 'socket' ? 1 : 0));
+  const guests = chosen.reduce((n, r) => n + r.data.guests.length, 0);
+  const local = chosen.some((r) => r.s.dockerVia === 'socket');
+  return (
+    <>
+      <div className="dlg-body">
+        <h2>Update all TrueNAS servers</h2>
+        <p className="muted" style={{ marginTop: 0 }}>Tandem updates them one after another: it checks the pools, saves a copy of the configuration, installs the update, restarts the server and waits for it to come back healthy before starting the next. If one fails, the rest are left alone.</p>
+        <div className="opt-list">
+          {rows.map((r) => (
+            <label key={r.s.id} className={`opt check-opt ${on.has(r.s.id) ? 'on' : ''}`}>
+              <input type="checkbox" checked={on.has(r.s.id)} onChange={() => flip(r.s.id)} />
+              <span>
+                <b>{r.s.name}</b>
+                <span className="mono">{r.data.version} → {r.data.next}</span>
+                {major(r) && <span className="tag" style={{ color: 'var(--warn)', borderColor: 'var(--warn)' }}>Major upgrade</span>}
+                {r.s.dockerVia === 'socket' && <span className="tag">Tandem runs here · last</span>}
+                <span className="small muted" style={{ display: 'block' }}>{r.data.guests.length ? `${r.data.guests.length} running Proxmox machine${r.data.guests.length === 1 ? '' : 's'} keep disks here: ${r.data.guests.slice(0, 5).map((g) => g.name).join(', ')}${r.data.guests.length > 5 ? '…' : ''}` : 'No Proxmox machine depends on it'}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {guests > 0 && (
+          <div className="field" style={{ marginTop: 14 }}>
+            <label>Machines that keep their disks on these servers</label>
+            <div className="seg" role="group">
+              <button type="button" aria-pressed={!shutdown} onClick={() => setShutdown(false)}>Leave them running (they freeze during the restart)</button>
+              <button type="button" aria-pressed={shutdown} onClick={() => setShutdown(true)}>Shut them down first, start them after</button>
+            </div>
+            <div className="help">{shutdown ? 'Cleaner: each machine is shut down before its server restarts and started again once it is back.' : 'Faster and usually fine: the machines pause while their disks are away and carry on afterwards. A machine that is writing at that moment can be unhappy about it.'}</div>
+          </div>
+        )}
+        {chosen.some(major) && <div className="banner" style={{ marginTop: 12 }}><strong>This includes a major upgrade.</strong> A new major version can change how apps and virtual machines work on that server. Read its release notes first; the previous version stays available as a boot environment to go back to.</div>}
+        {local && <div className="banner" style={{ marginTop: 12 }}>The server Tandem runs on is in the list. It goes last. Tandem will be unreachable while it restarts, then shows the result here.</div>}
+        <label className="field check" style={{ marginTop: 12, display: 'block' }}>
+          <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> <span>I understand that each of these {chosen.length} server{chosen.length === 1 ? '' : 's'} will restart, and everything on it will be unavailable for a few minutes.</span>
+        </label>
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>
+        <button type="button" className="btn primary" disabled={!sure || chosen.length === 0} onClick={() => close({ shutdown, servers: chosen.map((r) => ({ id: r.s.id, from: r.data.version, to: r.data.next, guests: r.data.guests })) })}>Update {chosen.length} server{chosen.length === 1 ? '' : 's'}</button>
+      </div>
+    </>
   );
 }
 

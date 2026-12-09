@@ -169,6 +169,17 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       return via === 'shell' ? clients.get(s.id).docker : null;
     },
     dockerVia: (id) => { const s = list.find((x) => x.id === id); return s ? dockerVia(s) : null; },
+    // Save a configuration copy of one TrueNAS right now (before an update, say).
+    async copyConfigNow(id, tag) {
+      const s = list.find((x) => x.id === id && x.kind === 'tn');
+      const c = s && clients.get(s.id);
+      if (!c || !c.client) throw new Error('not connected');
+      const buf = await c.client.download('config.save', [{ secretseed: true }], 'tandem-config.tar');
+      fs.mkdirSync(copyDir(s), { recursive: true, mode: 0o700 });
+      const name = `${new Date().toISOString().slice(0, 10)}-${String(tag || 'manual').replace(/[^a-z0-9-]/gi, '')}.tar`;
+      fs.writeFileSync(path.join(copyDir(s), name), buf, { mode: 0o600 });
+      return { file: name };
+    },
     // The server of this kind with this id, or the first of that kind when no id is given.
     pick(kind, id) {
       const s = id ? list.find((x) => x.id === id && x.kind === kind) : list.find((x) => x.kind === kind);

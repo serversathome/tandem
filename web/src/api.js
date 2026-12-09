@@ -74,3 +74,15 @@ export async function transferAction(action, body) {
   if (!r.ok) throw new Error(j.error || 'Request failed');
   return j.data;
 }
+
+// Update several servers in a row. action: 'status' | 'start' | 'dismiss'.
+export async function fleetAction(action, body) {
+  const r = await fetch('/api/fleet', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-tandem': '1' },
+    body: JSON.stringify({ action, ...(body || {}) }),
+  });
+  const j = await r.json().catch(() => ({ error: r.statusText || 'Request failed' }));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j.data;
+}

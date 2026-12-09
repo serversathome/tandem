@@ -1,0 +1,217 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+// "Update all": bring several TrueNAS servers up to date, one after another.
+//
+// For each server: check its pools, save a configuration copy, optionally shut
+// down the Proxmox machines that keep their disks on it, install the update,
+// restart, wait for it to return on the new version, check the pools again,
+// and start those machines. The first server that fails stops the run.
+//
+// The run is written to the data folder after every step. The server Tandem
+// itself runs on goes last: when it restarts, Tandem goes down with it, and
+// picks the run up again when it is back.
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fatal = (msg) => Object.assign(new Error(msg), { fatal: true });
+
+export function makeFleet({ servers, dataDir, demo }) {
+  const file = path.join(dataDir, 'update-run.json');
+  let run = null;
+  let working = false;
+  if (!demo) {
+    try {
+      run = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {}
+  }
+  const save = () => {
+    if (demo) return;
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(run), { mode: 0o600 });
+    } catch {}
+  };
+  const set = (s, patch) => { Object.assign(s, patch, { at: Date.now() }); save(); };
+  const log = (s, text) => console.log(JSON.stringify({ t: new Date().toISOString(), update: s.name, step: text }));
+
+  async function guests(s, verb) {
+    for (const g of s.guests || []) {
+      const hit = servers.pick('pve', g.server);
+      if (!hit || !hit.client) continue;
+      const base = `/nodes/${g.node}/${g.type}/${g.vmid}/status`;
+      try {
+        const cur = await hit.client.request('GET', `${base}/current`);
+        if (verb === 'shutdown' && cur.status === 'running') { await hit.client.request('POST', `${base}/shutdown`, {}); g.stopped = true; }
+        if (verb === 'start' && g.stopped && cur.status !== 'running') { await hit.client.request('POST', `${base}/start`, {}); g.stopped = false; }
+      } catch (e) {
+        g.problem = e.message;
+      }
+    }
+    save();
+    if (verb !== 'shutdown') return;
+    // give them up to five minutes to stop
+    const until = Date.now() + 300000;
+    for (;;) {
+      let left = 0;
+      for (const g of (s.guests || []).filter((x) => x.stopped)) {
+        const hit = servers.pick('pve', g.server);
+        try {
+          if ((await hit.client.request('GET', `/nodes/${g.node}/${g.type}/${g.vmid}/status/current`)).status === 'running') left++;
+        } catch {}
+      }
+      if (!left || Date.now() > until) return;
+      await sleep(5000);
+    }
+  }
+
+  // Wait for a server that has gone down to answer again on a different version.
+  async function comeBack(s, tn, wentDown) {
+    const until = Date.now() + 45 * 60000;
+    let down = wentDown;
+    for (;;) {
+      await sleep(10000);
+      try {
+        const i = await tn.call('system.info');
+        if (i.version !== s.from) return i.version;
+        if (down) throw fatal(`It restarted but is still on ${s.from}. The update did not take. Look at it in TrueNAS.`);
+      } catch (e) {
+        if (e.fatal) throw e;
+        down = true;
+      }
+      if (Date.now() > until) throw fatal('It did not come back within 45 minutes. Check the server itself.');
+    }
+  }
+
+  async function finish(s, tn, version) {
+    set(s, { state: 'verifying', detail: `Back on ${version}. Checking its pools` });
+    let pools = null;
+    for (let k = 0; k < 12 && !pools; k++) {
+      pools = await tn.call('pool.query').catch(() => null);
+      if (!pools) await sleep(10000);
+    }
+    const bad = (pools || []).filter((p) => p.status !== 'ONLINE' || !p.healthy).map((p) => p.name);
+    if (run.shutdown && (s.guests || []).some((g) => g.stopped)) {
+      set(s, { detail: 'Starting its machines again' });
+      await guests(s, 'start');
+    }
+    if (!pools) throw fatal(`It is on ${version}, but its pools could not be read afterwards.`);
+    if (bad.length) throw fatal(`It is on ${version}, but pool ${bad.join(', ')} is not healthy. Look at it before going on.`);
+    set(s, { state: 'done', to: version, detail: `Now on ${version}` });
+    log(s, `done, now on ${version}`);
+  }
+
+  async function one(s) {
+    const hit = servers.pick('tn', s.id);
+    if (!hit || !hit.client) throw fatal('Tandem is not connected to it.');
+    const tn = hit.client;
+    // picking a run up after Tandem itself restarted in the middle of this server's update
+    if (s.state === 'updating' || s.state === 'rebooting') {
+      set(s, { state: 'rebooting', detail: 'Waiting for it to come back' });
+      return finish(s, tn, await comeBack(s, tn, true));
+    }
+    set(s, { state: 'checking', detail: 'Checking its pools' });
+    const pools = await tn.call('pool.query');
+    const bad = pools.filter((p) => p.status !== 'ONLINE' || !p.healthy).map((p) => p.name);
+    const busy = pools.filter((p) => p.scan && p.scan.state === 'SCANNING').map((p) => p.name);
+    if (bad.length) return set(s, { state: 'skipped', detail: `Skipped: pool ${bad.join(', ')} is not healthy. Fix that first.` });
+    if (busy.length) return set(s, { state: 'skipped', detail: `Skipped: pool ${busy.join(', ')} is being checked or rebuilt right now.` });
+    const st = await tn.call('update.status');
+    const nv = st && st.status && st.status.new_version;
+    const info = await tn.call('system.info');
+    if (!nv) return set(s, { state: 'done', from: info.version, to: info.version, detail: 'Already up to date' });
+    set(s, { from: info.version, to: nv.version, state: 'saving', detail: 'Saving a copy of its configuration' });
+    const copy = await servers.copyConfigNow(s.id, 'before-update').catch((e) => ({ problem: e.message }));
+    if (copy && copy.problem) set(s, { note: `No configuration copy was saved (${copy.problem}).` });
+    if (run.shutdown && (s.guests || []).length) {
+      set(s, { state: 'guests', detail: `Shutting down ${s.guests.length} machine${s.guests.length === 1 ? '' : 's'} that keep their disks on it` });
+      await guests(s, 'shutdown');
+    }
+    set(s, { state: 'updating', detail: 'Downloading and installing the update' });
+    log(s, `updating ${info.version} -> ${nv.version}`);
+    const r = await tn.call('update.run', [{ reboot: true }]);
+    let lost = 0;
+    if (r && r.tandem_job_running) {
+      for (;;) {
+        await sleep(5000);
+        try {
+          const j = (await tn.call('core.get_jobs', [[['id', '=', r.job]]]))[0];
+          lost = 0;
+          if (j && (j.state === 'FAILED' || j.state === 'ABORTED')) throw fatal(String(j.error || 'TrueNAS stopped the update.').trim().slice(0, 400));
+          if (j && j.state === 'SUCCESS') break;
+          if (j && j.progress) set(s, { detail: `${j.progress.description || 'Installing'}${j.progress.percent ? ` (${Math.round(j.progress.percent)}%)` : ''}` });
+        } catch (e) {
+          if (e.fatal) throw e;
+          if (++lost > 2) break; // it stopped answering: it is restarting
+        }
+      }
+    }
+    set(s, { state: 'rebooting', detail: 'Restarting' });
+    return finish(s, tn, await comeBack(s, tn, lost > 2));
+  }
+
+  async function work() {
+    if (working || !run || run.status !== 'running') return;
+    working = true;
+    try {
+      for (const s of run.steps) {
+        if (['done', 'skipped', 'failed'].includes(s.state)) continue;
+        try {
+          await one(s);
+        } catch (e) {
+          set(s, { state: 'failed', detail: e.message || 'Something went wrong' });
+          log(s, `failed: ${e.message}`);
+          run.status = 'stopped';
+          run.steps.filter((x) => x.state === 'waiting').forEach((x) => { x.detail = 'Not started, because an earlier server failed.'; });
+          save();
+          return;
+        }
+      }
+      run.status = 'done';
+      run.finishedAt = Date.now();
+      save();
+    } finally {
+      working = false;
+    }
+  }
+
+  // The demo walks through the same steps in a few seconds each.
+  async function pretend() {
+    for (const s of run.steps) {
+      for (const [state, detail, ms] of [['checking', 'Checking its pools', 1500], ['saving', 'Saving a copy of its configuration', 1500], ['updating', 'Downloading and installing the update (40%)', 2500], ['rebooting', 'Restarting', 3000], ['verifying', 'Checking its pools', 1500]]) {
+        if (!run) return;
+        Object.assign(s, { state, detail });
+        await sleep(ms);
+      }
+      Object.assign(s, { state: 'done', detail: `Now on ${s.to} (in this demo nothing was really updated)` });
+    }
+    run.status = 'done';
+  }
+
+  if (run && run.status === 'running') setTimeout(() => work().catch(() => {}), 20000).unref();
+
+  return {
+    status: () => run,
+    dismiss() {
+      if (run && run.status === 'running') throw new Error('An update run is still going.');
+      run = null;
+      if (!demo) try { fs.unlinkSync(file); } catch {}
+      return null;
+    },
+    start({ servers: picked, shutdown }) {
+      if (run && run.status === 'running') throw new Error('An update run is already going.');
+      const list = (Array.isArray(picked) ? picked : []).map((p) => {
+        const hit = servers.pick('tn', String(p.id || ''));
+        if (!hit || !p.id) throw new Error('One of those servers is not connected.');
+        const g = (Array.isArray(p.guests) ? p.guests : []).filter((x) => x && /^\d+$/.test(String(x.vmid)) && ['qemu', 'lxc'].includes(x.type) && /^[A-Za-z0-9-]+$/.test(String(x.node || '')) && x.server);
+        return { id: hit.spec.id, name: hit.spec.name, local: servers.dockerVia(hit.spec.id) === 'socket', state: 'waiting', detail: '', from: p.from || null, to: p.to || null, guests: g.map((x) => ({ server: String(x.server), node: x.node, type: x.type, vmid: Number(x.vmid), name: String(x.name || x.vmid).slice(0, 80) })) };
+      });
+      if (!list.length) throw new Error('Choose at least one server.');
+      // the server Tandem runs on goes last
+      list.sort((a, b) => (a.local ? 1 : 0) - (b.local ? 1 : 0));
+      run = { id: Date.now(), startedAt: Date.now(), status: 'running', shutdown: !!shutdown, steps: list };
+      save();
+      (demo ? pretend() : work()).catch(() => {});
+      return run;
+    },
+  };
+}

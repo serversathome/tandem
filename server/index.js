@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { makeServers } from './servers.js';
 import { makeTransfer } from './transfer.js';
+import { makeFleet } from './fleet.js';
 import { makeMock } from './mock.js';
 import { dockerTarget, makeDocker } from './docker.js';
 import { makeVersionCheck } from './version.js';
@@ -40,6 +41,7 @@ if (config.demo) {
 // Every Proxmox and TrueNAS that Tandem manages. Added in the web interface.
 const servers = makeServers({ dataDir: config.dataDir, demo: config.demo, mock, mock2: config.demo ? makeMock({ second: true }) : null, localDocker: docker });
 const transfer = makeTransfer({ servers, demo: config.demo });
+const fleet = makeFleet({ servers, dataDir: config.dataDir, demo: config.demo });
 
 // TrueNAS methods that only read. Used when READ_ONLY=true.
 const TN_READ = /(^tandem\.(?!smarttest))|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions|listdir|stat|getacl|attachments)$)|(_choices$)/;
@@ -209,6 +211,33 @@ async function handleCall(req, res) {
   }
 }
 
+// Update several servers in a row (see fleet.js).
+async function handleFleet(req, res) {
+  if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
+    return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  }
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+  const what = String(body.action || 'status');
+  if (what === 'status') return send(res, 200, { data: fleet.status() });
+  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  try {
+    if (what === 'start') {
+      const data = fleet.start(body);
+      audit(req, 'fleet', `update ${data.steps.map((x) => x.name).join(', ')}${data.shutdown ? ' (shutting down dependent machines)' : ''}`, 'started');
+      return send(res, 200, { data });
+    }
+    if (what === 'dismiss') return send(res, 200, { data: fleet.dismiss() });
+    return send(res, 400, { error: 'Unknown action' });
+  } catch (e) {
+    return send(res, 422, { error: e.message || 'That did not work' });
+  }
+}
+
 // Copy things from one server to another (see transfer.js).
 async function handleTransfer(req, res) {
   if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
@@ -325,6 +354,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/call' && req.method === 'POST') return handleCall(req, res);
   if (pathname === '/api/servers' && req.method === 'POST') return handleServers(req, res);
   if (pathname === '/api/transfer' && req.method === 'POST') return handleTransfer(req, res);
+  if (pathname === '/api/fleet' && req.method === 'POST') return handleFleet(req, res);
   if (pathname.startsWith('/api/')) return send(res, 404, { error: 'Not found' });
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
   serveStatic(req, res, pathname);

@@ -9,11 +9,11 @@ export async function nasDependents(truenasUrl, tnFn) {
   const tn = tnFn || tnNow;
   const hosts = allServers('pve');
   const ifaces = await tn('interface.query').catch(() => []);
-  const per = await Promise.all(hosts.map((h) => dependentsOn(truenasUrl, ifaces, pveOf(h.id), hosts.length > 1 ? h.name : '').catch(() => [])));
+  const per = await Promise.all(hosts.map((h) => dependentsOn(truenasUrl, ifaces, pveOf(h.id), hosts.length > 1 ? h.name : '', h.id).catch(() => [])));
   return per.flat();
 }
 
-async function dependentsOn(truenasUrl, ifaces, pve, hostName) {
+async function dependentsOn(truenasUrl, ifaces, pve, hostName, hostId) {
 
   let host = '';
   try {
@@ -40,7 +40,7 @@ async function dependentsOn(truenasUrl, ifaces, pve, hostName) {
         type: s.type,
         source: s.export || s.share || s.datastore || s.target || '',
         holds: String(s.content || '').split(',').filter(Boolean),
-        guests: guests.filter((g) => ids.has(String(g.vmid))).map((g) => ({ name: g.name || `ID ${g.vmid}`, running: g.status === 'running' })),
+        guests: guests.filter((g) => ids.has(String(g.vmid))).map((g) => ({ name: g.name || `ID ${g.vmid}`, running: g.status === 'running', server: hostId, node: g.node, type: g.type, vmid: g.vmid })),
       };
     })
   );
