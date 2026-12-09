@@ -504,7 +504,9 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     const out = shellOutput(await runShell(cmd, 20 * 60000)).toString('utf8');
     if (out.includes('TANDEM_NOFILE')) throw new Error(`The compose file ${files[0]} is not on this server at that path. If the stack is managed by an app that keeps its files inside its own container, update it from that app.`);
     const rc = /TANDEM_RC=(\d+)/.exec(out);
-    const log = out.replace(/TANDEM_RC=\d+\s*$/, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n|\r/).filter((l) => l.trim()).slice(-40).join('\n');
+    dockerCache.clear(); // the container list has just changed
+    // keep what happened to each image and container, not every download tick
+    const log = out.replace(/TANDEM_RC=\d+\s*$/, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n|\r/).map((l) => l.trim()).filter((l) => l && !/ (Downloading|Extracting|Waiting|Verifying Checksum|Pulling fs layer|Download complete|Pull complete|Already exists)\b/.test(l)).slice(-60).join('\n');
     if (!rc || rc[1] !== '0') throw Object.assign(new Error(`Compose reported a problem:\n${log.split('\n').slice(-6).join('\n')}`), { log });
     return { log };
   }
