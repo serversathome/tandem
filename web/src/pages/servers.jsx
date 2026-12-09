@@ -124,14 +124,17 @@ export function Servers({ add }) {
     const r = await ui.custom((close) => <ServerForm kind={kind} old={old} hasDocker={hasDocker} close={close} />);
     if (!r) return;
     await status.refresh();
-    if (!old) status.select(kind, r.server.id);
+    // A second server of the same kind switches the view to "All servers".
+    if (!old) status.select(kind, status.servers.some((x) => x.kind === kind) ? 'all' : r.server.id);
     ui.toast(old ? `${r.server.name} saved` : `${r.server.name} added${r.found && r.found.version ? `: ${KIND[kind]} ${r.found.version}` : ''}`);
     if (!old) window.location.hash = '/';
   };
   // "#/servers/add/pve" from the welcome screen opens the form straight away
   React.useEffect(() => {
     if (add === 'pve' || add === 'tn') {
-      window.history.replaceState(null, '', '#/servers');
+      // Leave the "add" address straight away, so the form cannot open a second
+      // time when the page redraws after the server has been saved.
+      window.location.hash = '/servers';
       open(add);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

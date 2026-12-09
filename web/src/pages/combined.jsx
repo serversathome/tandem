@@ -19,6 +19,7 @@ async function fromAll(servers, ask) {
   const out = await Promise.all(servers.map((s) => ask(s).then((data) => ({ s, data }), (e) => ({ s, error: e.message }))));
   return { ok: out.filter((x) => !x.error), down: out.filter((x) => x.error) };
 }
+const scopeWord = (status, kind) => { const every = status.servers.filter((x) => x.kind === kind).length; const n = status.shown[kind].length; return n === every ? 'all servers' : `${n} of ${every} servers`; };
 const Unreachable = ({ down }) => down.map((d) => <div className="banner bad" key={d.s.id}><strong>{d.s.name}:</strong> {d.error}</div>);
 const ServerTag = ({ s, kind }) => <span className={`tag kind-${kind}`}>{s.name}</span>;
 
@@ -26,7 +27,7 @@ const ServerTag = ({ s, kind }) => <span className={`tag kind-${kind}`}>{s.name}
 export function AllGuests() {
   const status = useContext(StatusCtx);
   const ui = useUI();
-  const servers = status.servers.filter((x) => x.kind === 'pve');
+  const servers = status.shown.pve;
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState(() => { const f = sessionStorage.getItem('tandem-guest-filter'); sessionStorage.removeItem('tandem-guest-filter'); return ['running', 'stopped'].includes(f) ? f : 'all'; });
   const [kind, setKind] = useState('all');
@@ -51,7 +52,7 @@ export function AllGuests() {
     setTimeout(st.reload, 8000);
   };
   return (
-    <Page scope="pve" eyebrow="Proxmox · all servers" title="Virtual machines & containers" lede={`Everything running on your ${servers.length} Proxmox servers, in one list. Choose a machine to open it on its own server.`}>
+    <Page scope="pve" eyebrow={`Proxmox · ${scopeWord(status, 'pve')}`} title="Virtual machines & containers" lede={`Everything running on your ${servers.length} Proxmox servers, in one list. Choose a machine to open it on its own server.`}>
       {st.data && <Unreachable down={st.data.down} />}
       <div className="toolbar">
         <div className="seg" role="group" aria-label="Filter">
@@ -106,7 +107,7 @@ export function AllGuests() {
 /* ---------- TrueNAS: every pool and every disk ---------- */
 export function AllPools() {
   const status = useContext(StatusCtx);
-  const servers = status.servers.filter((x) => x.kind === 'tn');
+  const servers = status.shown.tn;
   const st = useLive(() => fromAll(servers, async (s) => {
     const tn = tnOf(s.id);
     const [pools, disks, temps] = await Promise.all([tn('pool.query'), tn('disk.query', [], { extra: { pools: true } }), tn('disk.temperatures', []).catch(() => ({}))]);
@@ -121,7 +122,7 @@ export function AllPools() {
   const size = pools.reduce((a, p) => a + (p.size || 0), 0);
   const used = pools.reduce((a, p) => a + (p.allocated || 0), 0);
   return (
-    <Page scope="tn" eyebrow="TrueNAS · all servers" title="Pools & disks" lede={`Every pool and disk on your ${servers.length} TrueNAS servers${size ? `: ${bytes(used)} used of ${bytes(size)}` : ''}. Choose one to manage it on its own server.`}>
+    <Page scope="tn" eyebrow={`TrueNAS · ${scopeWord(status, 'tn')}`} title="Pools & disks" lede={`Every pool and disk on your ${servers.length} TrueNAS servers${size ? `: ${bytes(used)} used of ${bytes(size)}` : ''}. Choose one to manage it on its own server.`}>
       {st.data && <Unreachable down={st.data.down} />}
       <Loading state={st}>
         {pools.map((p) => (
@@ -172,7 +173,7 @@ export function AllPools() {
 export function AllAlerts() {
   const status = useContext(StatusCtx);
   const ui = useUI();
-  const servers = status.servers.filter((x) => x.kind === 'tn');
+  const servers = status.shown.tn;
   const st = useLive(() => fromAll(servers, (s) => tnOf(s.id)('alert.list')), [], 15000);
   const rows = st.data ? st.data.ok.flatMap((x) => x.data.map((a) => ({ ...a, server: x.s }))).sort((a, b) => (toDate(b.datetime) || 0) - (toDate(a.datetime) || 0)) : [];
   const active = rows.filter((a) => !a.dismissed);
@@ -211,7 +212,7 @@ export function AllAlerts() {
     { key: 'act', head: '', right: true, cell: (a) => <Btn sm onClick={() => set(a, dismiss)}>{dismiss ? 'Dismiss' : 'Restore'}</Btn> },
   ];
   return (
-    <Page scope="tn" eyebrow="TrueNAS · all servers" title="Alerts" lede={`What your ${servers.length} TrueNAS servers want you to know about. Dismissing an alert hides it; it does not fix the cause.`} actions={active.length > 1 ? <Btn onClick={() => setAll(active, true)}>Dismiss all {active.length}</Btn> : null}>
+    <Page scope="tn" eyebrow={`TrueNAS · ${scopeWord(status, 'tn')}`} title="Alerts" lede={`What your ${servers.length} TrueNAS servers want you to know about. Dismissing an alert hides it; it does not fix the cause.`} actions={active.length > 1 ? <Btn onClick={() => setAll(active, true)}>Dismiss all {active.length}</Btn> : null}>
       {st.data && <Unreachable down={st.data.down} />}
       <Loading state={st}>
         <Table rows={active} rowKey={(a) => `${a.server.id}/${a.uuid}`} empty="All clear" emptyHint="None of your servers has anything to report." cols={cols(true)} />
@@ -230,10 +231,10 @@ export function AllAlerts() {
 // each server's own page, complete and working, one under the other.
 export function Stacked({ kind, title, lede, render }) {
   const status = useContext(StatusCtx);
-  const servers = status.servers.filter((x) => x.kind === kind);
+  const servers = status.shown[kind];
   const word = kind === 'pve' ? 'Proxmox' : 'TrueNAS';
   return (
-    <Page scope={kind} eyebrow={`${word} · all servers`} title={title} lede={lede}>
+    <Page scope={kind} eyebrow={`${word} · ${scopeWord(status, kind)}`} title={title} lede={lede}>
       {servers.map((s) => (
         <ServerScope key={s.id} pve={kind === 'pve' ? s : status.curPve} tn={kind === 'tn' ? s : status.curTn}>
           <EmbedCtx.Provider value={true}>

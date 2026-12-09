@@ -214,7 +214,24 @@ const hostOf = (url) => {
   }
 };
 
-function NavGroup({ cls, title, sub, items, route, choices, chosen, onChoose, all }) {
+// Which servers of a kind are on screen: all of them, one, or any few.
+// From "All", choosing a name shows just that server; after that, names add or remove.
+function ServerChips({ kind, status }) {
+  const every = status.servers.filter((x) => x.kind === kind);
+  if (every.length < 2) return null;
+  const shown = status.shown[kind];
+  const isAll = shown.length === every.length;
+  return (
+    <div className="server-chips" role="group" aria-label="Servers to show">
+      <button type="button" aria-pressed={isAll} onClick={() => status.select(kind, 'all')} title="Show every server together">All</button>
+      {every.map((c) => (
+        <button key={c.id} type="button" aria-pressed={!isAll && shown.some((x) => x.id === c.id)} onClick={() => status.toggle(kind, c.id)} title={isAll ? `Show only ${c.name}` : `Add or remove ${c.name}`}>{c.name}</button>
+      ))}
+    </div>
+  );
+}
+
+function NavGroup({ cls, title, sub, items, route, status, all }) {
   return (
     <div className={`nav-group ${cls}`}>
       <a className={`nav-head ${items.some(([href]) => navOn(href, route)) ? 'on' : ''}`} href={`#${items[0][0]}`} title={title}>
@@ -224,12 +241,7 @@ function NavGroup({ cls, title, sub, items, route, choices, chosen, onChoose, al
           {sub && <i>{sub}</i>}
         </span>
       </a>
-      {choices && choices.length > 1 && (
-        <select className="server-pick" value={chosen} onChange={(e) => onChoose(e.target.value)} aria-label={`Which ${title} server`} title={`Switch to another ${title} server`}>
-          <option value="all">All servers</option>
-          {choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      )}
+      {status && <ServerChips kind={cls} status={status} />}
       <nav className="nav">
         {items.map(([href, label, icon]) => (
           <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''} title={label}>
@@ -277,8 +289,17 @@ export default function App() {
   const list = status.servers || [];
   const of = (kind) => list.filter((x) => x.kind === kind);
   // "all" = the combined view. The pages that have no combined view keep showing the server last opened.
-  const isAll = (kind) => sel[kind] === 'all' && of(kind).length > 1;
-  const chosen = (kind) => of(kind).find((x) => x.id === (isAll(kind) ? last[kind] : sel[kind])) || of(kind).find((x) => x.id === last[kind]) || of(kind)[0] || null;
+  // With more than one server of a kind, "All servers" is what you see until you pick one.
+  // sel[kind] is 'all', one id, or several ids joined by commas.
+  const shownOf = (kind) => {
+    const every = of(kind);
+    if (!sel[kind] || sel[kind] === 'all') return every;
+    const ids = String(sel[kind]).split(',');
+    const some = every.filter((x) => ids.includes(x.id));
+    return some.length ? some : every;
+  };
+  const isAll = (kind) => shownOf(kind).length > 1;
+  const chosen = (kind) => { const sh = shownOf(kind); return sh.find((x) => x.id === last[kind]) || sh[0] || null; };
   const curPve = chosen('pve');
   const curTn = chosen('tn');
   // Tell the API helper which servers the pages are looking at (before they render).
@@ -288,14 +309,24 @@ export default function App() {
   // soft = something on a combined page or the Overview was opened: remember
   // which server it belongs to, but stay in "All servers" if that is where we are.
   const select = (kind, id, soft) => {
-    if (id !== 'all') {
+    if (id !== 'all' && !String(id).includes(',')) {
       localStorage.setItem(`tandem-server-last-${kind}`, id);
       setLast((o) => (o[kind] === id ? o : { ...o, [kind]: id }));
       setServer(kind, id);
     }
-    if (soft && sel[kind] === 'all') return;
+    if (soft && isAll(kind)) return;
     localStorage.setItem(`tandem-server-${kind}`, id);
     setSel((o) => (o[kind] === id ? o : { ...o, [kind]: id }));
+  };
+  // A name in the sidebar: from "All" it means "only this one"; otherwise it joins or leaves the set.
+  const toggle = (kind, id) => {
+    const every = of(kind);
+    const now = shownOf(kind).map((x) => x.id);
+    if (now.length === every.length) return select(kind, id);
+    let next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+    if (!next.length) return undefined;
+    next = every.map((x) => x.id).filter((x) => next.includes(x));
+    return select(kind, next.length === every.length ? 'all' : next.join(','));
   };
   const hasPve = !!curPve;
   const hasTn = !!curTn;
@@ -314,6 +345,8 @@ export default function App() {
     curTn,
     allPve: isAll('pve'),
     allTn: isAll('tn'),
+    shown: { pve: shownOf('pve'), tn: shownOf('tn') },
+    toggle,
     select,
     refresh: load,
   };
@@ -350,6 +383,11 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
   const askKind = ONE_SERVER.includes(route) ? (route.startsWith('/pve') ? (status.allPve ? 'pve' : null) : status.allTn ? 'tn' : null) : null;
   const mustPick = askKind && pickedFor !== route;
   useEffect(() => { setPickedFor((p) => (p === route ? p : null)); }, [route]);
+  const subOf = (kind) => {
+    const every = status.servers.filter((x) => x.kind === kind).length;
+    const sh = status.shown[kind];
+    return sh.length === 1 ? sh[0].name : sh.length === every ? 'All servers' : `${sh.length} of ${every} servers`;
+  };
   const hasBar = ['gnome', 'macos', 'xp', 'terminal'].includes(skin);
   // UniFi layout: the icon rail picks the section, a second sidebar lists its pages by name.
   const sideGroup = skin === 'unifi' ? groups.find((g) => g.items.some(([href]) => navOn(href, route))) : null;
@@ -374,8 +412,8 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <span className="nav-lbl">Servers</span>
               </a>
             </nav>
-            {hasPve && <NavGroup cls="pve" title="Proxmox" sub={status.allPve ? 'All servers' : status.proxmox.name || hostOf(status.proxmox.url)} items={PVE_NAV} route={route} choices={status.servers.filter((x) => x.kind === 'pve')} chosen={status.allPve ? 'all' : status.curPve.id} onChoose={(id) => status.select('pve', id)} all={status.allPve} />}
-            {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={status.allTn ? 'All servers' : status.truenas.name || hostOf(status.truenas.url)} items={tnNav} route={route} choices={status.servers.filter((x) => x.kind === 'tn')} chosen={status.allTn ? 'all' : status.curTn.id} onChoose={(id) => status.select('tn', id)} all={status.allTn} />}
+            {hasPve && <NavGroup cls="pve" title="Proxmox" sub={subOf('pve')} items={PVE_NAV} route={route} status={status} all={status.allPve} />}
+            {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={subOf('tn')} items={tnNav} route={route} status={status} all={status.allTn} />}
             {!hasTn && hasDocker && <NavGroup cls="tn" title="Docker" items={[['/docker', 'Apps']]} route={route} />}
             <div className="rail-foot">
               <ThemeButton />
@@ -390,17 +428,8 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
           </aside>
           {sideGroup && (
             <aside className="u-side" aria-label={`${sideGroup.title} pages`}>
-              <div className="u-side-head">{sideGroup.title}<i>{sideGroup.prefix === '/pve' ? status.proxmox.name : status.truenas.name}</i></div>
-              {(() => {
-                const kind = sideGroup.prefix === '/pve' ? 'pve' : 'tn';
-                const all = status.servers.filter((x) => x.kind === kind);
-                return all.length > 1 ? (
-                  <select className="server-pick" value={(kind === 'pve' ? status.allPve : status.allTn) ? 'all' : (kind === 'pve' ? status.curPve : status.curTn).id} onChange={(e) => status.select(kind, e.target.value)} aria-label="Which server">
-                    <option value="all">All servers</option>
-                    {all.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                ) : null;
-              })()}
+              <div className="u-side-head">{sideGroup.title}<i>{subOf(sideGroup.prefix === '/pve' ? 'pve' : 'tn')}</i></div>
+              <ServerChips kind={sideGroup.prefix === '/pve' ? 'pve' : 'tn'} status={status} />
               {sideGroup.items.map(([href, label, icon]) => (
                 <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''}>
                   <Ico name={icon} size={16} />
@@ -440,11 +469,11 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <a href="#/servers">Add one under Servers.</a>
               </div>
             ) : (
-              <React.Fragment key={`${route}|${status.allPve ? 'all' : status.curPve ? status.curPve.id : ''}|${status.allTn ? 'all' : status.curTn ? status.curTn.id : ''}`}>
+              <React.Fragment key={`${route}|${status.shown.pve.map((x) => x.id).join()}|${status.shown.tn.map((x) => x.id).join()}`}>
                 {mustPick ? (
-                  <Page scope={askKind} eyebrow={`${askKind === 'pve' ? 'Proxmox' : 'TrueNAS'} · all servers`} title={title} lede="This page works on one server at a time. Which one do you want to see?">
+                  <Page scope={askKind} eyebrow={`${askKind === 'pve' ? 'Proxmox' : 'TrueNAS'} · ${subOf(askKind).toLowerCase()}`} title={title} lede="This page works on one server at a time. Which one do you want to see?">
                     <div className="pick-grid">
-                      {status.servers.filter((x) => x.kind === askKind).map((x) => (
+                      {status.shown[askKind].map((x) => (
                         <button key={x.id} type="button" className={`pick-card ${askKind}`} onClick={() => { status.select(askKind, x.id, true); setPickedFor(route); }}>
                           <span className="plat-badge">{PLATFORM_ICON[askKind]}</span>
                           <b>{x.name}</b>

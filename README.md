@@ -24,7 +24,7 @@ docker run -d --name tandem -p 3040:8080 -e DEMO_MODE=true ghcr.io/serversathome
 
 ## What you get that the native UIs do not give you
 
-- **Both servers on one page**, with one plain-English "needs attention" list
+- **Every server on one page**, as many Proxmox and TrueNAS servers as you have, each with a plain-English "needs attention" list
 - **How they depend on each other**: which Proxmox machines keep their disks on the TrueNAS, and what freezes if the NAS restarts
 - **Script library for Proxmox**: browse the Proxmox VE Community Scripts (descriptions, categories, most installed, newest) and deploy one in a terminal inside Tandem
 - **Every app on TrueNAS in one place**: catalog apps and every other container (Dockge, Portainer, plain compose, `docker run`), grouped by stack, with live usage, logs, shell, start / stop / restart
@@ -50,6 +50,31 @@ More of the same idea:
 - Built-in explanations for beginners: a small ? or a dotted word explains terms like dataset, snapshot and scrub when you hover or tap. One switch hides them all.
 - Every table sorts by any column. Nothing scrolls sideways. Works on a phone.
 - `READ_ONLY=true` turns the whole thing into a safe status page, enforced by the server.
+
+## Several servers
+
+Tandem is not limited to one Proxmox and one TrueNAS. Add every server you have from the
+**Servers** page: each one gets a guided form that explains where to create its key, tests
+the connection, and saves it. A Proxmox cluster is added once, by the address of any node.
+
+- **Overview**: a card for every server, side by side, and one dependency table showing which
+  Proxmox machines keep their disks on which TrueNAS.
+- **Choose what you look at**: with two or more servers of a kind, the sidebar shows a chip for
+  each. Pick **All**, a single server, or any few. All is the default.
+- **One merged list** across the servers you picked for virtual machines and containers, pools
+  and disks (with every disk's health), and alerts. Each row says which server it is on, and
+  opening it takes you there.
+- **Each server's full page, one under the other**, for storage, backups, activity, datasets,
+  files, shares, data protection, apps and TrueNAS machines. Every button still works, and an
+  action always goes to the server whose section you pressed it in.
+- **Pages that only make sense for one server** (host updates, network, services, scheduled
+  tasks, system) ask which server first, so you always know what you are looking at.
+- **Apps on every TrueNAS**: Docker containers that are not catalog apps show up for remote
+  servers too. Tandem reads them through that server's own shell, so there is nothing to
+  install there. It needs the key's user to be root or to have passwordless sudo.
+- **Script library**: with more than one Proxmox, Deploy asks which server to install on.
+
+Screenshots of these are [below](#several-servers-1).
 
 ## Themes
 
@@ -120,8 +145,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.8.1` | Exactly that release. Never changes |
-| `0.8` | The newest `0.8.x` release |
+| `0.9.0` | Exactly that release. Never changes |
+| `0.9` | The newest `0.9.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.
@@ -263,6 +288,17 @@ hand-written CSS and hand-drawn SVG charts (no UI or chart library).
 | ![Disk health](docs/screenshots/feat-smart.png) | ![New dataset with permissions](docs/screenshots/feat-newdataset.png) |
 | **New virtual machine wizard** | **A container page** |
 | ![New virtual machine wizard](docs/screenshots/feat-vmwizard.png) | ![A container page](docs/screenshots/feat-guest.png) |
+
+### Several servers
+
+| | |
+|---|---|
+| **Every server on the Overview** | **Every VM and container, one list** |
+| ![Overview with four servers](docs/screenshots/multi-overview.png) | ![All virtual machines and containers](docs/screenshots/multi-guests.png) |
+| **Every pool and disk** | **Each server's shares on one page** |
+| ![All pools and disks](docs/screenshots/multi-pools.png) | ![Shares on every TrueNAS](docs/screenshots/multi-shares.png) |
+| **The Servers page** | |
+| ![Servers](docs/screenshots/multi-servers.png) | |
 
 ### Themes
 
