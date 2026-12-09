@@ -87,6 +87,10 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
 - **Health & updates**: one page with every server's pending system and app updates, which
   running machines a TrueNAS restart would pause, machines with no backup in a week, and
   datasets with no snapshot schedule or no copy elsewhere.
+- **Update all TrueNAS servers in one go**: Tandem takes them one at a time. For each it checks
+  the pools, saves a copy of the configuration, installs the update, restarts the server and
+  waits for it to come back healthy. You choose whether dependent Proxmox machines are shut
+  down first or left to pause. The server Tandem runs on goes last, and a failure stops the run.
 - **Find anything** (Ctrl+K): machines, datasets, apps, shares and storage across every server.
 - **Start or shut down several machines at once**, across servers, from the combined list.
 - **Back up to another TrueNAS on a schedule**: one form (what, where, how often, how long to
@@ -164,8 +168,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.12.0` | Exactly that release. Never changes |
-| `0.12` | The newest `0.12.x` release |
+| `0.13.0` | Exactly that release. Never changes |
+| `0.13` | The newest `0.13.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.
@@ -300,7 +304,7 @@ replication tasks named "Tandem backup: ...". All of it is visible, and removabl
 ## Not yet
 
 Shrinking disks, installing Proxmox updates without its own upgrade console (Proxmox has no
-API for it), updating every server in one go, installing new apps or editing compose files,
+API for it), installing new apps or editing compose files,
 updating images of containers that are not catalog apps, creating TrueNAS virtual machines,
 users and groups, a full access-list editor, pool creation and disk replacement, certificates,
 file upload and download. Use the native UI for those for now.
