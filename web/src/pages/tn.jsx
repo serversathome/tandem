@@ -1136,7 +1136,7 @@ export function Files({ path }) {
   const upload = async (picked) => {
     // Look at the folder as it is right now, and ask before anything is written over.
     let now = all;
-    try { now = await tn('filesystem.listdir', here, [], { limit: 20000 }); } catch {}
+    try { now = await tn('filesystem.listdir', here, [], { limit: 10000 }); } catch {}
     const taken = new Map(now.map((e) => [e.name, e]));
     const clash = picked.filter((f) => taken.has(f.name));
     let how = 'new';

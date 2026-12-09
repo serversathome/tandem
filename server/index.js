@@ -15,7 +15,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.20.0';
+const VERSION = '0.20.1';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -228,7 +228,16 @@ async function handleFileGet(req, res, q) {
     try {
       const st = await hit.client.call('filesystem.stat', [p]);
       if (!st || st.type !== 'DIRECTORY') return send(res, 400, 'That is not a folder.');
-      found = await walk((dir) => hit.client.call('filesystem.listdir', [dir, [], { limit: 60000 }]), p.replace(/\/+$/, ''));
+      // TrueNAS hands out at most 10,000 names per call, so a big folder is read in pages.
+      const list = async (dir) => {
+        const all = [];
+        for (let offset = 0; ; offset += 10000) {
+          const page = await hit.client.call('filesystem.listdir', [dir, [], { limit: 10000, offset, order_by: ['name'] }]);
+          all.push(...page);
+          if (page.length < 10000 || all.length > 60000) return all;
+        }
+      };
+      found = await walk(list, p.replace(/\/+$/, ''));
     } catch (e) {
       return send(res, 502, e.message || 'Could not read that folder');
     }
