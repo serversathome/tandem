@@ -426,8 +426,8 @@ export function makeMock({ second = false } = {}) {
   const nfs = [{ id: 1, path: '/mnt/tank/backups/proxmox', enabled: true, ro: false, networks: ['192.168.1.0/24'], hosts: [], comment: 'Proxmox backup storage' }];
   const daily = (hour, minute = '0') => ({ minute: String(minute), hour: String(hour), dom: '*', month: '*', dow: '*' });
   const snapTasks = [
-    { id: 1, dataset: 'tank/photos', recursive: false, lifetime_value: 2, lifetime_unit: 'WEEK', schedule: daily(0), enabled: true, state: { state: 'FINISHED' } },
-    { id: 2, dataset: 'tank/documents', recursive: true, lifetime_value: 3, lifetime_unit: 'MONTH', schedule: daily(0), enabled: true, state: { state: 'FINISHED' } },
+    { id: 1, dataset: 'tank/photos', naming_schema: 'auto-%Y-%m-%d_%H-%M', recursive: false, lifetime_value: 2, lifetime_unit: 'WEEK', schedule: daily(0), enabled: true, state: { state: 'FINISHED' } },
+    { id: 2, dataset: 'tank/documents', naming_schema: 'auto-%Y-%m-%d_%H-%M', recursive: true, lifetime_value: 3, lifetime_unit: 'MONTH', schedule: daily(0), enabled: true, state: { state: 'FINISHED' } },
   ];
   const repl = [
     { id: 1, name: 'photos to backup disk', source_datasets: ['tank/photos'], target_dataset: 'backup/photos', transport: 'LOCAL', enabled: true, state: { state: 'FINISHED', datetime: ms(9 * 3600) } },
@@ -659,7 +659,7 @@ export function makeMock({ second = false } = {}) {
     'sharing.smb.query': smbApi.query, 'sharing.smb.create': smbApi.create, 'sharing.smb.update': smbApi.update, 'sharing.smb.delete': smbApi.delete,
     'sharing.nfs.query': nfsApi.query, 'sharing.nfs.create': nfsApi.create, 'sharing.nfs.update': nfsApi.update, 'sharing.nfs.delete': nfsApi.delete,
     'pool.snapshottask.query': () => snapTasks,
-    'pool.snapshottask.create': (d) => { const t = { id: Math.max(0, ...snapTasks.map((x) => x.id)) + 1, dataset: d.dataset, recursive: !!d.recursive, lifetime_value: d.lifetime_value || 2, lifetime_unit: d.lifetime_unit || 'WEEK', schedule: { minute: '0', hour: '0', dom: '*', month: '*', dow: '*', ...(d.schedule || {}) }, enabled: true, state: { state: 'FINISHED' } }; snapTasks.push(t); return t; },
+    'pool.snapshottask.create': (d) => { const t = { id: Math.max(0, ...snapTasks.map((x) => x.id)) + 1, dataset: d.dataset, naming_schema: d.naming_schema || 'auto-%Y-%m-%d_%H-%M', recursive: !!d.recursive, lifetime_value: d.lifetime_value || 2, lifetime_unit: d.lifetime_unit || 'WEEK', schedule: { minute: '0', hour: '0', dom: '*', month: '*', dow: '*', ...(d.schedule || {}) }, enabled: true, state: { state: 'FINISHED' } }; snapTasks.push(t); return t; },
     'pool.snapshottask.update': (id, data) => Object.assign(byId(snapTasks, id, 'Snapshot task'), data),
     'pool.snapshottask.run': (id) => {
       const t = byId(snapTasks, id, 'Snapshot task');

@@ -3,6 +3,7 @@ import { pveOf, tnOf, transferAction } from '../api.js';
 import { bytes } from '../format.js';
 import { Meter } from '../ui.jsx';
 import { Chk, F, Sel, Txt } from './VmWizard.jsx';
+import { cronWords } from './repl.jsx';
 
 // Copy (or move) a dataset from one TrueNAS to another, or to another pool of the same one.
 // The servers do the copying between themselves with TrueNAS replication;
@@ -38,6 +39,16 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const dest = places.find((x) => x.id === to);
+  // A backup follows the snapshot schedule the dataset already has, if it has one.
+  const [schedules, setSchedules] = useState([]);
+  useEffect(() => {
+    if (!backup) return;
+    setSchedules([]);
+    tnOf(from.id)('pool.snapshottask.query', [['dataset', '=', dataset.id]]).then((x) => alive.current && setSchedules(x || []), () => {});
+  }, [dataset.id]);
+  const has = schedules.filter((t) => t.dataset === dataset.id && t.enabled !== false && (!recursive || t.recursive) && typeof t.naming_schema === 'string' && !/%(?![YmdHMS])/.test(t.naming_schema));
+  const follow = has[0] || null;
+  const followWords = follow ? `${cronWords(follow.schedule)}, kept ${follow.lifetime_value} ${String(follow.lifetime_unit || '').toLowerCase()}${follow.lifetime_value === 1 ? '' : 's'}` : '';
 
   // Where it can go on the other server: any pool or ordinary dataset.
   useEffect(() => {
@@ -146,7 +157,9 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
               </F>
             </div>
             <Chk checked={recursive} onChange={setRecursive} label="Include the datasets inside it" help="Copies every child dataset too, keeping the same layout." />
-            {backup ? (
+            {backup && follow ? (
+              <div className="banner" style={{ marginTop: 10 }}><b>{dataset.id}</b> already has a snapshot schedule ({followWords}). The backup follows it: every snapshot it takes is sent to the copy, and old versions leave the copy when they leave the original. Change the times under Data protection.</div>
+            ) : backup ? (
               <div className="wiz-grid" style={{ marginTop: 6 }}>
                 <F label="How often">
                   <Sel value={every} onChange={setEvery} options={[['hour', 'Every hour'], ['day', 'Every day'], ['week', 'Every week']]} />
@@ -182,7 +195,7 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
             <div className="setup-steps" style={{ marginTop: 14 }}>
               <div className="panel-title">What Tandem will do</div>
               <ol>
-                {backup ? <li>Set up a snapshot schedule for <b>{dataset.id}</b> on {from.name}, {every === 'hour' ? 'every hour' : every === 'week' ? 'once a week' : 'once a day'}.</li> : <li>Take a snapshot of <b>{dataset.id}</b> on {from.name}, so the copy is of one exact moment.</li>}
+                {backup && follow ? <li>Use the snapshot schedule <b>{dataset.id}</b> already has on {from.name}. No second one is added.</li> : backup ? <li>Set up a snapshot schedule for <b>{dataset.id}</b> on {from.name}, {every === 'hour' ? 'every hour' : every === 'week' ? 'once a week' : 'once a day'}.</li> : <li>Take a snapshot of <b>{dataset.id}</b> on {from.name}, so the copy is of one exact moment.</li>}
                 {!same && <li>Let the two servers trust each other over SSH. The first time, this saves a key named <b>tandem</b> on each side and switches on the SSH service if it is off.</li>}
                 {backup ? <li>Create a replication task that sends each new snapshot to {same ? <b>{target}</b> : dest ? dest.name : 'the other server'}, and run the first backup now. The copy there is read-only, so it cannot be changed by accident.</li> : <li>Send the snapshot with TrueNAS replication. Permissions and settings come along; shares and schedules do not.</li>}
                 {backup && <li>Both are ordinary TrueNAS tasks. You will find them under Data protection, where you can run, pause or remove them.</li>}
@@ -199,8 +212,8 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
           <p>The copy has arrived. Checking it on {dest.name}, then removing the original from {from.name}…</p>
         ) : phase === 'done' && backup ? (
           <>
-            <div className="banner good"><strong>Backed up.</strong> {dataset.id} now has a copy on {dest.name} as <b>{target}</b>, and it will be refreshed {every === 'hour' ? 'every hour' : every === 'week' ? 'every week' : 'every day'}.</div>
-            <p className="muted">The schedule and the replication task are listed under Data protection. Old versions are kept for {keepValue} {keepUnit.toLowerCase()}{Number(keepValue) === 1 ? '' : 's'}.</p>
+            <div className="banner good"><strong>Backed up.</strong> {dataset.id} now has a copy on {dest.name} as <b>{target}</b>, and it will be refreshed {run && run.reused && follow ? cronWords(follow.schedule) : every === 'hour' ? 'every hour' : every === 'week' ? 'every week' : 'every day'}.</div>
+            <p className="muted">{run && run.reused ? 'It follows the snapshot schedule the dataset already had. The replication task is listed under Data protection.' : `The schedule and the replication task are listed under Data protection. Old versions are kept for ${keepValue} ${keepUnit.toLowerCase()}${Number(keepValue) === 1 ? '' : 's'}.`}</p>
           </>
         ) : phase === 'done' && move ? (
           <div className="banner good"><strong>Moved.</strong> {dataset.id} now lives on {dest.name} as <b>{target}</b> and has been removed from {from.name}.</div>

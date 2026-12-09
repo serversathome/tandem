@@ -9,7 +9,7 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const HOURS = Array.from({ length: 24 }, (_, k) => [String(k), `${k % 12 === 0 ? 12 : k % 12}:00 ${k < 12 ? 'AM' : 'PM'}`]);
 const lines = (s) => String(s || '').split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const cronWords = (s) => (!s ? '' : s.hour === '*' ? 'every hour' : `${/^[0-6]$/.test(String(s.dow)) ? `${WEEKDAYS[Number(s.dow)]}s` : 'every day'} at ${/^\d+$/.test(String(s.hour)) ? HOURS[Number(s.hour)][1] : s.hour}`);
+export const cronWords = (s) => (!s ? '' : s.hour === '*' ? 'every hour' : `${/^[0-6]$/.test(String(s.dow)) ? `${WEEKDAYS[Number(s.dow)]}s` : 'every day'} at ${/^\d+$/.test(String(s.hour)) ? HOURS[Number(s.hour)][1] : s.hour}`);
 
 // Change every setting of one replication task. Only what was actually changed is sent
 // to TrueNAS, so opening a task and saving it leaves the rest exactly as it was.

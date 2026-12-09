@@ -105,6 +105,14 @@ export function makeTransfer({ servers, demo }) {
     return { done: !running, job: running ? r.job : null, runOn: runner.spec.id, mode, snapshot, target, from: src.spec.name, to: dst.spec.name };
   }
 
+  // The switched-on snapshot schedules that already cover `source` itself, and whose names
+  // Tandem can reproduce for the first run. One that skips child datasets does not count
+  // when the children are wanted too.
+  async function existingSchedules(client, source, recursive) {
+    const all = await client.call('pool.snapshottask.query', [[['dataset', '=', source]]]).catch(() => []);
+    return all.filter((t) => t.dataset === source && t.enabled !== false && (!recursive || t.recursive) && typeof t.naming_schema === 'string' && !/%(?![YmdHMS])/.test(t.naming_schema));
+  }
+
   // Keep `dataset` on server `from` backed up to `target` on server `to`, on a schedule.
   // This makes ordinary TrueNAS tasks (a snapshot schedule on the sending server and a
   // replication task), so they show up, and can be changed or removed, in TrueNAS itself too.
@@ -123,9 +131,10 @@ export function makeTransfer({ servers, demo }) {
       // The demo: make the copy and the two tasks appear on the sample servers.
       const s0 = pick(from).client;
       await pick(to).client.call('pool.dataset.create', [{ name: target }]).catch(() => {});
-      const st = await s0.call('pool.snapshottask.create', [{ dataset: source, recursive: !!recursive, lifetime_value, lifetime_unit, schedule: every === 'hour' ? { hour: '*' } : { hour: String(h), dow: every === 'week' ? String(wd) : '*' } }]).catch(() => null);
+      const had = (await existingSchedules(s0, source, recursive))[0];
+      const st = had || await s0.call('pool.snapshottask.create', [{ dataset: source, recursive: !!recursive, lifetime_value, lifetime_unit, schedule: every === 'hour' ? { hour: '*' } : { hour: String(h), dow: every === 'week' ? String(wd) : '*' } }]).catch(() => null);
       await s0.call('replication.create', [{ name: `Tandem backup: ${source} to ${local ? '' : pick(to).spec.name + ' '}${target}`, transport: local ? 'LOCAL' : 'SSH', source_datasets: [source], target_dataset: target }]).catch(() => {});
-      return { done: true, demo: true, target, snapshotTask: st && st.id };
+      return { done: true, demo: true, target, snapshotTask: st && st.id, reused: !!had };
     }
     const src = pick(from);
     const dst = local ? src : pick(to);
@@ -133,8 +142,14 @@ export function makeTransfer({ servers, demo }) {
     if (clash.length) throw new Error(`${target} already exists on ${dst.spec.name}. Choose another name.`);
     const { mode, cred } = local ? { mode: 'PUSH', cred: null } : await connect(src, dst);
     const schedule = every === 'hour' ? { minute: '0', hour: '*', dom: '*', month: '*', dow: '*' } : { minute: '0', hour: String(h), dom: '*', month: '*', dow: every === 'week' ? String(wd) : '*' };
-    const schema = 'tandem-backup-%Y-%m-%d_%H-%M';
-    const snapTask = await src.client.call('pool.snapshottask.create', [{ dataset: source, recursive: !!recursive, lifetime_value, lifetime_unit, naming_schema: schema, schedule, allow_empty: true, enabled: true }]);
+    // A dataset that already has a snapshot schedule keeps it: the backup follows that one
+    // (or those) instead of adding a second set of snapshots beside it.
+    const had = await existingSchedules(src.client, source, recursive);
+    const reused = had.length > 0;
+    const schema = reused ? had[0].naming_schema : 'tandem-backup-%Y-%m-%d_%H-%M';
+    const snapTask = reused ? had[0] : await src.client.call('pool.snapshottask.create', [{ dataset: source, recursive: !!recursive, lifetime_value, lifetime_unit, naming_schema: schema, schedule, allow_empty: true, enabled: true }]);
+    const feeds = reused ? had.map((t) => t.id) : [snapTask.id];
+    const fetchAt = reused ? { ...schedule, ...had[0].schedule } : schedule;
     const runner = mode === 'PUSH' ? src : dst;
     const far = mode === 'PUSH' ? dst : src;
     const common = {
@@ -145,21 +160,22 @@ export function makeTransfer({ servers, demo }) {
     let task;
     try {
       task = mode === 'PUSH'
-        ? await src.client.call('replication.create', [{ ...common, direction: 'PUSH', periodic_snapshot_tasks: [snapTask.id] }])
+        ? await src.client.call('replication.create', [{ ...common, direction: 'PUSH', periodic_snapshot_tasks: feeds }])
         // The receiving server fetches a little after each snapshot is due.
-        : await dst.client.call('replication.create', [{ ...common, direction: 'PULL', naming_schema: [schema], schedule: { ...schedule, minute: '15' } }]);
+        : await dst.client.call('replication.create', [{ ...common, direction: 'PULL', naming_schema: [...new Set(reused ? had.map((t) => t.naming_schema) : [schema])], schedule: { minute: '15', hour: fetchAt.hour, dom: fetchAt.dom || '*', month: fetchAt.month || '*', dow: fetchAt.dow || '*' } }]);
     } catch (e) {
-      await src.client.call('pool.snapshottask.delete', [snapTask.id]).catch(() => {});
+      if (!reused) await src.client.call('pool.snapshottask.delete', [snapTask.id]).catch(() => {});
       throw e;
     }
     // First backup straight away, from a snapshot taken now.
     const p = (n) => String(n).padStart(2, '0');
     const now = new Date();
-    const first = `tandem-backup-${now.getUTCFullYear()}-${p(now.getUTCMonth() + 1)}-${p(now.getUTCDate())}_${p(now.getUTCHours())}-${p(now.getUTCMinutes())}`;
+    // named the way the schedule names its own, so the task recognizes it
+    const first = schema.replace(/%Y/g, now.getUTCFullYear()).replace(/%m/g, p(now.getUTCMonth() + 1)).replace(/%d/g, p(now.getUTCDate())).replace(/%H/g, p(now.getUTCHours())).replace(/%M/g, p(now.getUTCMinutes())).replace(/%S/g, p(now.getUTCSeconds()));
     await src.client.call('pool.snapshot.create', [{ dataset: source, name: first, recursive: !!recursive }]);
     const r = await runner.client.call('replication.run', [task.id]);
     const running = r && r.tandem_job_running;
-    return { done: !running, job: running ? r.job : null, runOn: runner.spec.id, mode, target, snapshotTask: snapTask.id, replication: task.id, from: src.spec.name, to: dst.spec.name };
+    return { done: !running, job: running ? r.job : null, runOn: runner.spec.id, mode, target, snapshotTask: snapTask.id, replication: task.id, from: src.spec.name, to: dst.spec.name, reused };
   }
 
   // Move a virtual machine or container to another Proxmox node.
