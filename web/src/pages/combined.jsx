@@ -181,6 +181,28 @@ export function AllAlerts() {
     await ui.act(() => tnOf(a.server.id)(dismiss ? 'alert.dismiss' : 'alert.restore', a.uuid), dismiss ? 'Alert dismissed' : 'Alert restored');
     st.reload();
   };
+  const setAll = async (list, dismiss) => {
+    const serious = list.filter((a) => !/^(INFO|NOTICE)$/.test(String(a.level)));
+    if (dismiss && serious.length) {
+      const ok = await ui.confirm({
+        title: `Dismiss all ${list.length} alerts on every server?`,
+        body: `${serious.length} of them ${serious.length === 1 ? 'is a warning or an error' : 'are warnings or errors'}, not just notices. Dismissing hides them; it does not fix what caused them.`,
+        action: 'Dismiss all',
+      });
+      if (!ok) return;
+    }
+    let failed = 0;
+    for (const a of list) {
+      try {
+        await tnOf(a.server.id)(dismiss ? 'alert.dismiss' : 'alert.restore', a.uuid);
+      } catch {
+        failed += 1;
+      }
+    }
+    if (failed) ui.toast(`${list.length - failed} of ${list.length} ${dismiss ? 'dismissed' : 'restored'}; ${failed} could not be changed.`, 'bad');
+    else ui.toast(`${list.length} alert${list.length === 1 ? '' : 's'} ${dismiss ? 'dismissed' : 'restored'}`);
+    st.reload();
+  };
   const cols = (dismiss) => [
     { key: 'level', head: 'Level', width: 120, sort: (a) => a.level, cell: (a) => <Status tone={ALERT_TONE[a.level] || 'off'}>{String(a.level).charAt(0) + String(a.level).slice(1).toLowerCase()}</Status> },
     { key: 'server', head: 'Server', sort: (a) => a.server.name, cell: (a) => <ServerTag s={a.server} kind="tn" /> },
@@ -189,12 +211,12 @@ export function AllAlerts() {
     { key: 'act', head: '', right: true, cell: (a) => <Btn sm onClick={() => set(a, dismiss)}>{dismiss ? 'Dismiss' : 'Restore'}</Btn> },
   ];
   return (
-    <Page scope="tn" eyebrow="TrueNAS · all servers" title="Alerts" lede={`What your ${servers.length} TrueNAS servers want you to know about. Dismissing an alert hides it; it does not fix the cause.`}>
+    <Page scope="tn" eyebrow="TrueNAS · all servers" title="Alerts" lede={`What your ${servers.length} TrueNAS servers want you to know about. Dismissing an alert hides it; it does not fix the cause.`} actions={active.length > 1 ? <Btn onClick={() => setAll(active, true)}>Dismiss all {active.length}</Btn> : null}>
       {st.data && <Unreachable down={st.data.down} />}
       <Loading state={st}>
         <Table rows={active} rowKey={(a) => `${a.server.id}/${a.uuid}`} empty="All clear" emptyHint="None of your servers has anything to report." cols={cols(true)} />
         {dismissed.length > 0 && (
-          <Section title="Dismissed">
+          <Section title="Dismissed" actions={dismissed.length > 1 ? <Btn sm onClick={() => setAll(dismissed, false)}>Restore all {dismissed.length}</Btn> : null}>
             <Table rows={dismissed} rowKey={(a) => `${a.server.id}/${a.uuid}`} cols={cols(false)} />
           </Section>
         )}
