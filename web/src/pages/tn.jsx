@@ -774,7 +774,7 @@ export function Datasets() {
   const ui = useUI();
   const status = useContext(StatusCtx);
   const others = (status.servers || []).filter((x) => x.kind === 'tn' && !x.problem && status.curTn && x.id !== status.curTn.id);
-  const copyAway = (d) => ui.custom((close) => <CopyDataset dataset={d} from={status.curTn} others={others} close={close} />).then(() => st.reload());
+  const copyAway = (d, move) => ui.custom((close) => <CopyDataset dataset={d} from={status.curTn} others={others} close={close} move={!!move} />).then(() => st.reload());
   const [showInternal, setShowInternal] = useState(false);
   const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
   const rows = (st.data || []).filter((d) => showInternal || !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
@@ -933,6 +933,7 @@ export function Datasets() {
           r.d.type !== 'VOLUME' && { label: 'New dataset inside', onClick: () => create(r.d) },
           r.mount && { label: 'New folder inside', onClick: () => addFolder(r.mount) },
           others.length > 0 && { label: 'Copy to another server', onClick: () => copyAway(r.d) },
+          others.length > 0 && r.d.id.includes('/') && { label: 'Move to another server', onClick: () => copyAway(r.d, true) },
           r.d.id.includes('/') && '-',
           r.d.id.includes('/') && { label: 'Delete dataset', danger: true, onClick: () => remove(r.d) },
         ]

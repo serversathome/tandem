@@ -8,7 +8,8 @@ import { Chk, F, Sel, Txt } from './VmWizard.jsx';
 // The servers do the copying between themselves with TrueNAS replication;
 // this dialog starts it, follows its progress, and offers to remove the
 // original afterwards.
-export function CopyDataset({ dataset, from, others, close }) {
+// move: after the copy is verified on the other server, the original is deleted.
+export function CopyDataset({ dataset, from, others, close, move = false }) {
   const ui = useUI();
   const leaf = dataset.id.split('/').pop();
   const [to, setTo] = useState(others[0].id);
@@ -17,7 +18,7 @@ export function CopyDataset({ dataset, from, others, close }) {
   const [name, setName] = useState(leaf);
   const [recursive, setRecursive] = useState(true);
   const [readonly, setReadonly] = useState(false);
-  const [phase, setPhase] = useState('form'); // form | starting | running | done | failed
+  const [phase, setPhase] = useState('form'); // form | starting | running | removing | done | failed | kept
   const [run, setRun] = useState(null);
   const [job, setJob] = useState(null);
   const [error, setError] = useState('');
@@ -46,13 +47,23 @@ export function CopyDataset({ dataset, from, others, close }) {
   const tight = free != null && size != null && size > free;
 
   const start = async () => {
+    if (move) {
+      const ok = await ui.confirm({
+        title: `Move ${dataset.id} to ${dest.name}?`,
+        body: `Tandem copies it to ${target} on ${dest.name}, checks that the copy arrived, and then deletes ${dataset.id}${recursive ? ', everything inside it' : ''} and its snapshots from ${from.name}. Shares and schedules that point at it on ${from.name} will stop working.`,
+        typed: dataset.id,
+        action: 'Move it',
+        danger: true,
+      });
+      if (!ok) return;
+    }
     setPhase('starting');
     setError('');
     try {
       const r = await transferAction('dataset', { from: from.id, to, dataset: dataset.id, target, recursive, readonly });
       if (!alive.current) return;
       setRun(r);
-      setPhase(r.done ? 'done' : 'running');
+      setPhase(r.done ? (move && !r.demo ? 'removing' : 'done') : 'running');
     } catch (e) {
       if (!alive.current) return;
       setError(e.message);
@@ -69,7 +80,7 @@ export function CopyDataset({ dataset, from, others, close }) {
         const j = (await tnOf(run.runOn)('core.get_jobs', [['id', '=', run.job]]))[0];
         if (stop || !alive.current) return;
         setJob(j || null);
-        if (j && j.state === 'SUCCESS') return setPhase('done');
+        if (j && j.state === 'SUCCESS') return setPhase(move ? 'removing' : 'done');
         if (j && (j.state === 'FAILED' || j.state === 'ABORTED')) { setError(String(j.error || 'TrueNAS stopped the copy.')); return setPhase('failed'); }
       } catch {}
       if (!stop) setTimeout(tick, 2000);
@@ -77,6 +88,25 @@ export function CopyDataset({ dataset, from, others, close }) {
     tick();
     return () => { stop = true; };
   }, [phase, run]);
+
+  // A move: only delete the original once the copy can be seen on the other server.
+  useEffect(() => {
+    if (phase !== 'removing' || !run) return;
+    (async () => {
+      try {
+        const want = recursive ? (await tnOf(from.id)('pool.dataset.query', [['id', '^', `${dataset.id}/`]], { extra: { flat: true, properties: [] } })).map((d) => d.id.slice(dataset.id.length)) : [];
+        const need = ['', ...want].map((tail) => `${target}${tail}@${run.snapshot}`);
+        const got = new Set((await tnOf(to)('pool.snapshot.query', [['name', '$', `@${run.snapshot}`]], { select: ['name'] })).map((x) => x.name));
+        const missing = need.filter((n) => !got.has(n));
+        if (missing.length) throw new Error(`The copy could not be confirmed on ${dest.name} (${missing.length} of ${need.length} parts not found), so nothing was deleted.`);
+        await tnOf(from.id)('pool.dataset.delete', dataset.id, { recursive: true });
+        if (alive.current) setPhase('done');
+      } catch (e) {
+        if (alive.current) { setError(e.message); setPhase('kept'); }
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
 
   const removeOriginal = async () => {
     const ok = await ui.confirm({
@@ -94,12 +124,12 @@ export function CopyDataset({ dataset, from, others, close }) {
   return (
     <>
       <div className="dlg-body">
-        <h2>Copy {dataset.id} to another server</h2>
+        <h2>{move ? 'Move' : 'Copy'} {dataset.id} to another server</h2>
         {phase === 'form' || phase === 'starting' ? (
           <>
-            <p className="muted" style={{ marginTop: 0 }}>The two servers send the data directly to each other, so it is as fast as your network allows. {from.name} keeps its copy until you choose to delete it.</p>
+            <p className="muted" style={{ marginTop: 0 }}>The two servers send the data directly to each other, so it is as fast as your network allows. {move ? `Once the copy is confirmed on the other server, the original is deleted from ${from.name}.` : `${from.name} keeps its copy.`}</p>
             <div className="wiz-grid">
-              <F label="Copy to">
+              <F label={move ? 'Move to' : 'Copy to'}>
                 <Sel value={to} onChange={setTo} options={others.map((x) => [x.id, x.name])} />
               </F>
               <F label="Put it inside" help={free != null ? `${bytes(free)} free there` : 'A pool or dataset on that server'}>
@@ -122,18 +152,28 @@ export function CopyDataset({ dataset, from, others, close }) {
                 <li>Take a snapshot of <b>{dataset.id}</b> on {from.name}, so the copy is of one exact moment.</li>
                 <li>Let the two servers trust each other over SSH. The first time, this saves a key named <b>tandem</b> on each side and switches on the SSH service if it is off.</li>
                 <li>Send the snapshot with TrueNAS replication. Permissions and settings come along; shares and schedules do not.</li>
+                {move && <li>Check that every part arrived on {dest.name}, then delete the original from {from.name}. If the check fails, nothing is deleted.</li>}
               </ol>
             </div>
           </>
         ) : phase === 'running' ? (
           <>
-            <p>Copying to <b>{target}</b> on {dest.name}. You can close this window; the copy carries on, and shows under System, Recent jobs on {run.runOn === from.id ? from.name : dest.name}.</p>
+            <p>Copying to <b>{target}</b> on {dest.name}. {move ? 'Keep this window open: the original is only removed once the copy has been checked. If you close it, the copy still finishes and the original stays.' : `You can close this window; the copy carries on, and shows under System, Recent jobs on ${run.runOn === from.id ? from.name : dest.name}.`}</p>
             <Meter label={(job && job.progress && job.progress.description) || 'Starting'} value={pct} text={`${Math.round(pct)}%`} />
           </>
+        ) : phase === 'removing' ? (
+          <p>The copy has arrived. Checking it on {dest.name}, then removing the original from {from.name}…</p>
+        ) : phase === 'done' && move ? (
+          <div className="banner good"><strong>Moved.</strong> {dataset.id} now lives on {dest.name} as <b>{target}</b> and has been removed from {from.name}.</div>
         ) : phase === 'done' ? (
           <>
             <div className="banner good"><strong>Copied.</strong> {dataset.id} is now also on {dest.name} as <b>{target}</b>.</div>
-            <p className="muted">The original on {from.name} is untouched. If this was a move, check the copy first, then delete the original.</p>
+            <p className="muted">The original on {from.name} is untouched.</p>
+          </>
+        ) : phase === 'kept' ? (
+          <>
+            <div className="banner bad"><strong>Copied, but the original was not deleted.</strong> {error}</div>
+            <p className="muted">{dataset.id} is still on {from.name}. Look at {target} on {dest.name}, and delete the original yourself once you are satisfied.</p>
           </>
         ) : (
           <>
@@ -143,9 +183,9 @@ export function CopyDataset({ dataset, from, others, close }) {
         )}
       </div>
       <div className="dlg-foot">
-        {phase === 'done' && run && !run.demo && <button type="button" className="btn danger" onClick={removeOriginal}>Delete the original…</button>}
-        <button type="button" className="btn" onClick={() => close(phase === 'done')}>{phase === 'form' || phase === 'starting' ? 'Cancel' : 'Close'}</button>
-        {(phase === 'form' || phase === 'starting') && <button type="button" className="btn primary" disabled={phase === 'starting' || !parent || !name.trim()} onClick={start}>{phase === 'starting' ? 'Connecting the servers…' : 'Start copying'}</button>}
+        {phase === 'kept' && <button type="button" className="btn danger" onClick={removeOriginal}>Delete the original…</button>}
+        <button type="button" className="btn" onClick={() => close(phase === 'done' || phase === 'kept')}>{phase === 'form' || phase === 'starting' ? 'Cancel' : 'Close'}</button>
+        {(phase === 'form' || phase === 'starting') && <button type="button" className="btn primary" disabled={phase === 'starting' || !parent || !name.trim()} onClick={start}>{phase === 'starting' ? 'Connecting the servers…' : move ? 'Start moving' : 'Start copying'}</button>}
         {phase === 'failed' && <button type="button" className="btn primary" onClick={() => setPhase('form')}>Back</button>}
       </div>
     </>
