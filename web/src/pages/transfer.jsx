@@ -259,7 +259,8 @@ export function MigrateGuest({ guest, from, servers, close }) {
       }
       if (!alive.current) return;
       setPlaces(out);
-      setPlace(out[0] ? out[0].key : '');
+      // With one possible destination it is chosen; with several, the person must pick.
+      setPlace(out.length === 1 ? out[0].key : '');
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -364,11 +365,11 @@ export function MigrateGuest({ guest, from, servers, close }) {
               <p className="muted" style={{ marginTop: 0 }}>Proxmox copies this {kindWord} and its disks to the other node and starts using it there.{dest && dest.remote ? ' Between two separate servers Proxmox still calls this experimental, so check the result before relying on it.' : ''}</p>
               <div className="wiz-grid">
                 <F label="Move to">
-                  {places ? <Sel value={place} onChange={setPlace} options={places.map((p) => [p.key, p.label])} /> : <select disabled><option>Looking…</option></select>}
+                  {places ? <Sel value={place} onChange={setPlace} options={[...(place ? [] : [['', 'Choose where it goes…']]), ...places.map((p) => [p.key, p.label])]} /> : <select disabled><option>Looking…</option></select>}
                 </F>
-                <F label="Put its disks on" help={dest && !dest.remote ? 'Leave as it is to keep the same storage name' : ''}>
+                {dest && <F label="Put its disks on" help={dest && !dest.remote ? 'Leave as it is to keep the same storage name' : ''}>
                   {info ? <Sel value={storage} onChange={setStorage} options={usable.map((x) => [x.storage, `${x.storage}${x.avail != null ? ` (${bytes(x.avail)} free)` : ''}`])} /> : <select disabled><option>Loading…</option></select>}
-                </F>
+                </F>}
                 {dest && dest.remote && (
                   <>
                     <F label="Connect its network to" help="The network (bridge) on the other server">
