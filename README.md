@@ -74,6 +74,11 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   servers too. Tandem reads them through that server's own shell, so there is nothing to
   install there. It needs the key's user to be root or to have passwordless sudo.
 - **Script library**: with more than one Proxmox, Deploy asks which server to install on.
+- **Move a virtual machine or container to another Proxmox node**: another node of the same
+  cluster, or another Proxmox server altogether. Pick the storage, network and ID there; a
+  running VM can move live. Between separate servers this uses a Proxmox feature it still
+  calls experimental.
+- **Update catalog apps**: click "Update available", or update them all at once.
 - **Copy or move a dataset to another TrueNAS**: right-click a dataset, pick the other server and
   where to put it. The servers send the data directly to each other with TrueNAS replication.
   A move checks that the copy arrived before it deletes the original.
@@ -152,8 +157,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.10.2` | Exactly that release. Never changes |
-| `0.10` | The newest `0.10.x` release |
+| `0.11.0` | Exactly that release. Never changes |
+| `0.11` | The newest `0.11.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.
