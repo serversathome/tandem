@@ -3,6 +3,7 @@ import { StatusCtx } from '../ctx.js';
 import { pve } from '../api.js';
 import { snap, useApi } from '../scope.jsx';
 import { MigrateGuest } from './transfer.jsx';
+import { askShell } from './servers.jsx';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, when } from '../format.js';
 import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
@@ -1530,7 +1531,7 @@ export function Node() {
       eyebrow="Proxmox"
       title="Host & updates"
       lede="The physical machine Proxmox runs on."
-      actions={<><NodePicker nodes={nodes} value={node} onChange={setPicked} />{status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `Shell: ${node}`, content: <Term params={{ target: 'pve', kind: 'node', node }} /> })}>Open shell</Btn>}<Btn onClick={() => power('reboot')}>Restart host</Btn><Btn kind="danger" onClick={() => power('shutdown')}>Shut down host</Btn></>}
+      actions={<><NodePicker nodes={nodes} value={node} onChange={setPicked} />{status.shell && <Btn kind="primary" onClick={async () => { if (status.curPve && !status.curPve.shell && !status.demo && (await askShell(ui, status.curPve, `Give Tandem shell access to ${status.curPve.name} and this opens without signing in. Choose "Not now" to sign in by hand.`))) await status.refresh(); ui.view({ title: `Shell: ${node}`, content: <Term params={{ target: 'pve', kind: 'node', node }} /> }); }}>Open shell</Btn>}<Btn onClick={() => power('reboot')}>Restart host</Btn><Btn kind="danger" onClick={() => power('shutdown')}>Shut down host</Btn></>}
     >
       <Loading state={st}>
         {s && (

@@ -52,11 +52,11 @@ export async function getStatus() {
 }
 
 // Add, test, change or remove a server. action: 'test' | 'add' | 'update' | 'remove'.
-export async function serverAction(action, server, id) {
+export async function serverAction(action, server, id, extra) {
   const r = await fetch('/api/servers', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-tandem': '1' },
-    body: JSON.stringify({ action, server, id }),
+    body: JSON.stringify({ action, server, id, ...(extra || {}) }),
   });
   const j = await r.json().catch(() => ({ error: r.statusText || 'Request failed' }));
   if (!r.ok) throw new Error(j.error || 'Request failed');

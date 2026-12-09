@@ -11,7 +11,8 @@ RUN npm run build
 FROM --platform=$BUILDPLATFORM node:22-alpine AS deps
 WORKDIR /deps
 COPY server/package*.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+# ssh2's optional native add-on is skipped: it would be built for the build machine's CPU, and the plain JavaScript path is enough.
+RUN npm install --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
 
 FROM node:22-alpine
 LABEL org.opencontainers.image.title="Tandem" \

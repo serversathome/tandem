@@ -275,11 +275,14 @@ async function handleServers(req, res) {
     return send(res, 400, { error: e.message });
   }
   const action = String(body.action || '');
-  if (!['test', 'add', 'update', 'remove'].includes(action)) return send(res, 400, { error: 'Unknown action' });
+  if (!['test', 'add', 'update', 'remove', 'shell-on', 'shell-off'].includes(action)) return send(res, 400, { error: 'Unknown action' });
   if (config.readOnly && action !== 'test') return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
   const input = body.server && typeof body.server === 'object' ? body.server : {};
   try {
-    const data = action === 'remove' ? servers.remove(String(body.id || '')) : await servers[action](input);
+    const data = action === 'remove' ? servers.remove(String(body.id || ''))
+      : action === 'shell-on' ? await servers.enableShell(String(body.id || ''), String(body.password || ''), body.port)
+      : action === 'shell-off' ? await servers.disableShell(String(body.id || ''))
+      : await servers[action](input);
     if (action !== 'test') audit(req, 'servers', `${action} ${input.name || input.url || body.id || ''}`.trim(), 'ok');
     return send(res, 200, { data });
   } catch (e) {

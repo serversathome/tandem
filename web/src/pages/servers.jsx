@@ -32,6 +32,7 @@ function ServerForm({ kind, old, hasDocker, close }) {
     username: old ? old.username : '',
     docker: old ? old.docker : false,
     configCopies: old ? !!old.configCopies : true,
+    rootPassword: '',
     verifyTls: old ? old.verifyTls : false,
   });
   const [busy, setBusy] = useState('');
@@ -44,6 +45,7 @@ function ServerForm({ kind, old, hasDocker, close }) {
       const id = v.tokenId.trim();
       const sec = v.secret.trim();
       b.token = id.includes('=') ? id : id && sec ? `${id}=${sec}` : '';
+      if (!old && v.rootPassword) b.rootPassword = v.rootPassword;
     } else {
       b.apiKey = v.apiKey.trim();
       b.username = v.username.trim();
@@ -102,6 +104,13 @@ function ServerForm({ kind, old, hasDocker, close }) {
             </>
           )}
         </div>
+        {kind === 'pve' && !old && (
+          <div className="setup-steps" style={{ marginTop: 6 }}>
+            <div className="panel-title">Optional: let Tandem open shells and install updates</div>
+            <p style={{ margin: '6px 0 10px' }}>Proxmox does not let an API token open a root shell or install updates. Type this server's <b>root password</b> once and Tandem adds its own key to the server, then forgets the password. After that the script library, the host shell and updates work without signing in. You can also do this later from the Servers page.</p>
+            <input type="password" value={v.rootPassword} autoComplete="new-password" placeholder="root password (optional, used once, never saved)" onChange={(e) => set('rootPassword')(e.target.value)} style={{ width: '100%' }} />
+          </div>
+        )}
         {kind === 'tn' && hasDocker && (
           <Chk checked={v.docker} onChange={set('docker')} label="Tandem is running on this TrueNAS" help="Shows every Docker container on it under Apps, through the Docker socket you mounted. Only one server can be this one." />
         )}
@@ -121,6 +130,48 @@ function ServerForm({ kind, old, hasDocker, close }) {
   );
 }
 
+// Ask for a Proxmox server's root password once and have Tandem install its key there.
+// Resolves true when shell access is ready.
+export function askShell(ui, server, why) {
+  return ui.custom((close) => <ShellSetup server={server} why={why} close={close} />);
+}
+function ShellSetup({ server, why, close }) {
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const go = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await serverAction('shell-on', null, server.id, { password: pw });
+      close(true);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="dlg-body">
+        <h2>Let Tandem into {server.name}'s shell</h2>
+        {why && <p>{why}</p>}
+        <p className="muted">Proxmox does not let an API token open a root shell or install updates, which is why it keeps asking you to sign in. Type the <b>root password of {server.name}</b> once. Tandem uses it to add its own key to that server and then forgets it: the password is never saved.</p>
+        <div className="field">
+          <label>Root password of {server.name}</label>
+          <input type="password" value={pw} autoFocus autoComplete="new-password" onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pw && !busy) go(); }} style={{ width: '100%' }} />
+          <div className="help">It needs SSH switched on for root on that server, which is how Proxmox is installed.</div>
+        </div>
+        {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
+        <p className="muted small" style={{ marginTop: 12 }}>The key is root on that server and is kept in Tandem's data folder next to its API token. Remove it any time from the Servers page.</p>
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(false)}>{why ? 'Not now' : 'Cancel'}</button>
+        <button type="button" className="btn primary" disabled={!pw || busy} onClick={go}>{busy ? 'Setting it up…' : 'Set it up'}</button>
+      </div>
+    </>
+  );
+}
+
 export function Servers({ add }) {
   const status = useContext(StatusCtx);
   const ui = useUI();
@@ -132,6 +183,7 @@ export function Servers({ add }) {
     // A second server of the same kind switches the view to "All servers".
     if (!old) status.select(kind, status.servers.some((x) => x.kind === kind) ? 'all' : r.server.id);
     ui.toast(old ? `${r.server.name} saved` : `${r.server.name} added${r.found && r.found.version ? `: ${KIND[kind]} ${r.found.version}` : ''}`);
+    if (r.shellProblem) ui.toast(`${r.server.name} was added, but shell access could not be set up: ${r.shellProblem}`, 'bad');
     if (!old) window.location.hash = '/';
   };
   // "#/servers/add/pve" from the welcome screen opens the form straight away
@@ -154,6 +206,11 @@ export function Servers({ add }) {
     if (!ok) return;
     if (await ui.act(() => serverAction('remove', null, s.id), `${s.name} removed`)) status.refresh();
   };
+  const shellOn = async (s) => { if (await askShell(ui, s)) status.refresh(); };
+  const shellOff = async (s) => {
+    const ok = await ui.confirm({ title: `Remove shell access to ${s.name}?`, body: 'Tandem takes its key off that server and forgets it. The script library and host shell go back to asking you to sign in, and Tandem can no longer install updates there.', action: 'Remove', danger: true });
+    if (ok && (await ui.act(() => serverAction('shell-off', null, s.id), 'Shell access removed'))) status.refresh();
+  };
   const locked = status.demo || status.readOnly;
   return (
     <Page
@@ -173,11 +230,12 @@ export function Servers({ add }) {
           rowKey={(s) => s.id}
           empty="No servers yet"
           emptyHint="Use the buttons above to add your first one."
-          onContext={(s, e) => ui.menu(e, [{ label: 'Change', disabled: locked, onClick: () => open(s.kind, s) }, '-', { label: 'Remove', danger: true, disabled: locked, onClick: () => remove(s) }])}
+          onContext={(s, e) => ui.menu(e, [{ label: 'Change', disabled: locked, onClick: () => open(s.kind, s) }, s.kind === 'pve' && (s.shell ? { label: 'Remove shell access', disabled: locked, onClick: () => shellOff(s) } : { label: 'Set up shell access', disabled: locked, onClick: () => shellOn(s) }), '-', { label: 'Remove', danger: true, disabled: locked, onClick: () => remove(s) }])}
           cols={[
             { key: 'name', head: 'Name', cls: 'name', cell: (s) => (<>{s.name}{s.docker && <span className="sub">Tandem runs here (Docker apps shown)</span>}{s.kind === 'tn' && s.configCopies && <span className="sub" style={s.configCopyProblem ? { color: 'var(--bad)' } : undefined}>{s.configCopyProblem ? `Configuration copy failed: ${s.configCopyProblem}` : s.configCopy ? `Configuration copied ${s.configCopy.file.replace('.tar', '')} (${s.configCopy.count} kept)` : 'First configuration copy is on its way'}</span>}</>) },
             { key: 'kind', head: 'Kind', sort: (s) => s.kind, cell: (s) => <span className={`tag kind-${s.kind}`}>{KIND[s.kind]}</span> },
             { key: 'url', head: 'Address', cls: 'mono' },
+            { key: 'shell', head: 'Shell access', sort: (s) => (s.shell ? 1 : 0), cell: (s) => (s.kind !== 'pve' ? <span className="muted">Uses its API key</span> : s.shell ? <Status tone="good">Ready</Status> : <Btn sm disabled={locked} onClick={() => shellOn(s)}>Set up</Btn>) },
             { key: 'state', head: 'Status', sort: (s) => (s.problem ? 0 : 1), cell: (s) => (s.problem ? <Status tone="bad"><span style={{ whiteSpace: 'normal' }}>{s.problem}</span></Status> : <Status tone="good">Set up</Status>) },
             {
               key: 'act', head: '', right: true,

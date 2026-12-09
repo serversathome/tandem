@@ -1,6 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import WebSocket, { WebSocketServer } from 'ws';
+import { sshShell } from './ssh.js';
 
 // In-browser terminals. The browser opens a websocket to Tandem
 // (/api/shell?...), and Tandem bridges it to one of:
@@ -113,6 +114,22 @@ async function dockerShell(ws, { target, id }) {
    after connecting, send "user:ticket\n"; the server answers "OK". Then
    keystrokes go as "0:<bytes>:<data>", a resize as "1:<cols>:<rows>:", and a
    keep-alive "2" every 30 s. Output arrives as plain data. */
+// The Proxmox host's shell over SSH with Tandem's own key: no login prompt, so a script
+// can start straight away. Used when shell access was set up for that server.
+async function sshHostShell(ws, target, run) {
+  let ended = false;
+  const sh = await sshShell(target, {
+    onData: (d) => ws.readyState === WebSocket.OPEN && ws.send(d, { binary: true }),
+    onEnd: () => { if (!ended) { ended = true; say(ws, 'closed', 'The shell ended'); ws.close(); } },
+  });
+  say(ws, 'ready', 'Proxmox shell');
+  if (run) {
+    setTimeout(() => sh.write(run + '\n'), 700);
+    say(ws, 'note', 'The installer is starting. Answer its questions below.');
+  }
+  return sh;
+}
+
 async function proxmoxShell(ws, { pve, config, node, kind, vmid, run }) {
   if (!/^[a-zA-Z0-9-]+$/.test(node || '')) throw new Error('Bad node name');
   if (kind !== 'node' && !/^\d+$/.test(String(vmid || ''))) throw new Error('Bad ID');
@@ -315,6 +332,9 @@ export function attachShell(server, { config: baseConfig, servers, dockerTarget,
         }
         if (q.target === 'pve') {
           if (!pve) throw new Error('Proxmox is not connected');
+          // With Tandem's key on that host, its shell opens without a login.
+          const ssh = pveHit && (q.kind || 'node') === 'node' ? servers.sshTarget(pveHit.spec.id) : null;
+          if (ssh && (!ssh.node || ssh.node === q.node)) return sshHostShell(ws, ssh, run);
           return proxmoxShell(ws, { pve, config, node: q.node, kind: q.kind === 'lxc' ? 'lxc' : q.kind === 'qemu' ? 'qemu' : 'node', vmid: q.vmid, run });
         }
         throw new Error('Unknown shell target');

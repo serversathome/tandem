@@ -4,6 +4,7 @@ import path from 'node:path';
 import { makeProxmox } from './proxmox.js';
 import { makeTrueNAS } from './truenas.js';
 import { makeDocker } from './docker.js';
+import { newKeyPair, sshExec } from './ssh.js';
 
 // The servers Tandem manages. They are added in the web interface and kept in
 // one file in the data folder (DATA_DIR, /data in the container), readable only
@@ -31,6 +32,7 @@ function validate(input, old) {
   const s = { kind, url, name: clean(input.name != null ? input.name : old && old.name, 60) || new URL(url).hostname, verifyTls: input.verifyTls != null ? !!input.verifyTls : !!(old && old.verifyTls) };
   if (kind === 'pve') {
     s.token = clean(input.token, 300) || (old && old.token) || '';
+    if (old && old.ssh) s.ssh = old.ssh;
     if (!/^[^@\s]+@[^!\s]+![^=\s]+=\S+$/.test(s.token)) throw new Error('The Proxmox API token should look like root@pam!tandem=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (user, an exclamation mark, the token name, an equals sign, then the secret).');
   } else {
     s.apiKey = clean(input.apiKey, 300) || (old && old.apiKey) || '';
@@ -153,7 +155,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     setInterval(() => copyConfigs().catch(() => {}), 3600000).unref();
   }
 
-  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
+  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), shell: s.kind === 'pve' ? !!(s.ssh && s.ssh.key) : undefined, configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
   const guard = () => {
     if (demo) throw new Error('This is the demo: its sample servers cannot be changed. Install Tandem to add your own.');
   };
@@ -169,6 +171,50 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       return via === 'shell' ? clients.get(s.id).docker : null;
     },
     dockerVia: (id) => { const s = list.find((x) => x.id === id); return s ? dockerVia(s) : null; },
+    // Where and how to reach a Proxmox host over SSH with Tandem's own key (null if not set up).
+    sshTarget(id) {
+      const s = list.find((x) => x.id === id && x.kind === 'pve');
+      if (!s || !s.ssh || !s.ssh.key) return null;
+      return { host: new URL(s.url).hostname, port: s.ssh.port || 22, privateKey: s.ssh.key, hostHash: s.ssh.hostHash, node: s.ssh.node };
+    },
+    // Use the root password once to add Tandem's key to the host. The password is not kept.
+    async enableShell(id, password, port) {
+      guard();
+      const i = list.findIndex((x) => x.id === id && x.kind === 'pve');
+      if (i < 0) throw new Error('That Proxmox server no longer exists.');
+      if (!password) throw new Error('Type the root password of that server.');
+      const s = list[i];
+      const host = new URL(s.url).hostname;
+      const p = Math.max(1, Math.min(65535, Number(port) || 22));
+      const mark = `tandem-${s.id}`;
+      const pair = newKeyPair(mark);
+      let hostHash = null;
+      // drop any older Tandem key for this server, then add the new one
+      const cmd = `mkdir -p /root/.ssh && touch /root/.ssh/authorized_keys && sed -i '/ ${mark}$/d' /root/.ssh/authorized_keys && echo '${pair.public}' >> /root/.ssh/authorized_keys && hostname`;
+      const r = await sshExec({ host, port: p, password, onHostHash: (h) => { hostHash = h; } }, cmd, { timeout: 30000 });
+      if (r.code !== 0) throw new Error(`Proxmox would not save the key: ${r.out.trim().slice(-200) || 'unknown reason'}`);
+      const node = r.out.trim().split('\n').pop().trim();
+      // prove the key works before relying on it
+      const check = await sshExec({ host, port: p, privateKey: pair.private, hostHash }, 'id -u', { timeout: 20000 });
+      if (check.code !== 0 || check.out.trim() !== '0') throw new Error('The key was saved, but signing in with it did not work.');
+      list[i] = { ...s, ssh: { key: pair.private, pub: pair.public, hostHash, port: p, node } };
+      save();
+      return { server: pub(list[i]) };
+    },
+    async disableShell(id) {
+      guard();
+      const i = list.findIndex((x) => x.id === id && x.kind === 'pve');
+      if (i < 0) throw new Error('That Proxmox server no longer exists.');
+      const s = list[i];
+      if (s.ssh && s.ssh.key) {
+        // take the key off the host too, if it can still be reached
+        await sshExec({ host: new URL(s.url).hostname, port: s.ssh.port || 22, privateKey: s.ssh.key, hostHash: s.ssh.hostHash }, `sed -i '/ tandem-${s.id}$/d' /root/.ssh/authorized_keys`, { timeout: 20000 }).catch(() => {});
+      }
+      const { ssh, ...rest } = s;
+      list[i] = rest;
+      save();
+      return { server: pub(list[i]) };
+    },
     // Save a configuration copy of one TrueNAS right now (before an update, say).
     async copyConfigNow(id, tag) {
       const s = list.find((x) => x.id === id && x.kind === 'tn');
@@ -203,7 +249,15 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       save();
       open(s);
       if (s.configCopies) setTimeout(() => copyConfigs().catch(() => {}), 3000).unref();
-      return { server: pub(s), found };
+      let shellProblem = null;
+      if (s.kind === 'pve' && input.rootPassword) {
+        try {
+          await this.enableShell(s.id, String(input.rootPassword));
+        } catch (e) {
+          shellProblem = e.message;
+        }
+      }
+      return { server: pub(list.find((x) => x.id === s.id)), found, shellProblem };
     },
     async update(input) {
       guard();

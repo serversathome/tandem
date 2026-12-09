@@ -6,6 +6,7 @@ import { useLive } from '../hooks.js';
 import { Btn, CopyBox, Loading, Meter, Page, Search, copyText, useUI } from '../ui.jsx';
 import Term from '../Term.jsx';
 import { KindBadge } from './pve.jsx';
+import { askShell } from './servers.jsx';
 
 const RAW = 'https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/';
 const size = (it) => [it.cpu && `${it.cpu} core${it.cpu === 1 ? '' : 's'}`, it.ram && (it.ram >= 1024 ? `${+(it.ram / 1024).toFixed(1)} GB memory` : `${it.ram} MB memory`), it.disk && `${it.disk} GB disk`].filter(Boolean).join(' · ');
@@ -120,6 +121,11 @@ export function Scripts() {
       });
     }
     if (!node) return ui.toast('No Proxmox host is online.', 'bad');
+    // Without Tandem's key on that server Proxmox asks for a login first. Offer to fix that for good.
+    if (host && !host.shell && !status.demo) {
+      const ok = await askShell(ui, host, `To install ${it.name} without signing in to the Proxmox shell every time, give Tandem shell access to ${host.name}. Choose "Not now" to carry on and sign in by hand.`);
+      if (ok) { await status.refresh(); host = { ...host, shell: true }; }
+    }
     const ok = await ui.confirm({
       title: `Deploy ${it.name}?`,
       body: info,
