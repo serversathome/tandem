@@ -12,6 +12,7 @@ import Term from '../Term.jsx';
 import { KindBadge } from './pve.jsx';
 import { ataRows, nvmeRows, smartIssues, statRows } from '../smart.js';
 import { CopyDataset, CopyFolder } from './transfer.jsx';
+import { ReplicationEditor } from './repl.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
 
@@ -144,45 +145,6 @@ function UploadClash({ clash, taken, total, close }) {
       </div>
     </>
   );
-}
-
-// Change a replication task: its name, what it covers, how long copies are kept, and
-// (when it has a timetable of its own) when it runs. Where it copies from and to stays as it is.
-async function editReplication(ui, tn, t) {
-  const sch = t.schedule || null;
-  const every = !sch ? 'day' : sch.hour === '*' ? 'hour' : /^[0-7]$/.test(String(sch.dow)) ? 'week' : 'day';
-  const withSnaps = (t.periodic_snapshot_tasks || []).length > 0;
-  const v = await ui.ask({
-    title: `Change "${t.name}"`,
-    body: `Copies ${(t.source_datasets || []).join(', ')} to ${t.target_dataset}${t.transport === 'LOCAL' ? ' on this TrueNAS' : ' on another system'}. To send it somewhere else, remove this task and set up a new backup.${!sch && withSnaps ? ' It runs right after its snapshot schedule: change the times there.' : ''}`,
-    fields: [
-      { name: 'name', label: 'Name', value: t.name, required: true },
-      ...(sch ? [
-        { name: 'every', label: 'How often', type: 'select', value: every, options: [['hour', 'Every hour'], ['day', 'Every day'], ['week', 'Every week']] },
-        { name: 'hour', label: 'At', type: 'select', value: /^\d+$/.test(String(sch.hour)) ? String(Number(sch.hour)) : '0', options: HOURS, show: (x) => x.every !== 'hour' },
-        { name: 'dow', label: 'On', type: 'select', value: /^[0-6]$/.test(String(sch.dow)) ? String(sch.dow) : '0', options: WEEKDAYS.map((d, k) => [String(k), d]), show: (x) => x.every === 'week' },
-      ] : []),
-      { name: 'keep', label: 'Keep old versions on the copy', type: 'select', value: t.retention_policy || 'NONE', options: [['SOURCE', 'As long as the original keeps them'], ['CUSTOM', 'For a set time'], ['NONE', 'Forever (never delete them)']] },
-      { name: 'keepValue', label: 'For how long', type: 'number', value: String(t.lifetime_value || 2), show: (x) => x.keep === 'CUSTOM' },
-      { name: 'keepUnit', label: 'Unit', type: 'select', value: t.lifetime_unit || 'WEEK', options: [['HOUR', 'hours'], ['DAY', 'days'], ['WEEK', 'weeks'], ['MONTH', 'months'], ['YEAR', 'years']], show: (x) => x.keep === 'CUSTOM' },
-      { name: 'recursive', type: 'checkbox', label: 'Include the datasets inside it', value: !!t.recursive },
-      { name: 'readonly', type: 'checkbox', label: 'Keep the copy read-only', help: 'Stops the copy from being changed by accident, which would break the next run.', value: t.readonly !== 'IGNORE' },
-    ],
-    action: 'Save',
-  });
-  if (!v) return false;
-  const custom = v.keep === 'CUSTOM';
-  const body = {
-    name: String(v.name).trim(),
-    recursive: !!v.recursive,
-    retention_policy: v.keep,
-    lifetime_value: custom ? Math.max(1, Math.min(999, Number(v.keepValue) || 2)) : null,
-    lifetime_unit: custom ? v.keepUnit : null,
-    // leave a stricter setting (REQUIRE) alone unless the box was cleared
-    readonly: v.readonly ? (t.readonly === 'REQUIRE' ? 'REQUIRE' : 'SET') : 'IGNORE',
-  };
-  if (sch) body.schedule = { ...sch, ...(v.every === 'hour' ? { minute: '0', hour: '*', dow: '*' } : { minute: sch.minute && sch.minute !== '*' ? sch.minute : '0', hour: String(v.hour), dow: v.every === 'week' ? String(v.dow) : '*' }) };
-  return ui.act(() => tn('replication.update', t.id, body), 'Replication task saved');
 }
 
 // Ask, then start a SMART self-test on one disk. Resolves true if it was started.
@@ -884,6 +846,10 @@ export function Datasets() {
   const snapTasks = useLive(() => tn('pool.snapshottask.query').catch(() => []), [], 60000);
   const taskOf = (id) => (snapTasks.data || []).find((t) => t.dataset === id) || null;
   const schedule = async (d) => { if (await editSnapSchedule(ui, tn, d.id, taskOf(d.id))) snapTasks.reload(); };
+  // Replication tasks that already copy a dataset (itself, or through a parent copied with everything inside).
+  const replTasks = useLive(() => tn('replication.query').catch(() => []), [], 60000);
+  const backupsOf = (id) => (replTasks.data || []).filter((t) => (t.source_datasets || []).some((src) => src === id || (t.recursive && id.startsWith(src + '/'))));
+  const changeBackup = async (t) => { if (await ui.custom((close) => <ReplicationEditor task={t} tn={tn} close={close} />)) { ui.toast('Replication task saved'); replTasks.reload(); } };
   const shares = sh.data || [];
 
   // Plain folders are loaded only when their parent is opened. `counts` says how
@@ -1040,7 +1006,8 @@ export function Datasets() {
           r.mount && { label: 'New folder inside', onClick: () => addFolder(r.mount) },
           { label: 'Copy to another pool or server', onClick: () => copyAway(r.d) },
           r.d.id.includes('/') && { label: 'Move to another pool or server', onClick: () => copyAway(r.d, true) },
-          r.d.type !== 'VOLUME' && r.d.id.includes('/') && { label: 'Back up on a schedule', onClick: () => backUpTo(r.d) },
+          ...backupsOf(r.d.id).map((t) => ({ label: `Change its backup to ${t.target_dataset}`, onClick: () => changeBackup(t) })),
+          r.d.type !== 'VOLUME' && r.d.id.includes('/') && { label: backupsOf(r.d.id).length ? 'Add another backup on a schedule' : 'Back up on a schedule', onClick: () => backUpTo(r.d).then(() => replTasks.reload()) },
           r.d.id.includes('/') && '-',
           r.d.id.includes('/') && { label: 'Delete dataset', danger: true, onClick: () => remove(r.d) },
         ]
@@ -1716,7 +1683,7 @@ export function Protection() {
     await ui.act(() => tn('pool.scrub.delete', t.id), 'Schedule removed');
     scrub.reload();
   };
-  const changeRepl = async (t) => { if (await editReplication(ui, tn, t)) repl.reload(); };
+  const changeRepl = async (t) => { if (await ui.custom((close) => <ReplicationEditor task={t} tn={tn} close={close} />)) { ui.toast('Replication task saved'); repl.reload(); } };
   const removeRepl = async (t) => {
     const ok = await ui.confirm({ title: `Remove "${t.name}"?`, body: `${t.target_dataset} stops being refreshed. The copy that is already there stays, and so does the original. A snapshot schedule that feeds this task is kept too.`, action: 'Remove', danger: true });
     if (!ok) return;

@@ -108,8 +108,8 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
 - **Back up on a schedule, to another pool or another TrueNAS**: one form (what, where, how
   often, how long to keep versions) instead of TrueNAS's three screens. One TrueNAS with two
   pools is enough. Tandem creates the snapshot schedule and the replication task (linking the
-  two servers first when there are two), and runs the first backup. Replication tasks can be
-  changed or removed afterwards.
+  two servers first when there are two), and runs the first backup. Every setting of a replication task
+  can be changed afterwards, from Data protection or by right-clicking the dataset it backs up.
 
 Screenshots of these are [below](#several-servers-1).
 
@@ -182,7 +182,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.18.2` | Exactly that release. Never changes |
+| `0.19.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
