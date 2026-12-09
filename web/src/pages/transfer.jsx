@@ -265,6 +265,24 @@ export function MigrateGuest({ guest, from, servers, close }) {
   }, []);
   const dest = places && places.find((p) => p.key === place);
 
+  // A container's disks cannot go between ZFS and other kinds of storage when it changes
+  // server (Proxmox has no way to convert them on the way). So find out what they are on now.
+  const [onZfs, setOnZfs] = useState(null);
+  useEffect(() => {
+    if (isVm) return;
+    (async () => {
+      try {
+        const api = pveOf(from.id);
+        const [cfg, stores] = await Promise.all([api.get(`/nodes/${guest.node}/lxc/${guest.vmid}/config`), api.get(`/nodes/${guest.node}/storage`)]);
+        const used = Object.entries(cfg).filter(([k]) => /^(rootfs|mp\d+)$/.test(k)).map(([, v]) => String(v).split(':')[0]);
+        const kinds = used.map((n) => (stores.find((x) => x.storage === n) || {}).type);
+        if (alive.current) setOnZfs(kinds.some((t) => t === 'zfspool'));
+      } catch {}
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const fits = (st) => isVm || !dest || !dest.remote || onZfs == null || (st.type === 'zfspool') === onZfs;
+
   useEffect(() => {
     if (!dest) return;
     setInfo(null);
@@ -281,7 +299,7 @@ export function MigrateGuest({ guest, from, servers, close }) {
         let id = String(guest.vmid);
         if (dest.remote && taken.has(id)) id = String(await api.get('/cluster/nextid'));
         setInfo({ stores: stores.filter((x) => x.active !== 0), bridges: nets.map((b) => b.iface), taken });
-        setStorage((x) => (stores.some((y) => y.storage === x) ? x : stores[0] ? stores[0].storage : ''));
+        setStorage('');
         setBridge((x) => (nets.some((y) => y.iface === x) ? x : nets[0] ? nets[0].iface : ''));
         setVmid(id);
       } catch (e) {
@@ -291,6 +309,8 @@ export function MigrateGuest({ guest, from, servers, close }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place]);
 
+  const usable = info ? info.stores.filter(fits) : [];
+  useEffect(() => { if (info && !usable.some((x) => x.storage === storage)) setStorage(usable[0] ? usable[0].storage : ''); }, [info, onZfs]);
   const clash = dest && dest.remote && info && info.taken.has(vmid.trim());
   const start = async () => {
     setPhase('starting');
@@ -347,7 +367,7 @@ export function MigrateGuest({ guest, from, servers, close }) {
                   {places ? <Sel value={place} onChange={setPlace} options={places.map((p) => [p.key, p.label])} /> : <select disabled><option>Looking…</option></select>}
                 </F>
                 <F label="Put its disks on" help={dest && !dest.remote ? 'Leave as it is to keep the same storage name' : ''}>
-                  {info ? <Sel value={storage} onChange={setStorage} options={info.stores.map((x) => [x.storage, `${x.storage}${x.avail != null ? ` (${bytes(x.avail)} free)` : ''}`])} /> : <select disabled><option>Loading…</option></select>}
+                  {info ? <Sel value={storage} onChange={setStorage} options={usable.map((x) => [x.storage, `${x.storage}${x.avail != null ? ` (${bytes(x.avail)} free)` : ''}`])} /> : <select disabled><option>Loading…</option></select>}
                 </F>
                 {dest && dest.remote && (
                   <>
@@ -360,6 +380,13 @@ export function MigrateGuest({ guest, from, servers, close }) {
                   </>
                 )}
               </div>
+              {info && usable.length < info.stores.length && (
+                <div className="banner" style={{ marginTop: 12 }}>
+                  {usable.length === 0 ? <strong>None of the storage on that server can take this container. </strong> : null}
+                  A container's disks are on {onZfs ? 'ZFS' : 'non-ZFS'} storage here, and Proxmox can only move them to the same kind on another server, so {onZfs ? 'only ZFS storage is offered' : 'ZFS storage is not offered'}.
+                  {usable.length === 0 ? ` To get around it, first move its disk here to ${onZfs ? 'a folder (directory) storage' : 'ZFS storage'} with Hardware, Move, then try again.` : ''}
+                </div>
+              )}
               {running && isVm && <Chk checked={live} onChange={setLive} label="Keep it running while it moves" help="A live migration: the machine carries on working and switches over at the end. Untick to have Proxmox refuse unless it is shut down first." />}
               {running && !isVm && <div className="banner" style={{ marginTop: 12 }}>A running container cannot move live. It is shut down, moved, and started again on the other node, so expect a short interruption.</div>}
               {dest && dest.remote && <Chk checked={keep} onChange={setKeep} label="Keep a copy on this server" help="Leaves the original here, stopped, instead of removing it once the move has succeeded." />}
