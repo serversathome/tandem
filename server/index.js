@@ -12,7 +12,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -37,7 +37,7 @@ if (config.demo) {
   }
 }
 // Every Proxmox and TrueNAS that Tandem manages. Added in the web interface.
-const servers = makeServers({ dataDir: config.dataDir, demo: config.demo, mock, mock2: config.demo ? makeMock({ second: true }) : null });
+const servers = makeServers({ dataDir: config.dataDir, demo: config.demo, mock, mock2: config.demo ? makeMock({ second: true }) : null, localDocker: docker });
 
 // TrueNAS methods that only read. Used when READ_ONLY=true.
 const TN_READ = /(^tandem\.(?!smarttest))|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions|listdir|stat|getacl|attachments)$)|(_choices$)/;
@@ -185,7 +185,8 @@ async function handleCall(req, res) {
       return send(res, 200, { data: await community.ops[op]() });
     }
     if (body.target === 'docker') {
-      if (!docker) return send(res, 503, { error: problems.docker || 'Docker is not connected. Mount /var/run/docker.sock into the Tandem container.' });
+      const docker = servers.docker(body.server ? String(body.server) : '');
+      if (!docker) return send(res, 503, { error: problems.docker || 'Docker is not connected for this server.' });
       const op = String(body.op || '');
       if (!Object.prototype.hasOwnProperty.call(docker.ops, op)) return send(res, 400, { error: 'Unknown Docker operation' });
       const args = body.args && typeof body.args === 'object' ? body.args : {};

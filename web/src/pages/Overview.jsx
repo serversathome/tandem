@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { docker, pveOf, tnOf } from '../api.js';
+import { dockerOf, pveOf, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct } from '../format.js';
@@ -134,7 +134,7 @@ function TrueNASHost({ server, useDocker }) {
       tn('tandem.history').catch(() => []),
     ]);
     // With the Docker socket connected, count every running container, not only catalog apps.
-    const info2 = useDocker ? await docker('info').catch(() => null) : null;
+    const info2 = useDocker ? await dockerOf(server.id)('info').catch(() => null) : null;
     return { info, pools, alerts, rt, apps, hist: hist || [], containers: info2 ? info2.running : null };
   }, [], 6000);
   const d = st.data;
@@ -235,7 +235,6 @@ export default function Overview() {
   const hosts = status.servers.filter((x) => x.kind === 'pve');
   const nas = status.servers.filter((x) => x.kind === 'tn');
   const none = status.servers.length === 0;
-  const dockerId = status.dockerServer;
   return (
     <Page title="Overview" lede="How your servers are doing right now, and anything that needs you.">
       {none ? (
@@ -256,7 +255,7 @@ export default function Overview() {
           ))}
           {nas.map((x) => (
             <div className="host-wrap" key={x.id} onClickCapture={() => status.select('tn', x.id)}>
-              {x.problem ? <div className="host tn-scope"><div className="banner bad"><strong>{x.name}:</strong> {x.problem}</div></div> : <TrueNASHost server={x} useDocker={dockerId === x.id} />}
+              {x.problem ? <div className="host tn-scope"><div className="banner bad"><strong>{x.name}:</strong> {x.problem}</div></div> : <TrueNASHost server={x} useDocker={!!x.dockerVia} />}
             </div>
           ))}
         </div>

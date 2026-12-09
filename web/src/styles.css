@@ -1694,7 +1694,7 @@ table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t t
 .tag.kind-tn { color: var(--tn); border-color: color-mix(in srgb, var(--tn) 50%, transparent); }
 
 /* ---------- "All servers" combined views ---------- */
-.nav-all { margin-left: auto; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; opacity: 0.6; }
+.nav-all { margin-left: 6px; flex: none; opacity: 0.5; vertical-align: -2px; }
 :root[data-skin='unifi'] .rail .nav-all { display: none; }
 .per-server-note { margin: 0 0 14px; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: var(--ink-2); background: var(--glass-soft); border: 1px dashed var(--glass-border); }
 .pool-card.click { cursor: pointer; }

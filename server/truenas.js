@@ -246,6 +246,85 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     return { started: true, minutes: eta ? Number(eta[1]) : null };
   }
 
+  // ---- Docker on this TrueNAS, without Tandem running there ----
+  // The Docker engine only listens on a socket on its own machine. So for a
+  // TrueNAS that Tandem does not run on, the same fixed-command shell that
+  // reads disk health asks the engine instead: curl to the local socket, the
+  // answer sent back base64-encoded. The paths come from Tandem's own fixed
+  // list of operations (docker.js), never from the browser.
+  const SOCK = '/var/run/docker.sock';
+  const dockerCache = new Map(); // path -> { t, out }
+  let dockerBusy = 0;
+  const dockerWait = [];
+  async function oneAtATime(fn) {
+    // a few shells at most, however many buttons were pressed
+    if (dockerBusy >= 2) await new Promise((r) => dockerWait.push(r));
+    dockerBusy++;
+    try {
+      return await fn();
+    } finally {
+      dockerBusy--;
+      const next = dockerWait.shift();
+      if (next) next();
+    }
+  }
+  function shellOutput(text) {
+    const body = (text.split('\nTANDEM_OUT\n')[1] || '').split('\nTANDEM_END')[0];
+    if (/a password is required|not in the sudoers|may not run sudo/i.test(body)) {
+      throw new Error("TrueNAS would not let this API key's user run Docker commands. The user must be root or have passwordless sudo (Credentials, Users, edit the user, allow all sudo commands with no password).");
+    }
+    return Buffer.from(body.replace(/\s+/g, ''), 'base64');
+  }
+  async function dockerRequest(method, path, { raw: wantRaw = false, timeout = 30000 } = {}) {
+    if (!/^\/[A-Za-z0-9/_.?=&%-]*$/.test(path) || !['GET', 'POST', 'DELETE'].includes(method)) throw new Error('Bad Docker request');
+    const ttl = method !== 'GET' ? 0 : path === '/info' ? 60000 : 4000;
+    const hit = dockerCache.get(path);
+    if (ttl && hit && Date.now() - hit.t < ttl) return hit.out;
+    if (!ttl) dockerCache.clear();
+    if (!ready) await connect();
+    else await ready;
+    const secs = Math.ceil(timeout / 1000);
+    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; $S curl -s --max-time ${secs} -X ${method} --unix-socket ${SOCK} -w '\\nTANDEM_CODE %{http_code}' 'http://d${path}' 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
+    const buf = shellOutput(await oneAtATime(() => runShell(cmd, timeout + 15000)));
+    const mark = buf.lastIndexOf('\nTANDEM_CODE ');
+    const code = mark >= 0 ? Number(buf.subarray(mark + 13).toString().trim()) : 0;
+    const data = mark >= 0 ? buf.subarray(0, mark) : buf;
+    if (!code) throw new Error('Docker did not answer on this TrueNAS. Apps may be switched off there, or the pool that holds them is not set.');
+    let out = null;
+    if (code >= 200 && code < 300) {
+      if (wantRaw) out = data;
+      else if (data.length) {
+        try {
+          out = JSON.parse(data.toString('utf8'));
+        } catch {}
+      }
+    } else if (code !== 304) {
+      let msg = `Docker answered ${code}`;
+      try {
+        msg = JSON.parse(data.toString('utf8')).message || msg;
+      } catch {}
+      throw Object.assign(new Error(msg), { status: code });
+    }
+    if (ttl) dockerCache.set(path, { t: Date.now(), out });
+    return out;
+  }
+  // Usage numbers for every running container in one go: { id: stats }.
+  async function dockerAllStats() {
+    if (!ready) await connect();
+    else await ready;
+    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; for i in $($S curl -s --max-time 10 --unix-socket ${SOCK} 'http://d/containers/json' | python3 -c 'import json,sys; print(" ".join(c["Id"] for c in json.load(sys.stdin)))' 2>/dev/null); do printf '%s ' "$i"; $S curl -s --max-time 6 --unix-socket ${SOCK} "http://d/containers/$i/stats?stream=false&one-shot=true"; echo; done 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
+    const text = shellOutput(await oneAtATime(() => runShell(cmd, 90000))).toString('utf8');
+    const out = {};
+    for (const line of text.split('\n')) {
+      const sp = line.indexOf(' ');
+      if (sp < 12) continue;
+      try {
+        out[line.slice(0, sp)] = JSON.parse(line.slice(sp + 1));
+      } catch {}
+    }
+    return out;
+  }
+
   async function call(method, params = []) {
     if (method === 'tandem.realtime' || method === 'tandem.history') {
       if (!ready) await connect();
@@ -329,5 +408,5 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     ready = null;
   }
 
-  return { call, close };
+  return { call, close, docker: { request: dockerRequest, allStats: dockerAllStats } };
 }

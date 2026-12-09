@@ -1,5 +1,5 @@
 import React, { useContext, useState } from 'react';
-import { catalog, pve } from '../api.js';
+import { catalog, pve, pveOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { Btn, CopyBox, Loading, Meter, Page, Search, copyText, useUI } from '../ui.jsx';
@@ -30,7 +30,8 @@ export function Scripts() {
   const [order, setOrder] = useState('az');
   const st = useLive(() => catalog('list'), [], 4000);
   const nodes = useLive(() => pve.get('/nodes'), [], 0);
-  const node = ((nodes.data || []).find((n) => n.status === 'online') || {}).node;
+  const defaultNode = ((nodes.data || []).find((n) => n.status === 'online') || {}).node;
+  const node = defaultNode;
   const d = st.data || { items: [] };
   const all = d.items || [];
   // Topics: the project's own categories when Tandem could read them, otherwise the tags in each script.
@@ -54,12 +55,44 @@ export function Scripts() {
   const fresh = all.filter((it) => it.added).sort((a, b) => b.added - a.added).slice(0, 8);
   const dateWord = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
+  // With several Proxmox servers, ask which one the installer should run on.
+  const hosts = (status.servers || []).filter((x) => x.kind === 'pve' && !x.problem);
+  const chooseHost = (it) =>
+    ui.custom((close) => (
+      <>
+        <div className="dlg-body">
+          <h2>Where should {it.name} go?</h2>
+          <p>You have {hosts.length} Proxmox servers. Choose the one to install on.</p>
+          <div className="opt-list" style={{ marginTop: 12 }}>
+            {hosts.map((h) => (
+              <button key={h.id} type="button" className="opt" onClick={() => close(h)}>
+                <b>{h.name}</b>
+                <span>{h.url.replace(/^https?:\/\//, '')}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="dlg-foot">
+          <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>
+        </div>
+      </>
+    ));
+
   const deploy = async (it) => {
+    let host = status.curPve;
+    let node = defaultNode;
+    if (status.shell && hosts.length > 1) {
+      host = await chooseHost(it);
+      if (!host) return;
+      const list = await pveOf(host.id).get('/nodes').catch(() => []);
+      node = ((list || []).find((n) => n.status === 'online') || {}).node;
+      if (!node) return ui.toast(`No node of ${host.name} is online.`, 'bad');
+    }
     const command = `bash -c "$(curl -fsSL ${RAW}${it.path})"`;
     const what = it.kind === 'vm' ? 'virtual machine' : 'LXC container';
     const info = (
       <>
-        <p>Runs the community installer for <b>{it.name}</b> on the Proxmox host{node ? ` ${node}` : ''}. It creates a new {what} and installs {it.name} in it. The installer asks its own questions in the terminal (default or advanced settings, storage, ID), and you answer them there.</p>
+        <p>Runs the community installer for <b>{it.name}</b> on the Proxmox host{node ? ` ${node}` : ''}{hosts.length > 1 && host ? ` (${host.name})` : ''}. It creates a new {what} and installs {it.name} in it. The installer asks its own questions in the terminal (default or advanced settings, storage, ID), and you answer them there.</p>
         {size(it) && <p className="muted" style={{ marginTop: 8 }}>Its defaults: {size(it)}{osOf(it) ? ` · ${osOf(it)}` : ''}.</p>}
         <CopyBox text={command} label="Copy command" />
         <p className="small" style={{ marginTop: 10 }}>
@@ -92,7 +125,7 @@ export function Scripts() {
       action: 'Open terminal and run it',
     });
     if (!ok) return;
-    ui.view({ title: `Deploying ${it.name} on ${node}`, content: <><Term params={{ target: 'pve', kind: 'node', node, script: it.path }} /><p className="muted small" style={{ marginTop: 8 }}>If Proxmox asks for a login first, sign in as root; the installer starts by itself once you are in. The installer asks two kinds of questions. A line ending in a colon, like "Select [default=debian]:", wants you to type the word shown in the list (or just press Enter for the default); arrow keys do nothing there and show up as ^[[A. Boxed menus are moved through with the arrow keys and Tab, and confirmed with Enter. When it says it is finished, close this window; the new machine appears under Virtual machines & containers.</p></> });
+    ui.view({ title: `Deploying ${it.name} on ${hosts.length > 1 && host ? `${host.name} · ` : ''}${node}`, content: <><Term params={{ target: 'pve', kind: 'node', node, script: it.path, ...(host ? { server: host.id } : {}) }} /><p className="muted small" style={{ marginTop: 8 }}>If Proxmox asks for a login first, sign in as root; the installer starts by itself once you are in. The installer asks two kinds of questions. A line ending in a colon, like "Select [default=debian]:", wants you to type the word shown in the list (or just press Enter for the default); arrow keys do nothing there and show up as ^[[A. Boxed menus are moved through with the arrow keys and Tab, and confirmed with Enter. When it says it is finished, close this window; the new machine appears under Virtual machines & containers.</p></> });
   };
 
   const pageOf = (it) => `https://community-scripts.org/scripts/${it.slug}`;

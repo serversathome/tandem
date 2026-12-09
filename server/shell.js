@@ -21,7 +21,8 @@ const say = (ws, type, message) => {
 };
 
 /* ---------- TrueNAS host shell ---------- */
-async function truenasShell(ws, { tn, config, options }) {
+// run: a command typed for the user once the shell is open (Tandem's own, never the browser's).
+async function truenasShell(ws, { tn, config, options, run, title }) {
   const token = await tn.call('auth.generate_token', [120, {}, true, true]);
   const base = new URL(config.truenas.url);
   const up = new WebSocket(`wss://${base.host}/websocket/shell`, { rejectUnauthorized: config.truenas.verifyTls, handshakeTimeout: 15000 });
@@ -35,7 +36,8 @@ async function truenasShell(ws, { tn, config, options }) {
       } catch {}
       if (m.msg === 'connected') {
         id = m.id;
-        return say(ws, 'ready', options ? (options.vm_id ? 'serial console' : 'container shell') : 'TrueNAS shell');
+        if (run) setTimeout(() => up.readyState === WebSocket.OPEN && up.send(Buffer.from(run + '\n'), { binary: true }), 600);
+        return say(ws, 'ready', title || (options ? (options.vm_id ? 'serial console' : 'container shell') : 'TrueNAS shell'));
       }
       say(ws, 'error', (m.error && m.error.reason) || 'TrueNAS refused the shell');
       return up.close();
@@ -215,7 +217,7 @@ export function attachShell(server, { config: baseConfig, servers, dockerTarget,
     // Which server this terminal or screen is for. The rest of this handler
     // sees it the way it always has: one Proxmox, one TrueNAS.
     const sid = u.searchParams.get('server') || '';
-    const pveHit = servers.pick('pve', u.searchParams.get('target') === 'tn' ? '' : sid);
+    const pveHit = servers.pick('pve', u.searchParams.get('target') === 'pve' || u.pathname === '/api/vnc' ? sid : '');
     const tnHit = servers.pick('tn', u.searchParams.get('target') === 'tn' ? sid : '');
     const pve = pveHit && pveHit.client;
     const tn = tnHit && tnHit.client;
@@ -297,6 +299,15 @@ export function attachShell(server, { config: baseConfig, servers, dockerTarget,
             options = { virt_instance_id: q.virt };
           }
           return truenasShell(ws, { tn, config, options });
+        }
+        if (q.target === 'docker' && sid && servers.dockerVia(sid) === 'shell') {
+          // A container on a TrueNAS that Tandem does not run on: open that server's
+          // shell and step into the container from there. Leaving the container ends it.
+          const hit = servers.pick('tn', sid);
+          if (!hit || !hit.client) throw new Error('TrueNAS is not connected');
+          if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(q.id || '')) throw new Error('Bad container id');
+          const enter = `S=''; [ "$(id -u)" = 0 ] || S='sudo -n'; clear; exec $S docker exec -it ${q.id} sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi'`;
+          return truenasShell(ws, { tn: hit.client, config: { ...config, truenas: hit.spec }, run: enter, title: 'Container shell' });
         }
         if (q.target === 'docker') {
           if (!dockerTarget) throw new Error('Docker is not connected');

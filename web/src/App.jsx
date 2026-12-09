@@ -232,7 +232,13 @@ function NavGroup({ cls, title, sub, items, route, choices, chosen, onChoose, al
           <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''} title={label}>
             <span className="nav-ico"><Ico name={icon} /></span>
             <span className="nav-lbl">{label}</span>
-            {all && COMBINED.includes(href) && <span className="nav-all" title="Shows every server together">all</span>}
+            {all && COMBINED.includes(href) && (
+              <svg className="nav-all" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Shows every server together">
+                <title>Shows every server together</title>
+                <path d="M12 3 3 8l9 5 9-5-9-5Z" />
+                <path d="m3 13 9 5 9-5" />
+              </svg>
+            )}
           </a>
         ))}
       </nav>
@@ -288,12 +294,10 @@ export default function App() {
     localStorage.setItem(`tandem-server-${kind}`, id);
     setSel((o) => (o[kind] === id ? o : { ...o, [kind]: id }));
   };
-  // The TrueNAS that Tandem runs on (its Docker containers are the ones the socket shows).
-  const dockerOn = status.docker && status.docker.configured;
-  const dockerServer = dockerOn ? (of('tn').find((x) => x.docker) || (of('tn').length === 1 ? of('tn')[0] : null) || {}).id || null : null;
   const hasPve = !!curPve;
   const hasTn = !!curTn;
-  const hasDocker = !!dockerOn && (!curTn || dockerServer === curTn.id);
+  // Docker containers: on the selected TrueNAS (by socket or through its shell), or on this machine when there is no TrueNAS at all.
+  const hasDocker = curTn ? !!curTn.dockerVia : !!(status.docker && status.docker.configured);
   const tnNav = TN_NAV;
   const blocked = (route.startsWith('/pve') && !hasPve) || (route.startsWith('/tn') && !hasTn && !((route === '/tn/docker' || route === '/tn/apps') && hasDocker));
   // Pages read the selected pair through the same fields they always have.
@@ -303,7 +307,6 @@ export default function App() {
     truenas: { configured: hasTn && !curTn.problem, url: curTn ? curTn.url : '', problem: curTn ? curTn.problem : null, name: curTn ? curTn.name : '' },
     dockerRaw: status.docker,
     docker: { ...(status.docker || {}), configured: hasDocker },
-    dockerServer,
     curPve,
     curTn,
     allPve: isAll('pve'),

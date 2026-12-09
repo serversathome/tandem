@@ -35,8 +35,14 @@ function demux(buf) {
   return Buffer.concat(out).toString('utf8');
 }
 
-export function makeDocker(target) {
-  function request(method, path, { raw = false, timeout = 30000 } = {}) {
+// target: where the Docker engine is (a socket or a TCP address).
+// via: use this instead to reach an engine some other way. It supplies
+//   request(method, path, { raw, timeout }) with the same results as below, and
+//   allStats() returning { id: statsJson } for every running container at once.
+//   Tandem uses it for a TrueNAS it does not run on, through that server's shell.
+export function makeDocker(target, via = null) {
+  const request = via ? via.request : localRequest;
+  function localRequest(method, path, { raw = false, timeout = 30000 } = {}) {
     return new Promise((resolve, reject) => {
       const req = http.request({ ...target, method, path, headers: { Host: 'docker', Accept: 'application/json' }, timeout }, (res) => {
         const chunks = [];
@@ -83,7 +89,9 @@ export function makeDocker(target) {
   let busy = false;
 
   async function sampleOne(id) {
-    const s = await request('GET', `/containers/${id}/stats?stream=false&one-shot=true`, { timeout: 8000 });
+    absorb(id, await request('GET', `/containers/${id}/stats?stream=false&one-shot=true`, { timeout: 8000 }));
+  }
+  function absorb(id, s) {
     if (!s || !s.cpu_stats) return;
     const total = s.cpu_stats.cpu_usage ? s.cpu_stats.cpu_usage.total_usage : 0;
     const system = s.cpu_stats.system_cpu_usage || 0;
@@ -134,6 +142,13 @@ export function makeDocker(target) {
     }
     busy = true;
     try {
+      if (via) {
+        // one round trip for every container, instead of one each
+        const all = await via.allStats();
+        for (const [id, st] of Object.entries(all)) absorb(id, st);
+        for (const [id, e] of stats) if (Date.now() - e.seen > 90000) stats.delete(id);
+        return;
+      }
       const list = await request('GET', '/containers/json');
       const ids = list.map((c) => c.Id);
       let i = 0;
@@ -160,7 +175,7 @@ export function makeDocker(target) {
     stats: async () => {
       lastAsked = Date.now();
       if (!timer) {
-        timer = setInterval(sampleAll, 8000);
+        timer = setInterval(sampleAll, via ? 20000 : 8000);
         timer.unref();
         sampleAll();
       }

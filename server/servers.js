@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makeProxmox } from './proxmox.js';
 import { makeTrueNAS } from './truenas.js';
+import { makeDocker } from './docker.js';
 
 // The servers Tandem manages. They are added in the web interface and kept in
 // one file in the data folder (DATA_DIR, /data in the container), readable only
@@ -60,7 +61,8 @@ async function probe(s) {
   }
 }
 
-export function makeServers({ dataDir, demo, mock, mock2 }) {
+// localDocker: the Docker client for the machine Tandem itself runs on (a mounted socket), if any.
+export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
   const file = path.join(dataDir, 'servers.json');
   let list = [];
   const clients = new Map(); // id -> { client } or { problem }
@@ -88,7 +90,9 @@ export function makeServers({ dataDir, demo, mock, mock2 }) {
 
   function open(s) {
     try {
-      clients.set(s.id, { client: build(s) });
+      const client = build(s);
+      // Every TrueNAS can show its Docker containers: through its shell, unless it is the one Tandem runs on.
+      clients.set(s.id, { client, docker: s.kind === 'tn' ? makeDocker(null, client.docker) : null });
     } catch (e) {
       clients.set(s.id, { problem: e.message });
     }
@@ -108,13 +112,25 @@ export function makeServers({ dataDir, demo, mock, mock2 }) {
       throw new Error(`Tandem could not save to ${dataDir} (${e.code || e.message}). Mount a writable volume there so your servers are remembered.`);
     }
   }
-  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, problem: (clients.get(s.id) || {}).problem || null });
+  // How this TrueNAS's Docker containers are reached: 'socket' (Tandem runs on it), 'shell' (it does not), or null.
+  const isLocal = (s) => !!localDocker && s.kind === 'tn' && (s.docker || (!list.some((x) => x.docker) && list.filter((x) => x.kind === 'tn').length === 1));
+  const dockerVia = (s) => (s.kind !== 'tn' ? null : demo ? (s.docker ? 'socket' : null) : isLocal(s) ? 'socket' : (clients.get(s.id) || {}).docker ? 'shell' : null);
+  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), problem: (clients.get(s.id) || {}).problem || null });
   const guard = () => {
     if (demo) throw new Error('This is the demo: its sample servers cannot be changed. Install Tandem to add your own.');
   };
 
   return {
     list: () => list.map(pub),
+    // The Docker client for a TrueNAS (or for the machine Tandem runs on when no server is named).
+    docker(id) {
+      const s = id ? list.find((x) => x.id === id && x.kind === 'tn') : null;
+      if (!s) return localDocker || null;
+      const via = dockerVia(s);
+      if (via === 'socket') return localDocker;
+      return via === 'shell' ? clients.get(s.id).docker : null;
+    },
+    dockerVia: (id) => { const s = list.find((x) => x.id === id); return s ? dockerVia(s) : null; },
     // The server of this kind with this id, or the first of that kind when no id is given.
     pick(kind, id) {
       const s = id ? list.find((x) => x.id === id && x.kind === kind) : list.find((x) => x.kind === kind);

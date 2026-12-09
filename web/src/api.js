@@ -38,7 +38,9 @@ export const tnOf = (server) => (method, ...params) => call({ target: 'tn', serv
 export const tn = (method, ...params) => tnOf(current.tn)(method, ...params);
 
 // Docker engine operation, e.g. docker('list') or docker('restart', { id }).
-export const docker = (op, args) => call({ target: 'docker', op, args });
+export const dockerOf = (server) => (op, args) => call({ target: 'docker', server, op, args });
+// ...on the selected TrueNAS (or the machine Tandem runs on when there is none).
+export const docker = (op, args) => dockerOf(current.tn)(op, args);
 
 // Community script catalog (list, refresh).
 export const catalog = (op) => call({ target: 'catalog', op });

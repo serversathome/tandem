@@ -23,7 +23,7 @@ export default function Term({ params }) {
     term.loadAddon(fit);
     term.open(box.current);
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const server = params.target === 'pve' || params.target === 'tn' ? serverOf(params.target) : null;
+    const server = params.server || (params.target === 'pve' ? serverOf('pve') : params.target === 'tn' || params.target === 'docker' ? serverOf('tn') : null);
     const ws = new WebSocket(`${proto}://${window.location.host}/api/shell?${new URLSearchParams(server ? { ...params, server } : params)}`);
     ws.binaryType = 'arraybuffer';
     const enc = new TextEncoder();
