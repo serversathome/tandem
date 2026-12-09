@@ -2,6 +2,7 @@ import React, { useContext, useState } from 'react';
 import { StatusCtx } from '../ctx.js';
 import { nasDependents } from '../links.js';
 import { tn } from '../api.js';
+import { snap, useApi } from '../scope.jsx';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, toDate, when } from '../format.js';
 import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, Table, copyText, useUI } from '../ui.jsx';
@@ -84,6 +85,7 @@ export function smartVerdict(m) {
 
 // Ask, then start a SMART self-test on one disk. Resolves true if it was started.
 async function runSmartTest(ui, name, kind) {
+  const { tn, pve, docker } = snap();
   const ok = await ui.confirm({
     title: `Run a ${kind} self-test on ${name}?`,
     body: kind === 'short' ? 'A quick check of the drive, about two minutes. The drive stays in use.' : 'Reads the entire surface of the drive. It can take many hours on a large disk. The drive stays in use but may be a little slower.',
@@ -99,6 +101,7 @@ async function runSmartTest(ui, name, kind) {
 }
 
 function SmartDetails({ name, onDone }) {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const st = useLive(() => tn('tandem.smart'), [name], 20000);
   const m = (st.data || []).find((x) => x.name === name);
@@ -232,6 +235,7 @@ function SmartDetails({ name, onDone }) {
 }
 
 export function Pools() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const pools = useLive(() => tn('pool.query'), [], 10000);
   const disks = useLive(async () => {
@@ -290,7 +294,7 @@ export function Pools() {
     const uses = (att || []).filter((a) => a.attachments && a.attachments.length).map((a) => `${a.type}: ${a.attachments.slice(0, 6).join(', ')}${a.attachments.length > 6 ? ` and ${a.attachments.length - 6} more` : ''}`);
     let hit = [];
     if (status.proxmox.configured) {
-      const deps = await nasDependents(status.truenas.url).catch(() => []);
+      const deps = await nasDependents(status.truenas.url, tn).catch(() => []);
       hit = [...new Set(deps.filter((d) => String(d.source).startsWith(`/mnt/${p.name}/`) || d.source === `/mnt/${p.name}`).flatMap((d) => [d.storage, ...d.guests.map((g) => g.name)]))];
     }
     const ok = await ui.confirm({
@@ -424,6 +428,7 @@ const modeWords = (stat) => {
 // right after: with an access list on the parent the list is inherited by the
 // filesystem itself and only the owner is copied; without one the mode is copied too.
 async function newFolder(ui, parent) {
+  const { tn, pve, docker } = snap();
   let stat = null;
   let acl = null;
   try {
@@ -655,6 +660,7 @@ function PermsDialog({ dataset, stat, trio0, hasAcl, kindId, close }) {
 // "Add Dataset" would; Tandem then applies the owner and the chosen permissions
 // to whatever TrueNAS actually wrote (it reads the result back, it does not assume).
 async function newDataset(ui, parentId) {
+  const { tn, pve, docker } = snap();
   let users = [];
   let groups = [];
   const parent = { acltype: null, nfs4List: false, acl: [] };
@@ -724,7 +730,7 @@ async function newDataset(ui, parentId) {
 }
 
 // Every share TrueNAS serves, in one list: { proto, name, path, enabled }.
-async function allShares() {
+async function allShares(tn) {
   const [smb, nfs, iscsi] = await Promise.all([tn('sharing.smb.query').catch(() => []), tn('sharing.nfs.query').catch(() => []), tn('iscsi.extent.query').catch(() => [])]);
   return [
     ...smb.map((x) => ({ proto: 'smb', name: x.name, path: x.path, enabled: x.enabled })),
@@ -757,6 +763,7 @@ function ShareTags({ d, shares }) {
 }
 
 export function Datasets() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const [showInternal, setShowInternal] = useState(false);
   const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
@@ -1006,6 +1013,7 @@ export function Datasets() {
 /* ---------- File browser ---------- */
 
 export function Files({ path }) {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const here = '/' + String(path || '').replace(/^\/+|\/+$/g, '');
   const atRoot = here === '/' || here === '/mnt';
@@ -1134,13 +1142,14 @@ function aclWho(e) {
 }
 
 function DatasetInfo({ dataset }) {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const st = useLive(async () => {
     const list = await tn('pool.dataset.query', [['id', '=', dataset]], { extra: { flat: true } });
     const d = list[0];
     if (!d) throw new Error('That dataset no longer exists.');
     const mount = parsed(d.mountpoint);
-    const [stat, acl, shares] = await Promise.all([mount ? tn('filesystem.stat', mount).catch(() => null) : null, mount ? tn('filesystem.getacl', mount, true, true).catch(() => null) : null, allShares()]);
+    const [stat, acl, shares] = await Promise.all([mount ? tn('filesystem.stat', mount).catch(() => null) : null, mount ? tn('filesystem.getacl', mount, true, true).catch(() => null) : null, allShares(tn)]);
     return { d, mount, stat, acl, shares };
   }, [dataset], 30000);
   const x = st.data;
@@ -1290,6 +1299,7 @@ function DatasetInfo({ dataset }) {
 }
 
 export function Snapshots({ dataset }) {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const st = useLive(() => tn('pool.snapshot.query', [['dataset', '=', dataset]], { order_by: ['-createtxg'], extra: { properties: ['creation', 'used', 'referenced'] } }), [dataset], 20000);
   const created = (s) => (s.properties && s.properties.creation ? parsed(s.properties.creation) : null);
@@ -1343,6 +1353,7 @@ export function Snapshots({ dataset }) {
 /* ---------- Shares ---------- */
 
 export function Shares() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const smb = useLive(() => tn('sharing.smb.query'), [], 20000);
   const nfs = useLive(() => tn('sharing.nfs.query'), [], 20000);
@@ -1439,6 +1450,7 @@ export function Shares() {
 /* ---------- Data protection ---------- */
 
 export function Protection() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const snap = useLive(() => tn('pool.snapshottask.query'), [], 20000);
   const repl = useLive(() => tn('replication.query'), [], 20000);
@@ -1539,6 +1551,7 @@ export function Protection() {
 const APP_TONE = { RUNNING: 'good', ACTIVE: 'good', DEPLOYING: 'warn', STOPPING: 'warn', STOPPED: 'off', CRASHED: 'bad' };
 
 export function Apps() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const st = useLive(() => tn('app.query'), [], 8000);
   const power = async (a, start) => {
@@ -1573,13 +1586,14 @@ export function Apps() {
      virt.instance.*  "Instances" containers and VMs (25.04 and 25.10)
      container.*      LXC containers (27 and newer) */
 
-const tryList = (method) => tn(method).then((x) => (Array.isArray(x) ? x : []), () => null);
+const tryList = (tn, method) => tn(method).then((x) => (Array.isArray(x) ? x : []), () => null);
 
 export function Machines() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const [kind, setKind] = useState('all');
   const st = useLive(async () => {
-    const [vms, virt, cts] = await Promise.all([tryList('vm.query'), tryList('virt.instance.query'), tryList('container.query')]);
+    const [vms, virt, cts] = await Promise.all([tryList(tn, 'vm.query'), tryList(tn, 'virt.instance.query'), tryList(tn, 'container.query')]);
     const rows = [];
     for (const v of vms || []) {
       const state = (v.status && v.status.state) || 'STOPPED';
@@ -1747,6 +1761,7 @@ const SERVICE_WORDS = {
 };
 
 export function Services() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const st = useLive(() => tn('service.query'), [], 10000);
   const rows = (st.data || []).sort((a, b) => a.service.localeCompare(b.service));
@@ -1786,6 +1801,7 @@ export function Services() {
 export const ALERT_TONE = { INFO: 'off', NOTICE: 'off', WARNING: 'warn', ERROR: 'bad', CRITICAL: 'bad', ALERT: 'bad', EMERGENCY: 'bad' };
 
 export function Alerts() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const st = useLive(() => tn('alert.list'), [], 15000);
   const rows = (st.data || []).sort((a, b) => (toDate(b.datetime) || 0) - (toDate(a.datetime) || 0));
@@ -1840,6 +1856,7 @@ export function Alerts() {
 /* ---------- System ---------- */
 
 export function System() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const info = useLive(() => tn('system.info'), [], 15000);
   const upd = useLive(() => tn('update.status').catch(() => null), [], 0);
@@ -1903,7 +1920,7 @@ export function System() {
   const install = async (v) => {
     let hit = [];
     if (status.proxmox.configured) {
-      const deps = await nasDependents(status.truenas.url).catch(() => []);
+      const deps = await nasDependents(status.truenas.url, tn).catch(() => []);
       hit = [...new Set(deps.flatMap((d) => d.guests.filter((g) => g.running).map((g) => g.name)))];
     }
     const ok = await ui.confirm({
@@ -1921,7 +1938,7 @@ export function System() {
   const power = async (method, word) => {
     let hit = [];
     if (status.proxmox.configured) {
-      const deps = await nasDependents(status.truenas.url).catch(() => []);
+      const deps = await nasDependents(status.truenas.url, tn).catch(() => []);
       hit = [...new Set(deps.flatMap((d) => d.guests.filter((g) => g.running).map((g) => g.name)))];
     }
     const warnings = [];

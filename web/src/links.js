@@ -1,12 +1,12 @@
-import { allServers, pveOf, tn as tnNow, tnOf } from './api.js';
+import { allServers, pveOf, tn as tnNow } from './api.js';
 
 // Cross-system awareness: which Proxmox storages live on this TrueNAS, and
 // which virtual machines and containers keep their disks there. Matching is
 // by address: the TrueNAS URL's host plus every address on its interfaces.
-// Looks at every Proxmox server Tandem knows. tnId names the TrueNAS to ask
-// (default: the one selected in the sidebar).
-export async function nasDependents(truenasUrl, tnId) {
-  const tn = tnId ? tnOf(tnId) : tnNow;
+// Looks at every Proxmox server Tandem knows. tnFn is the bound call for the
+// TrueNAS to ask (default: the one touched last).
+export async function nasDependents(truenasUrl, tnFn) {
+  const tn = tnFn || tnNow;
   const hosts = allServers('pve');
   const ifaces = await tn('interface.query').catch(() => []);
   const per = await Promise.all(hosts.map((h) => dependentsOn(truenasUrl, ifaces, pveOf(h.id), hosts.length > 1 ? h.name : '').catch(() => [])));

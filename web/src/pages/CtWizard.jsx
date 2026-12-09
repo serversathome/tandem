@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { pve } from '../api.js';
+import { snap, useApi } from '../scope.jsx';
 import { bytes } from '../format.js';
 import { Chk, F, Num, Sel, Txt } from './VmWizard.jsx';
 
@@ -10,7 +11,7 @@ const STEPS = [['general', 'General'], ['template', 'Template'], ['disks', 'Disk
 const validName = (n) => /^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,61}[a-zA-Z0-9])?$/.test(n);
 const tplName = (volid) => volid.split('/').pop().replace(/\.tar\.(zst|xz|gz|bz2)$/, '');
 
-async function loadNode(node) {
+async function loadNode(pve, node) {
   const [stores, bridges] = await Promise.all([
     pve.get(`/nodes/${node}/storage`, { enabled: 1 }),
     pve.get(`/nodes/${node}/network`, { type: 'any_bridge' }).catch(() => []),
@@ -99,6 +100,7 @@ function problems(s, cx) {
 }
 
 export default function CtWizard({ close }) {
+  const { tn, pve, docker } = useApi();
   const [cx, setCx] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const [s, setS] = useState(null);
@@ -120,7 +122,7 @@ export default function CtWizard({ close }) {
           pve.get('/cluster/nextid'),
           pve.get('/cluster/resources', { type: 'vm' }).catch(() => []),
           pve.get('/pools').catch(() => []),
-          loadNode(nodes[0]),
+          loadNode(pve, nodes[0]),
         ]);
         const st = nd.stores[0] ? nd.stores[0].storage : '';
         setCx({ nodes, usedIds: new Set(guests.map((g) => Number(g.vmid))), pools: (pools || []).map((p) => p.poolid), ...nd });
@@ -153,7 +155,7 @@ export default function CtWizard({ close }) {
   const changeNode = async (node) => {
     set({ node });
     try {
-      const nd = await loadNode(node);
+      const nd = await loadNode(pve, node);
       const st = nd.stores[0] ? nd.stores[0].storage : '';
       setCx((c) => ({ ...c, ...nd }));
       setS((p) => ({ ...p, template: nd.templates[0] ? nd.templates[0].volid : '', rootStorage: st, bridge: nd.bridges[0], mounts: p.mounts.map((m) => ({ ...m, storage: st })) }));

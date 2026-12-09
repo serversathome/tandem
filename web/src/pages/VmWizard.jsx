@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { pve } from '../api.js';
+import { snap, useApi } from '../scope.jsx';
 import { bytes } from '../format.js';
 
 /* New virtual machine, step by step. The steps and the choices mirror Proxmox's
@@ -27,7 +28,7 @@ const isWin = (os) => /^w/.test(os);
 const validName = (n) => /^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,61}[a-zA-Z0-9])?$/.test(n);
 const newDisk = (storage, bus = 'scsi') => ({ bus, storage, size: 32, format: '', cache: '', discard: false, iothread: true, ssd: false, backup: true });
 
-async function loadNode(node) {
+async function loadNode(pve, node) {
   const [stores, bridges] = await Promise.all([
     pve.get(`/nodes/${node}/storage`, { enabled: 1 }),
     pve.get(`/nodes/${node}/network`, { type: 'any_bridge' }).catch(() => []),
@@ -151,6 +152,7 @@ export function Chk({ checked, onChange, label, help, disabled }) {
 }
 
 export default function VmWizard({ close }) {
+  const { tn, pve, docker } = useApi();
   const [cx, setCx] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const [s, setS] = useState(null);
@@ -172,7 +174,7 @@ export default function VmWizard({ close }) {
           pve.get('/cluster/nextid'),
           pve.get('/cluster/resources', { type: 'vm' }).catch(() => []),
           pve.get('/pools').catch(() => []),
-          loadNode(nodes[0]),
+          loadNode(pve, nodes[0]),
         ]);
         const st = nd.stores[0] ? nd.stores[0].storage : '';
         setCx({ nodes, usedIds: new Set(guests.map((g) => Number(g.vmid))), pools: (pools || []).map((p) => p.poolid), ...nd });
@@ -205,7 +207,7 @@ export default function VmWizard({ close }) {
   const changeNode = async (node) => {
     set({ node });
     try {
-      const nd = await loadNode(node);
+      const nd = await loadNode(pve, node);
       const st = nd.stores[0] ? nd.stores[0].storage : '';
       setCx((c) => ({ ...c, ...nd }));
       setS((p) => ({ ...p, iso: nd.isos[0] ? nd.isos[0].volid : '', media: nd.isos.length ? p.media : 'none', virtio: '', efiStorage: st, tpmStorage: st, bridge: nd.bridges[0], disks: p.disks.map((d) => ({ ...d, storage: st, format: '' })) }));

@@ -1698,3 +1698,11 @@ table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t t
 :root[data-skin='unifi'] .rail .nav-all { display: none; }
 .per-server-note { margin: 0 0 14px; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: var(--ink-2); background: var(--glass-soft); border: 1px dashed var(--glass-border); }
 .pool-card.click { cursor: pointer; }
+
+/* ---------- a page per server, stacked ---------- */
+.server-scope { display: contents; }
+.stack-server { margin: 0 0 30px; padding-top: 4px; }
+.stack-server + .server-scope .stack-server, .server-scope + .server-scope .stack-server { border-top: 1px solid var(--rule); padding-top: 22px; }
+.embed-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 14px; }
+.embed-head h2 { margin: 0; }
+.embed-head h2 .tag { font-size: 13px; padding: 5px 12px; letter-spacing: 0.04em; }

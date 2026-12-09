@@ -3,7 +3,8 @@ import { pveOf, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, toDate } from '../format.js';
-import { Btn, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
+import { Btn, EmbedCtx, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
+import { ServerScope } from '../scope.jsx';
 import { Ring } from '../charts.jsx';
 import { KindBadge, guestTone, guestWord } from './pve.jsx';
 import { ALERT_TONE, POOL_WORD, poolTone, scrubLine, smartVerdict } from './tn.jsx';
@@ -198,6 +199,28 @@ export function AllAlerts() {
           </Section>
         )}
       </Loading>
+    </Page>
+  );
+}
+
+/* ---------- any page, once per server, on one screen ---------- */
+// For pages where a merged table would lose too much (trees, forms, cards):
+// each server's own page, complete and working, one under the other.
+export function Stacked({ kind, title, lede, render }) {
+  const status = useContext(StatusCtx);
+  const servers = status.servers.filter((x) => x.kind === kind);
+  const word = kind === 'pve' ? 'Proxmox' : 'TrueNAS';
+  return (
+    <Page scope={kind} eyebrow={`${word} · all servers`} title={title} lede={lede}>
+      {servers.map((s) => (
+        <ServerScope key={s.id} pve={kind === 'pve' ? s : status.curPve} tn={kind === 'tn' ? s : status.curTn}>
+          <EmbedCtx.Provider value={true}>
+            <section className="stack-server">
+              {s.problem ? <div className="banner bad"><strong>{s.name}:</strong> {s.problem}</div> : render()}
+            </section>
+          </EmbedCtx.Provider>
+        </ServerScope>
+      ))}
     </Page>
   );
 }

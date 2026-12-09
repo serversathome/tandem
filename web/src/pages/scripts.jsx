@@ -1,5 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { catalog, pve, pveOf } from '../api.js';
+import { snap, useApi } from '../scope.jsx';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { Btn, CopyBox, Loading, Meter, Page, Search, copyText, useUI } from '../ui.jsx';
@@ -22,6 +23,7 @@ function ScriptIcon({ it }) {
 }
 
 export function Scripts() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const status = useContext(StatusCtx);
   const [q, setQ] = useState('');

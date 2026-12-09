@@ -1,6 +1,7 @@
 import React, { useContext, useState } from 'react';
 import { StatusCtx } from '../ctx.js';
 import { pve } from '../api.js';
+import { snap, useApi } from '../scope.jsx';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, when } from '../format.js';
 import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
@@ -44,7 +45,8 @@ export function KindBadge({ type, label = true }) {
 
 // Most Proxmox actions return a task id (UPID). Wait for it to finish and
 // turn a failed task into an error.
-export async function waitTask(node, upid, timeoutMs = 120000) {
+// Wait for a Proxmox task to finish, on the server it was started on.
+export async function waitTaskWith(pve, node, upid, timeoutMs = 120000) {
   if (typeof upid !== 'string' || !upid.startsWith('UPID:')) return;
   const start = Date.now();
   for (;;) {
@@ -66,6 +68,8 @@ export function guestTone(g) {
 export const guestWord = (g) => ({ running: 'Running', stopped: 'Stopped', paused: 'Paused' }[g.status] || g.status);
 
 function useNodes() {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   return useLive(() => pve.get('/nodes'), [], 0);
 }
 
@@ -91,6 +95,8 @@ function usePickedNode() {
 }
 
 function powerActions(ui, g, reload) {
+  const { tn, pve, docker } = snap();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const base = `/nodes/${g.node}/${g.type}/${g.vmid}/status`;
   const name = g.name || `${KIND_SHORT[g.type]} ${g.vmid}`;
   const go = (verb, done, body) => async () => {
@@ -119,6 +125,8 @@ function powerActions(ui, g, reload) {
 /* ---------- Create a container or a virtual machine ---------- */
 
 async function createContext(ui) {
+  const { tn, pve, docker } = snap();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const nodes = (await pve.get('/nodes')).filter((n) => n.status === 'online');
   if (!nodes.length) throw new Error('No Proxmox host is online.');
   const node = nodes[0].node;
@@ -137,6 +145,8 @@ async function createContext(ui) {
 const validName = (n) => /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(n);
 
 async function createContainer(ui, done) {
+  const { tn, pve, docker } = snap();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const made = await ui.custom((close) => <CtWizard close={close} />);
   if (!made) return;
   ui.toast(`Creating ${made.name}…`);
@@ -146,6 +156,8 @@ async function createContainer(ui, done) {
 }
 
 async function createVm(ui, done) {
+  const { tn, pve, docker } = snap();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const made = await ui.custom((close) => <VmWizard close={close} />);
   if (!made) return;
   ui.toast(`Creating ${made.name}…`);
@@ -157,6 +169,8 @@ async function createVm(ui, done) {
 /* ---------- Guests list ---------- */
 
 export function Guests() {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const [q, setQ] = useState('');
   // The Overview's "running" and "stopped" tiles jump here with that filter already chosen.
@@ -256,6 +270,8 @@ export function Guests() {
 }
 
 function GuestsSummary({ all }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const nodes = useLive(() => pve.get('/nodes'), [], 15000);
   const running = all.filter((g) => g.status === 'running');
   const hostMem = (nodes.data || []).reduce((a, n) => a + (n.maxmem || 0), 0);
@@ -293,6 +309,8 @@ const RANGES = [['hour', 'Hour'], ['day', 'Day'], ['week', 'Week'], ['month', 'M
 const RANGE_WORD = { hour: 'last hour', day: 'last day', week: 'last week', month: 'last month', year: 'last year' };
 
 function GuestCharts({ base, isVm }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const [tf, setTf] = useState('hour');
   const [cf, setCf] = useState('AVERAGE');
   const st = useLive(() => pve.get(`${base}/rrddata`, { timeframe: tf, cf }), [base, tf, cf], tf === 'hour' ? 30000 : 120000);
@@ -339,6 +357,8 @@ function GuestCharts({ base, isVm }) {
 /* ---------- Guest detail ---------- */
 
 export function Guest({ node, kind, vmid }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const [tab, setTab] = useState('summary');
   const status = useContext(StatusCtx);
@@ -428,6 +448,8 @@ export function Guest({ node, kind, vmid }) {
 }
 
 function GuestSummary({ g, cfg, base, reload }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const running = g.status === 'running';
   const editNotes = async () => {
@@ -499,6 +521,8 @@ function GuestSummary({ g, cfg, base, reload }) {
 }
 
 function GuestSnapshots({ g, base }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const st = useLive(() => pve.get(`${base}/snapshot`), [base], 10000);
   const rows = (st.data || []).filter((s) => s.name !== 'current').sort((a, b) => (b.snaptime || 0) - (a.snaptime || 0));
@@ -557,16 +581,18 @@ function GuestSnapshots({ g, base }) {
   );
 }
 
-async function backupStores(node) {
+async function backupStores(pve, node) {
   const res = await pve.get('/cluster/resources', { type: 'storage' });
   return res.filter((s) => s.node === node && String(s.content || '').split(',').includes('backup') && s.status === 'available');
 }
 
 function GuestBackups({ g }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const [where, setWhere] = useState('all');
   const st = useLive(async () => {
-    const stores = await backupStores(g.node);
+    const stores = await backupStores(pve, g.node);
     const failed = [];
     const lists = await Promise.all(
       stores.map((s) => pve.get(`/nodes/${g.node}/storage/${s.storage}/content`, { content: 'backup', vmid: g.vmid }).then((l) => l.map((x) => ({ ...x, storage: s.storage })), (e) => { failed.push(`${s.storage}: ${e.message}`); return []; }))
@@ -755,7 +781,8 @@ function parseNet(value, isCt) {
 
 // Network cards of a VM or container: list, add, edit, remove. Used by the
 // Hardware / Resources tab and by the Network tab.
-function netTools(ui, g, cfg, base, reload) {
+function netTools(ui, g, cfg, base, reload, pve) {
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const isCt = g.type === 'lxc';
   const name = g.name || g.vmid;
   const nets = Object.entries(cfg).filter(([k]) => /^net\d+$/.test(k)).map(([k, v]) => ({ slot: k, ...parseNet(v, isCt) }));
@@ -847,9 +874,11 @@ function netTools(ui, g, cfg, base, reload) {
 }
 
 function GuestNetwork({ g, cfg, base, reload }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const isCt = g.type === 'lxc';
-  const { nets, editNet, removeNet, put } = netTools(ui, g, cfg, base, reload);
+  const { nets, editNet, removeNet, put } = netTools(ui, g, cfg, base, reload, pve);
   const live = useLive(() => (isCt && g.status === 'running' ? pve.get(`${base}/interfaces`).catch(() => []) : Promise.resolve([])), [base, g.status], 20000);
   const liveOf = (n) => (live.data || []).find((i) => i.name === n.name) || {};
   const editDns = async () => {
@@ -907,6 +936,8 @@ function GuestNetwork({ g, cfg, base, reload }) {
 }
 
 function GuestSettings({ g, cfg, base, reload }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const isCt = g.type === 'lxc';
   const name = g.name || g.vmid;
@@ -1057,7 +1088,7 @@ function GuestSettings({ g, cfg, base, reload }) {
     await put({ [slot]: `${v.iso || 'none'},media=cdrom` }, v.iso ? 'Disc inserted' : 'Drive is now empty');
   };
 
-  const { nets, editNet, removeNet } = netTools(ui, g, cfg, base, reload);
+  const { nets, editNet, removeNet } = netTools(ui, g, cfg, base, reload, pve);
   const removeDevice = async (slot, what) => {
     const ok = await ui.confirm({ title: `Remove ${what} (${slot}) from ${name}?`, body: restartNote, action: 'Remove', danger: true });
     if (ok) await put({ delete: slot }, `${what} removed`);
@@ -1132,6 +1163,8 @@ const kv = (str) => Object.fromEntries(String(str || '').split(',').filter(Boole
 const yes = (v) => (Number(v) ? 'Yes' : 'No');
 
 function GuestOptions({ g, cfg, base, reload }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const isCt = g.type === 'lxc';
   const name = g.name || g.vmid;
@@ -1231,6 +1264,8 @@ function GuestOptions({ g, cfg, base, reload }) {
 const CONTENT_WORDS = { images: 'VM disks', rootdir: 'Container disks', iso: 'Install images (ISO)', vztmpl: 'Container templates', backup: 'Backups', snippets: 'Snippets', import: 'Imports' };
 
 export function Storage() {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const st = useLive(() => pve.get('/cluster/resources', { type: 'storage' }), [], 15000);
   const rows = (st.data || []).sort((a, b) => a.storage.localeCompare(b.storage));
   return (
@@ -1254,6 +1289,8 @@ export function Storage() {
 }
 
 export function StorageContent({ node, storage }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const [type, setType] = useState('all');
   const st = useLive(() => pve.get(`/nodes/${node}/storage/${storage}/content`), [node, storage], 30000);
@@ -1299,6 +1336,8 @@ export function StorageContent({ node, storage }) {
 /* ---------- Backups ---------- */
 
 export function Backups() {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const { node, nodes, setPicked } = usePickedNode();
   const jobs = useLive(() => pve.get('/cluster/backup'), [], 30000);
@@ -1352,6 +1391,8 @@ function taskTone(t) {
 }
 
 function TaskLog({ node, upid }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const st = useLive(() => pve.get(`/nodes/${node}/tasks/${enc(upid)}/log`, { limit: 2000 }), [upid], 3000);
   return <Loading state={st}><pre className="log">{(st.data || []).map((l) => l.t).join('\n') || 'No output.'}</pre></Loading>;
 }
@@ -1377,6 +1418,8 @@ function TaskTable({ node, rows, empty }) {
 }
 
 export function Tasks() {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const { node, nodes, setPicked } = usePickedNode();
   const [onlyErr, setOnlyErr] = useState(false);
   const st = useLive(() => (node ? pve.get(`/nodes/${node}/tasks`, { limit: 100, source: 'all', ...(onlyErr ? { errors: 1 } : {}) }) : Promise.resolve([])), [node, onlyErr], 5000);
@@ -1396,6 +1439,8 @@ export function Tasks() {
 }
 
 function Changelog({ node, name, version }) {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const st = useLive(() => pve.get(`/nodes/${node}/apt/changelog`, { name, version }), [name], 0);
   return <Loading state={st}><pre className="log">{st.data || 'No changelog available.'}</pre></Loading>;
 }
@@ -1403,6 +1448,8 @@ function Changelog({ node, name, version }) {
 /* ---------- Node ---------- */
 
 export function Node() {
+  const { tn, pve, docker } = useApi();
+  const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const { node, nodes, setPicked } = usePickedNode();
   const st = useLive(() => (node ? pve.get(`/nodes/${node}/status`) : Promise.resolve(null)), [node], 6000);

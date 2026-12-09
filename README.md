@@ -45,7 +45,7 @@ More of the same idea:
 - TrueNAS release notes shown as readable text before you update, and a choice of update profile.
 - Several Proxmox and TrueNAS servers in one place, added from the web page with a guided setup. No keys in config files.
 - Docker containers on every TrueNAS, not only the one Tandem runs on: remote servers are read through their own shell, with nothing to install there.
-- An "All servers" view: every VM and container, every pool and disk, and every alert across all your servers on one page.
+- An "All servers" view for almost every page: one merged list for VMs and containers, pools and disks, and alerts, and each server's own page one under the other for storage, backups, activity, datasets, files, shares, data protection, apps and TrueNAS machines.
 - Right-click any row or card for a menu of what you can do with it.
 - Built-in explanations for beginners: a small ? or a dotted word explains terms like dataset, snapshot and scrub when you hover or tap. One switch hides them all.
 - Every table sorts by any column. Nothing scrolls sideways. Works on a phone.
@@ -120,8 +120,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.7.0` | Exactly that release. Never changes |
-| `0.7` | The newest `0.7.x` release |
+| `0.8.0` | Exactly that release. Never changes |
+| `0.8` | The newest `0.8.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { tn } from '../api.js';
+import { snap, useApi } from '../scope.jsx';
 import { useLive } from '../hooks.js';
 import { bytes } from '../format.js';
 import { Btn, Facts, Loading, Page, Section, Status, Switch, Table, useUI } from '../ui.jsx';
@@ -35,6 +36,7 @@ function buildSchedule(v) {
 }
 
 export function Cron() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const st = useLive(() => tn('cronjob.query'), [], 20000);
   const rows = (st.data || []).sort((a, b) => a.id - b.id);
@@ -125,6 +127,7 @@ const NOISE = /^(veth|br-[0-9a-f]{12}$|docker\d|incusbr|vnet|tap|macvtap|kube|vi
 const rate = (v) => `${bytes(v)}/s`;
 
 export function Network() {
+  const { tn, pve, docker } = useApi();
   const ui = useUI();
   const [showAll, setShowAll] = useState(false);
   const cfg = useLive(() => tn('network.configuration.config'), [], 30000);

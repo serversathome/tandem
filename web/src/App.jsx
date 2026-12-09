@@ -10,7 +10,8 @@ import { DockerApps } from './pages/docker.jsx';
 import { Cron, Network } from './pages/tn2.jsx';
 import { Scripts } from './pages/scripts.jsx';
 import { Servers } from './pages/servers.jsx';
-import { AllAlerts, AllGuests, AllPools } from './pages/combined.jsx';
+import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
+import { ServerScope } from './scope.jsx';
 import { BottomChrome, Ico, Mark, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PVE_NAV = [
@@ -36,7 +37,7 @@ const TN_NAV = [
   ['/tn/system', 'System & updates', 'system'],
 ];
 // Pages that can show every server of their kind together.
-const COMBINED = ['/pve/guests', '/tn/storage', '/tn/alerts'];
+const COMBINED = ['/pve/guests', '/pve/storage', '/pve/backups', '/pve/tasks', '/tn/storage', '/tn/datasets', '/tn/files', '/tn/shares', '/tn/protection', '/tn/apps', '/tn/docker', '/tn/machines', '/tn/alerts'];
 const navOn = (href, route) => {
   const base = href.replace(/s$/, '');
   return route === href || route.startsWith(href + '/') || (href !== '/' && route.startsWith(base + '/')) || (href === '/tn/datasets' && route.startsWith('/tn/snapshots'));
@@ -52,22 +53,22 @@ function resolve(route, allPve, allTn) {
     if (b === 'scripts') return <Scripts />;
     if (b === 'guest') return <P.Guest node={rest[0]} kind={rest[1]} vmid={rest[2]} />;
     if (b === 'storage' && rest.length) return <P.StorageContent node={rest[0]} storage={rest[1]} />;
-    if (b === 'storage') return <P.Storage />;
-    if (b === 'backups') return <P.Backups />;
-    if (b === 'tasks') return <P.Tasks />;
+    if (b === 'storage') return allPve ? <Stacked kind="pve" title="Storage" lede="Where each Proxmox server keeps disks, backups and install images." render={() => <P.Storage />} /> : <P.Storage />;
+    if (b === 'backups') return allPve ? <Stacked kind="pve" title="Backups" lede="Backup schedules and recent runs on every Proxmox server." render={() => <P.Backups />} /> : <P.Backups />;
+    if (b === 'tasks') return allPve ? <Stacked kind="pve" title="Activity" lede="What every Proxmox server has been doing." render={() => <P.Tasks />} /> : <P.Tasks />;
     if (b === 'node') return <P.Node />;
   }
   if (a === 'tn') {
     if (b === 'storage') return allTn ? <AllPools /> : <T.Pools />;
-    if (b === 'datasets') return <T.Datasets />;
+    if (b === 'datasets') return allTn ? <Stacked kind="tn" title="Datasets & snapshots" lede="The datasets and folders on every TrueNAS." render={() => <T.Datasets />} /> : <T.Datasets />;
     if (b === 'snapshots') return <T.Snapshots dataset={rest.join('/')} />;
-    if (b === 'files') return <T.Files path={rest.join('/')} />;
-    if (b === 'machines') return <T.Machines />;
+    if (b === 'files') return allTn && !rest.length ? <Stacked kind="tn" title="Files" lede="Start browsing on any TrueNAS. Opening a folder continues on that server." render={() => <T.Files path="" />} /> : <T.Files path={rest.join('/')} />;
+    if (b === 'machines') return allTn ? <Stacked kind="tn" title="Virtual machines & containers" lede="The machines every TrueNAS runs." render={() => <T.Machines />} /> : <T.Machines />;
     if (b === 'cron') return <Cron />;
     if (b === 'network') return <Network />;
-    if (b === 'shares') return <T.Shares />;
-    if (b === 'protection') return <T.Protection />;
-    if (b === 'apps' || b === 'docker') return <DockerApps scope="tn" />;
+    if (b === 'shares') return allTn ? <Stacked kind="tn" title="Shares" lede="Every folder shared from every TrueNAS." render={() => <T.Shares />} /> : <T.Shares />;
+    if (b === 'protection') return allTn ? <Stacked kind="tn" title="Data protection" lede="Snapshots, replication, cloud sync and error checks on every TrueNAS." render={() => <T.Protection />} /> : <T.Protection />;
+    if (b === 'apps' || b === 'docker') return allTn ? <Stacked kind="tn" title="Apps" lede="Everything running in containers on every TrueNAS." render={() => <DockerApps scope="tn" />} /> : <DockerApps scope="tn" />;
     if (b === 'services') return <T.Services />;
     if (b === 'alerts') return allTn ? <AllAlerts /> : <T.Alerts />;
     if (b === 'system') return <T.System />;
@@ -431,11 +432,11 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <a href="#/servers">Add one under Servers.</a>
               </div>
             ) : (
-              <React.Fragment key={`${route}|${status.curPve ? status.curPve.id : ''}|${status.curTn ? status.curTn.id : ''}|${status.allPve}|${status.allTn}`}>
+              <React.Fragment key={`${route}|${status.allPve ? 'all' : status.curPve ? status.curPve.id : ''}|${status.allTn ? 'all' : status.curTn ? status.curTn.id : ''}`}>
                 {((route.startsWith('/pve') && status.allPve) || (route.startsWith('/tn') && status.allTn)) && !COMBINED.some((h) => route === h) && (
                   <div className="per-server-note">This page shows one server at a time: <b>{route.startsWith('/pve') ? status.proxmox.name : status.truenas.name}</b>. Pick another in the sidebar.</div>
                 )}
-                {resolve(route, status.allPve, status.allTn)}
+                <ServerScope pve={status.curPve} tn={status.curTn}>{resolve(route, status.allPve, status.allTn)}</ServerScope>
               </React.Fragment>
             )}
           </main>

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { explain } from './glossary.js';
+import { StatusCtx } from './ctx.js';
 
 // Explanations for beginners can be switched off (Theme menu). Remembered per browser.
 export const helpOn = () => document.documentElement.dataset.help !== 'off';
@@ -14,7 +15,25 @@ if (typeof localStorage !== 'undefined' && localStorage.getItem('tandem-help') =
 
 /* ---------- Layout pieces ---------- */
 
+// Inside an "All servers" page each server's own page is embedded: it shows a
+// compact heading with the server's name instead of repeating the page title.
+export const EmbedCtx = createContext(false);
+
 export function Page({ scope, eyebrow, title, lede, actions, crumb, children }) {
+  const embedded = useContext(EmbedCtx);
+  const status = useContext(StatusCtx);
+  if (embedded) {
+    const srv = status && (scope === 'pve' ? status.curPve : status.curTn);
+    return (
+      <div className={`embedded ${scope ? `${scope}-scope` : ''}`}>
+        <div className="embed-head">
+          <h2><span className={`tag kind-${scope === 'pve' ? 'pve' : 'tn'}`}>{srv ? srv.name : ''}</span></h2>
+          {actions && <div className="page-actions">{actions}</div>}
+        </div>
+        {children}
+      </div>
+    );
+  }
   return (
     <div className={scope ? `${scope}-scope` : ''}>
       <header className="page-head">

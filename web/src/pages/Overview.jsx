@@ -211,7 +211,7 @@ const HOLDS = { images: 'VM disks', rootdir: 'container disks', backup: 'backups
 
 function Dependencies({ nas }) {
   const many = nas.length > 1;
-  const st = useLive(async () => (await Promise.all(nas.map((n) => nasDependents(n.url, n.id).then((rows) => rows.map((r) => ({ ...r, nas: n.name }))).catch(() => [])))).flat(), [nas.map((n) => n.id).join()], 60000);
+  const st = useLive(async () => (await Promise.all(nas.map((n) => nasDependents(n.url, tnOf(n.id)).then((rows) => rows.map((r) => ({ ...r, nas: n.name }))).catch(() => [])))).flat(), [nas.map((n) => n.id).join()], 60000);
   if (!st.data || st.data.length === 0) return null;
   return (
     <Section title="How they depend on each other" hint="Proxmox storage that lives on a TrueNAS. If that TrueNAS restarts or stops sharing, these are what feel it.">

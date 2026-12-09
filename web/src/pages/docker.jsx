@@ -1,5 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { docker, tn } from '../api.js';
+import { snap, useApi } from '../scope.jsx';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, pct, when } from '../format.js';
@@ -29,6 +30,7 @@ function word(c) {
 const shortImage = (img) => String(img || '').replace(/^(docker\.io|ghcr\.io|lscr\.io|quay\.io)\//, '').replace(/^library\//, '');
 
 function Logs({ id }) {
+  const { tn, pve, docker } = useApi();
   const st = useLive(() => docker('logs', { id, tail: 400 }), [id], 3000);
   const ref = React.useRef(null);
   React.useEffect(() => {
@@ -43,6 +45,7 @@ function Logs({ id }) {
 }
 
 function Details({ id }) {
+  const { tn, pve, docker } = useApi();
   const st = useLive(() => docker('inspect', { id }), [id], 0);
   const c = st.data;
   const labels = (c && c.Config && c.Config.Labels) || {};
@@ -80,6 +83,7 @@ function Details({ id }) {
 }
 
 function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, open, onToggle }) {
+  const { tn, pve, docker } = useApi();
   const canFold = items.length > 1;
   const ui = useUI();
   const status = useContext(StatusCtx);
@@ -253,6 +257,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, o
 }
 
 export function DockerApps({ scope = 'tn' }) {
+  const { tn, pve, docker } = useApi();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
   // Which stacks are folded away. Remembered between visits.
