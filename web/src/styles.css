@@ -1742,3 +1742,15 @@ table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t t
 /* "Update available" on a catalog app is a button */
 button.tag.update-tag { cursor: pointer; font-family: inherit; color: var(--warm, var(--accent)); border-color: var(--warm, var(--accent)); background: color-mix(in srgb, var(--warm, var(--accent)) 12%, transparent); }
 button.tag.update-tag:hover, button.tag.update-tag:focus-visible { background: var(--warm, var(--accent)); color: #fff; }
+
+/* ---------- theme chrome, trimmed ----------
+   Adwaita and Aqua: no imitation of the operating system's top bar, just the window.
+   Luna: the page is not drawn as a window, but the taskbar stays. */
+:root[data-skin='gnome'] .shell { padding-top: 0; }
+:root[data-skin='gnome'] .rail { top: 0; height: 100vh; }
+:root[data-skin='gnome'] .winhead { top: 0; }
+@media (min-width: 861px) {
+  :root[data-skin='macos'] .shell { top: 22px; }
+  :root[data-skin='xp'] .shell { inset: 0 0 30px 0; border: 0; border-radius: 0; box-shadow: none; }
+}
+:root[data-skin='macos'] .rail-foot { display: flex; }

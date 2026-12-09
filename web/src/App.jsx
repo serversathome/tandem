@@ -389,7 +389,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
     const sh = status.shown[kind];
     return sh.length === 1 ? sh[0].name : sh.length === every ? 'All servers' : `${sh.length} of ${every} servers`;
   };
-  const hasBar = ['gnome', 'macos', 'xp', 'terminal'].includes(skin);
+  const hasBar = ['gnome', 'macos', 'terminal'].includes(skin);
   // UniFi layout: the icon rail picks the section, a second sidebar lists its pages by name.
   const sideGroup = skin === 'unifi' ? groups.find((g) => g.items.some(([href]) => navOn(href, route))) : null;
 

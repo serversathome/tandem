@@ -90,37 +90,7 @@ export function TopChrome({ skin, title, section, openTheme }) {
         <div className="u-word">Tandem</div>
         <div className="u-right">
           <button type="button" className="u-icon" onClick={openTheme} aria-label="Theme" title="Theme"><Ico name="theme" size={17} /></button>
-          <span className="u-avatar" aria-hidden="true" />
         </div>
-      </div>
-    );
-  }
-  if (skin === 'gnome') {
-    return (
-      <div className="chrome-top gnome-top">
-        <span className="g-activities"><i /><i className="s" /></span>
-        <Clock withDate />
-        <span className="g-status">
-          <button type="button" onClick={openTheme} aria-label="Theme" title="Theme"><Ico name="theme" size={15} /></button>
-          <Ico name="network" size={15} />
-          <span className="g-power" />
-        </span>
-      </div>
-    );
-  }
-  if (skin === 'macos') {
-    return (
-      <div className="chrome-top mac-top">
-        <span className="m-left">
-          <span className="m-logo"><Rings /></span>
-          <b>Tandem</b>
-          <span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
-        </span>
-        <span className="m-right">
-          <button type="button" onClick={openTheme} aria-label="Theme" title="Theme"><Ico name="theme" size={15} /></button>
-          <Ico name="network" size={15} />
-          <Clock withDate />
-        </span>
       </div>
     );
   }
@@ -145,23 +115,6 @@ export function WindowBar({ skin, title, section, route }) {
         <b>{title}</b>
         <span className="m-sub">{section}</span>
       </div>
-    );
-  }
-  if (skin === 'xp') {
-    return (
-      <>
-        <div className="xp-title">
-          <span className="xp-ticon"><Rings /></span>
-          <b>{title} - Tandem</b>
-          <span className="xp-ctl"><i className="min" /><i className="max" /><i className="close" /></span>
-        </div>
-        <div className="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Tools</span><span>Help</span></div>
-        <div className="xp-addr">
-          <span className="lbl">Address</span>
-          <span className="box"><Ico name="files" size={14} /> Tandem{route === '/' ? '' : route.replace(/\//g, ' \\ ').replace(' \\ pve', ' \\ Proxmox').replace(' \\ tn', ' \\ TrueNAS')}</span>
-          <span className="go">Go</span>
-        </div>
-      </>
     );
   }
   if (skin === 'terminal') {
