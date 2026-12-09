@@ -42,6 +42,28 @@ export function AllGuests() {
   );
   const running = all.filter((g) => g.status === 'running').length;
   const open = (g) => { status.select('pve', g.server.id, true); window.location.hash = `/pve/guest/${g.node}/${g.type}/${g.vmid}`; };
+  // Tick several machines, on any servers, and start or shut them all down.
+  const [picked, setPicked] = useState(() => new Set());
+  const keyOf = (g) => `${g.server.id}/${g.id}`;
+  const flip = (g) => setPicked((old) => { const n = new Set(old); if (n.has(keyOf(g))) n.delete(keyOf(g)); else n.add(keyOf(g)); return n; });
+  const chosen = all.filter((g) => picked.has(keyOf(g)));
+  const bulk = async (verb) => {
+    const todo = chosen.filter((g) => (verb === 'start' ? g.status !== 'running' : g.status === 'running'));
+    if (!todo.length) return ui.toast(verb === 'start' ? 'They are all running already.' : 'None of them is running.', 'bad');
+    const ok = await ui.confirm({
+      title: `${verb === 'start' ? 'Start' : 'Shut down'} ${todo.length} machine${todo.length === 1 ? '' : 's'}?`,
+      body: todo.map((g) => `${g.name || `ID ${g.vmid}`} (${g.server.name})`).join(', '),
+      action: verb === 'start' ? 'Start them' : 'Shut them down',
+      danger: verb !== 'start',
+    });
+    if (!ok) return;
+    const res = await Promise.allSettled(todo.map((g) => pveOf(g.server.id).post(`/nodes/${g.node}/${g.type}/${g.vmid}/status/${verb}`)));
+    const failed = res.filter((r) => r.status === 'rejected').length;
+    ui.toast(failed ? `${todo.length - failed} of ${todo.length} ${verb === 'start' ? 'starting' : 'shutting down'}; ${failed} refused.` : `${todo.length} machine${todo.length === 1 ? '' : 's'} ${verb === 'start' ? 'starting' : 'shutting down'}.`, failed ? 'bad' : 'good');
+    setPicked(new Set());
+    setTimeout(st.reload, 2500);
+    setTimeout(st.reload, 9000);
+  };
   const power = (g, verb, done) => async () => {
     const name = g.name || `ID ${g.vmid}`;
     if (verb === 'stop') {
@@ -68,6 +90,14 @@ export function AllGuests() {
         </div>
         <Search value={q} onChange={setQ} placeholder="Search by name, ID or server" />
       </div>
+      {chosen.length > 0 && (
+        <div className="bulk-bar">
+          <b>{chosen.length} selected</b>
+          <Btn sm kind="primary" onClick={() => bulk('start')}>Start</Btn>
+          <Btn sm onClick={() => bulk('shutdown')}>Shut down</Btn>
+          <Btn sm onClick={() => setPicked(new Set())}>Clear</Btn>
+        </div>
+      )}
       <Loading state={st}>
         <Table
           rows={rows}
@@ -84,6 +114,7 @@ export function AllGuests() {
           ])}
           empty="No virtual machines or containers match"
           cols={[
+            { key: 'pick', head: '', width: 34, sort: (g) => (picked.has(keyOf(g)) ? 0 : 1), cell: (g) => <input type="checkbox" aria-label={`Select ${g.name || g.vmid}`} checked={picked.has(keyOf(g))} onClick={(e) => e.stopPropagation()} onChange={() => flip(g)} /> },
             { key: 'kind', head: 'Kind', width: 96, sort: (g) => g.type, cell: (g) => <KindBadge type={g.type} /> },
             { key: 'name', head: 'Name', cls: 'name', sort: (g) => g.name, cell: (g) => (<>{g.name || '(unnamed)'}<span className="sub">ID {g.vmid}{g.node ? ` · on ${g.node}` : ''}</span></>) },
             { key: 'server', head: 'Server', sort: (g) => g.server.name, cell: (g) => <ServerTag s={g.server} kind="pve" /> },

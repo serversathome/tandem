@@ -1758,3 +1758,17 @@ button.tag.update-tag:hover, button.tag.update-tag:focus-visible { background: v
 :root[data-skin='macos'] .rail-foot { display: flex; }
 
 .task-tail { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--glass-soft); border: 1px solid var(--glass-border); font: 12px/1.55 var(--mono, monospace); white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+
+/* ---------- find anything ---------- */
+.find-box { width: 100%; font-size: 16px; padding: 11px 14px; margin: 4px 0 12px; }
+.find-list { min-height: 220px; max-height: 52vh; overflow: auto; display: grid; gap: 2px; align-content: start; }
+.find-hit { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
+.find-hit:hover, .find-hit:focus-visible { background: var(--hover); }
+.find-kind { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.find-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-name i { font-style: normal; color: var(--muted); margin-left: 10px; font-size: 12.5px; }
+.kbd { font: 10.5px/1 var(--mono, monospace); padding: 2px 5px; border-radius: 5px; border: 1px solid var(--glass-border); margin-left: 6px; opacity: 0.7; }
+:root[data-skin='unifi'] .rail .kbd { display: none; }
+
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; padding: 8px 12px; border-radius: 12px; background: var(--glass-soft); border: 1px solid var(--glass-border); }
+.bulk-bar b { margin-right: 6px; }

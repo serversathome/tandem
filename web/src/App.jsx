@@ -12,6 +12,7 @@ import { Scripts } from './pages/scripts.jsx';
 import { Servers } from './pages/servers.jsx';
 import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
 import { ServerScope } from './scope.jsx';
+import { Fleet, SearchAll } from './pages/fleet.jsx';
 import { BottomChrome, Ico, Mark, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PVE_NAV = [
@@ -77,6 +78,7 @@ function resolve(route, allPve, allTn) {
   }
   if (a === 'docker') return <DockerApps scope="" />;
   if (a === 'servers') return <Servers add={b === 'add' ? rest[0] : null} />;
+  if (a === 'fleet') return <Fleet />;
   return (
     <div className="empty">
       <strong>Page not found</strong>
@@ -378,7 +380,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
     hasTn && { prefix: '/tn', title: 'TrueNAS', items: tnNav },
   ].filter(Boolean);
   const hit = [...PVE_NAV, ...TN_NAV].find(([href]) => navOn(href, route));
-  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : hit ? hit[1] : 'Tandem';
+  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/fleet' ? 'Health & updates' : hit ? hit[1] : 'Tandem';
   const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
   useEffect(() => {
     const m = document.querySelector('.main');
@@ -390,6 +392,14 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
   const askKind = ONE_SERVER.includes(route) ? (route.startsWith('/pve') ? (status.allPve ? 'pve' : null) : status.allTn ? 'tn' : null) : null;
   const mustPick = askKind && pickedFor !== route;
   useEffect(() => { setPickedFor((p) => (p === route ? p : null)); }, [route]);
+  // Find anything on any server: Ctrl+K (or Cmd+K), or the sidebar link.
+  const findAll = () => ui.custom((close) => <SearchAll close={close} />);
+  useEffect(() => {
+    const key = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); findAll(); } };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const subOf = (kind) => {
     const every = status.servers.filter((x) => x.kind === kind).length;
     const sh = status.shown[kind];
@@ -414,6 +424,18 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <span className="nav-ico"><Ico name="overview" /></span>
                 <span className="nav-lbl">Overview</span>
               </a>
+              {status.servers.length > 0 && (
+                <a href="#/fleet" className={route === '/fleet' ? 'on' : ''} title="Health & updates">
+                  <span className="nav-ico"><Ico name="protection" /></span>
+                  <span className="nav-lbl">Health & updates</span>
+                </a>
+              )}
+              {status.servers.length > 0 && (
+                <a href="#/" onClick={(e) => { e.preventDefault(); findAll(); }} title="Find anything (Ctrl+K)">
+                  <span className="nav-ico"><Ico name="files" /></span>
+                  <span className="nav-lbl">Find… <kbd className="kbd">Ctrl K</kbd></span>
+                </a>
+              )}
               <a href="#/servers" className={route.startsWith('/servers') ? 'on' : ''} title="Servers">
                 <span className="nav-ico"><Ico name="node" /></span>
                 <span className="nav-lbl">Servers</span>

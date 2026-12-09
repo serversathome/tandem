@@ -667,6 +667,9 @@ export function makeMock({ second = false } = {}) {
       return null;
     },
     'app.upgrade': (name) => { const a = apps.find((x) => x.name === name); if (!a) throw fail('No such app', 404); a.upgrade_available = false; if (a.latest_version) { a.version = a.latest_version; a.human_version = `${String(a.human_version).split('_')[0]}_${a.latest_version}`; } return a; },
+    'pool.scrub.update': (id, d) => { const t = scrubs.find((x) => x.id === id); if (!t) throw fail('No such task', 404); Object.assign(t, d, d.schedule ? { schedule: { ...t.schedule, ...d.schedule } } : {}); return t; },
+    'pool.scrub.create': (d) => { const p = pools.find((x) => x.id === d.pool); const t = { id: Math.max(0, ...scrubs.map((x) => x.id)) + 1, pool: d.pool, pool_name: p ? p.name : String(d.pool), threshold: d.threshold, description: d.description || '', schedule: { minute: '00', hour: '00', dom: '*', month: '*', dow: '7', ...d.schedule }, enabled: true }; scrubs.push(t); return t; },
+    'pool.scrub.delete': (id) => { const i = scrubs.findIndex((x) => x.id === id); if (i >= 0) scrubs.splice(i, 1); return true; },
     'replication.query': () => repl,
     'replication.create': (d) => { const t = { id: Math.max(0, ...repl.map((x) => x.id)) + 1, name: d.name, source_datasets: d.source_datasets, target_dataset: d.target_dataset, transport: 'SSH', enabled: true, state: { state: 'FINISHED', datetime: ms(5) } }; repl.push(t); return t; },
     'replication.update': (id, data) => Object.assign(byId(repl, id, 'Replication'), data),

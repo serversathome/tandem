@@ -1496,6 +1496,44 @@ export function Protection() {
     await ui.act(() => tn(method, t.id, { enabled: on }), on ? 'Switched on' : 'Switched off');
     st.reload();
   };
+  // Add or change a scheduled scrub. A scrub is offered on a day and time, and only
+  // actually runs if the last one was longer ago than the number of days given.
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const editScrub = async (t) => {
+    let pools = [];
+    if (!t) {
+      try {
+        const taken = new Set((scrub.data || []).map((x) => x.pool));
+        pools = (await tn('pool.query')).filter((p) => !taken.has(p.id));
+      } catch (e) {
+        return ui.toast(e.message, 'bad');
+      }
+      if (!pools.length) return ui.toast('Every pool already has a scheduled scrub. Change the one it has.', 'bad');
+    }
+    const sch = (t && t.schedule) || {};
+    const v = await ui.ask({
+      title: t ? `Change the scrub of ${t.pool_name}` : 'Schedule a scrub',
+      body: 'TrueNAS looks at the chosen day and time and starts a scrub only if the last one is older than the number of days below. Weekly or every few weeks is normal.',
+      fields: [
+        ...(t ? [] : [{ name: 'pool', label: 'Pool', type: 'select', value: String(pools[0].id), options: pools.map((p) => [String(p.id), p.name]) }]),
+        { name: 'dow', label: 'Day', type: 'select', value: /^[0-6]$/.test(String(sch.dow)) ? String(sch.dow) : sch.dow === '7' ? '0' : '*', options: [['*', 'Every day'], ...DAYS.map((d, k) => [String(k), d])] },
+        { name: 'hour', label: 'Time', type: 'select', value: /^\d+$/.test(String(sch.hour)) ? String(Number(sch.hour)) : '0', options: Array.from({ length: 24 }, (_, k) => [String(k), `${k % 12 === 0 ? 12 : k % 12}:00 ${k < 12 ? 'AM' : 'PM'}`]) },
+        { name: 'threshold', label: 'Run at most every (days)', type: 'number', value: String(t ? t.threshold : 35), help: '7 means about weekly, 35 about monthly.' },
+        { name: 'description', label: 'Note', value: (t && t.description) || '', placeholder: 'Optional' },
+      ],
+      action: t ? 'Save' : 'Schedule it',
+    });
+    if (!v) return;
+    const body = { threshold: Math.max(1, Math.min(365, Number(v.threshold) || 35)), description: v.description || '', schedule: { minute: '00', hour: String(v.hour), dom: '*', month: '*', dow: v.dow } };
+    await ui.act(() => (t ? tn('pool.scrub.update', t.id, body) : tn('pool.scrub.create', { ...body, pool: Number(v.pool), enabled: true })), t ? 'Scrub schedule saved' : 'Scrub scheduled');
+    scrub.reload();
+  };
+  const removeScrub = async (t) => {
+    const ok = await ui.confirm({ title: `Stop scrubbing ${t.pool_name} on a schedule?`, body: 'The pool is no longer checked automatically. You can still run a check by hand from Pools & disks, or schedule one again.', action: 'Remove schedule', danger: true });
+    if (!ok) return;
+    await ui.act(() => tn('pool.scrub.delete', t.id), 'Schedule removed');
+    scrub.reload();
+  };
   const sw = (method, st) => ({ key: 'on', head: 'On', right: true, cell: (t) => <Switch label="Enabled" checked={t.enabled} onChange={(v) => toggle(method, t, v, st)} /> });
 
   return (
@@ -1556,7 +1594,7 @@ export function Protection() {
         </Loading>
       </Section>
 
-      <Section title="Scheduled error checks (scrubs)" hint="Regularly reads every block of a pool to catch and repair silent damage.">
+      <Section title="Scheduled error checks (scrubs)" hint="Regularly reads every block of a pool to catch and repair silent damage." actions={<Btn onClick={() => editScrub(null)}>Schedule a scrub</Btn>}>
         <Loading state={scrub}>
           <Table
             rows={scrub.data}
@@ -1565,7 +1603,8 @@ export function Protection() {
             cols={[
               { key: 'pool', head: 'Pool', cls: 'name', cell: (t) => t.pool_name },
               { key: 'schedule', head: 'Checks whether one is due', cell: (t) => cronWords(t.schedule) },
-              { key: 'th', head: 'Runs at most every', cell: (t) => `${t.threshold} days` },
+              { key: 'th', head: 'Runs at most every', sort: (t) => t.threshold, cell: (t) => `${t.threshold} days` },
+              { key: 'act', head: '', right: true, cell: (t) => (<div className="row-actions"><Btn sm onClick={() => editScrub(t)}>Change</Btn><Btn sm kind="danger" onClick={() => removeScrub(t)}>Remove</Btn></div>) },
               sw('pool.scrub.update', scrub),
             ]}
           />
