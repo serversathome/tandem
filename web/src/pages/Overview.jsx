@@ -4,7 +4,7 @@ import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct } from '../format.js';
 import { Loading, Meter, Page, Section, Status, Table } from '../ui.jsx';
-import { nasDependents } from '../links.js';
+import { nasDependents, pendingRestart } from '../links.js';
 import { AreaChart, Ring } from '../charts.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
@@ -46,6 +46,8 @@ function ProxmoxHost({ server }) {
     return { res, tasks, nodes, detail, rrd };
   }, [], 6000);
   const d = st.data;
+  // checked rarely: it only changes when updates are installed or the host restarts
+  const kern = useLive(() => pendingRestart(pve).catch(() => []), [], 300000);
 
   let body = null;
   if (d) {
@@ -64,6 +66,7 @@ function ProxmoxHost({ server }) {
     const dayAgo = Date.now() / 1000 - 86400;
     const failed = d.tasks.filter((t) => t.endtime && t.endtime > dayAgo && t.status && t.status !== 'OK' && !/^WARNINGS/.test(t.status));
     const attention = [
+      ...(kern.data || []).map((w) => ({ tone: 'warn', text: `${d.nodes.length > 1 ? `${w.node}: ` : ''}Restart needed to use the new kernel ${w.installed} (running ${w.running})`, href: '#/pve/node', cta: 'Look' })),
       ...d.nodes.filter((n) => n.status !== 'online').map((n) => ({ tone: 'bad', text: `Host ${n.node} is offline` })),
       ...d.res.filter((r) => r.type === 'storage' && r.status !== 'available').map((s) => ({ tone: 'bad', text: `Storage ${s.storage} is unavailable`, href: '#/pve/storage' })),
       ...uniqueStores.filter((s) => pct(s.disk, s.maxdisk) >= 85).map((s) => ({ tone: 'warn', text: `Storage ${s.storage} is ${pct(s.disk, s.maxdisk).toFixed(0)}% full`, href: '#/pve/storage' })),

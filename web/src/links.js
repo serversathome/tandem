@@ -45,3 +45,22 @@ async function dependentsOn(truenasUrl, ifaces, pve, hostName, hostId) {
     })
   );
 }
+
+// Proxmox nodes that have a newer kernel installed than the one they are running:
+// they are up to date on disk, but only use it after a restart.
+export async function pendingRestart(pve) {
+  const nodes = (await pve.get('/nodes')).filter((n) => n.status === 'online');
+  const num = (v) => v.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  const newer = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+  const out = await Promise.all(nodes.map(async (n) => {
+    try {
+      const [st, pk] = await Promise.all([pve.get(`/nodes/${n.node}/status`), pve.get(`/nodes/${n.node}/apt/versions`)]);
+      const running = String((st['current-kernel'] || {}).release || '').replace(/-pve$/, '');
+      const installed = pk.map((x) => (/^proxmox-kernel-(\d+\.\d+\.\d+-\d+)-pve/.exec(x.Package) || [])[1]).filter(Boolean).sort((a, b) => (newer(a, b) ? -1 : 1))[0];
+      return running && installed && newer(installed, running) ? { node: n.node, running, installed } : null;
+    } catch {
+      return null;
+    }
+  }));
+  return out.filter(Boolean);
+}

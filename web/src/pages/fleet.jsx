@@ -3,7 +3,7 @@ import { fleetAction, pveOf, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago } from '../format.js';
-import { nasDependents } from '../links.js';
+import { nasDependents, pendingRestart } from '../links.js';
 import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
 import { askShell } from './servers.jsx';
 
@@ -23,8 +23,10 @@ export function Fleet() {
     const p = await settle(hosts, async (s) => {
       const api = pveOf(s.id);
       const [ver, nodes] = await Promise.all([api.get('/version'), api.get('/nodes')]);
-      const counts = await Promise.all(nodes.filter((n) => n.status === 'online').map((n) => api.get(`/nodes/${n.node}/apt/update`).then((l) => l.length, () => null)));
-      return { version: ver.version, packages: counts.every((c) => c == null) ? null : counts.reduce((a, c) => a + (c || 0), 0), nodes: nodes.length };
+      const online = nodes.filter((n) => n.status === 'online');
+      const counts = await Promise.all(online.map((n) => api.get(`/nodes/${n.node}/apt/update`).then((l) => l.length, () => null)));
+      const waiting = await pendingRestart(api).catch(() => []);
+      return { version: ver.version, packages: counts.every((c) => c == null) ? null : counts.reduce((a, c) => a + (c || 0), 0), nodes: nodes.length, restart: waiting };
     });
     const t = await settle(nas, async (s) => {
       const tn = tnOf(s.id);
@@ -139,9 +141,14 @@ export function Fleet() {
               { key: 'kind', head: 'Kind', sort: (r) => r.s.kind, cell: (r) => (r.s.kind === 'pve' ? `Proxmox${r.data && r.data.nodes > 1 ? ` (${r.data.nodes} nodes)` : ''}` : 'TrueNAS') },
               { key: 'version', head: 'Version', cls: 'mono', sort: (r) => (r.data ? r.data.version : ''), cell: (r) => (r.data ? r.data.version : '-') },
               {
-                key: 'upd', head: 'System update', sort: (r) => (r.error ? -1 : r.s.kind === 'pve' ? r.data.packages || 0 : r.data.next ? 1 : 0),
+                key: 'upd', head: 'System update', sort: (r) => (r.error ? -1 : r.s.kind === 'pve' ? (r.data.packages || 0) + (r.data.restart.length ? 0.5 : 0) : r.data.next ? 1 : 0),
                 cell: (r) => (r.error ? <Status tone="bad"><span style={{ whiteSpace: 'normal' }}>{r.error}</span></Status>
-                  : r.s.kind === 'pve' ? (r.data.packages == null ? <span className="muted">Not checked yet</span> : r.data.packages > 0 ? <Status tone="warn">{r.data.packages} package{r.data.packages === 1 ? '' : 's'}</Status> : <Status tone="good">Up to date</Status>)
+                  : r.s.kind === 'pve' ? (
+                    <>
+                      {r.data.packages == null ? <span className="muted">Not checked yet</span> : r.data.packages > 0 ? <Status tone="warn">{r.data.packages} package{r.data.packages === 1 ? '' : 's'}</Status> : r.data.restart.length ? null : <Status tone="good">Up to date</Status>}
+                      {r.data.restart.length > 0 && <span title={r.data.restart.map((w) => `${w.node}: running ${w.running}, installed ${w.installed}`).join('\n')} style={{ display: 'block' }}><Status tone="warn"><span style={{ whiteSpace: 'normal' }}>Restart needed for kernel {r.data.restart[0].installed}{r.data.restart.length > 1 ? ` (${r.data.restart.length} nodes)` : ''}</span></Status></span>}
+                    </>
+                  )
                   : r.data.next ? <Status tone="warn">{r.data.next} available</Status> : <Status tone="good">Up to date</Status>),
               },
               { key: 'apps', head: 'App updates', sort: (r) => (r.data && r.data.apps) || 0, cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.apps ? `${r.data.apps} app${r.data.apps === 1 ? '' : 's'}` : <span className="muted">None</span>) : '-') },
