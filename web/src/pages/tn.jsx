@@ -264,6 +264,12 @@ export function Pools() {
     const shown = kids.slice(0, 6).map((k, i) => ({ ...k, color: SERIES[i] }));
     const rest = kids.slice(6).reduce((a, k) => a + k.value, 0);
     if (rest > 0) shown.push({ label: `${kids.length - 6} more`, value: rest, color: 'var(--muted)' });
+    // The pool can hold more than the datasets listed add up to: TrueNAS hides its own
+    // datasets (installed apps and their images, system data), and on RAIDZ the pool
+    // counts parity too. Show that as its own piece so the bar agrees with the ring.
+    const listed = kids.reduce((a, k) => a + k.value, 0);
+    const other = (pool.allocated || 0) - listed;
+    if (other > (pool.size || 0) * 0.005) shown.push({ label: 'Apps, system and parity', value: other, color: 'var(--ink-2)' });
     return shown;
   };
   const bays = (pool) =>
