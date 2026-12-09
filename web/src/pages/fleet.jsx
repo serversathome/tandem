@@ -85,6 +85,13 @@ export function Fleet() {
     if (!plan) return;
     if (await ui.act(() => fleetAction('start', plan), 'Update run started')) runSt.reload();
   };
+  // Update just one server, with the same plan window.
+  const canUpdate = (r) => !!r.data && !(run && run.status === 'running') && (r.s.kind === 'pve' ? r.data.packages > 0 : !!r.data.next);
+  const startOne = async (r) => {
+    const plan = await ui.custom((close) => (r.s.kind === 'pve' ? <UpdateAllPve rows={[r]} close={close} refresh={status.refresh} /> : <UpdateAll rows={[r]} close={close} />));
+    if (!plan) return;
+    if (await ui.act(() => fleetAction('start', plan), 'Update started')) runSt.reload();
+  };
   const dismiss = async () => { await fleetAction('dismiss').catch(() => {}); runSt.reload(); upd.reload(); };
   const TONE = { waiting: 'off', checking: 'warn', saving: 'warn', guests: 'warn', updating: 'warn', rebooting: 'warn', verifying: 'warn', done: 'good', skipped: 'off', failed: 'bad' };
   const WORD = { waiting: 'Waiting its turn', checking: 'Checking', saving: 'Saving its configuration', guests: 'Shutting down machines', updating: 'Updating', rebooting: 'Restarting', verifying: 'Checking it is healthy', done: 'Done', skipped: 'Skipped', failed: 'Failed' };
@@ -120,6 +127,12 @@ export function Fleet() {
             rows={upd.data || []}
             rowKey={(r) => r.s.id}
             onRow={(r) => go(r.s, r.s.kind === 'pve' ? '/pve/node' : '/tn/system')}
+            onContext={(r, e) => ui.menu(e, [
+              canUpdate(r) && { label: r.s.kind === 'pve' ? `Update ${r.s.name} (${r.data.packages} package${r.data.packages === 1 ? '' : 's'})` : `Update ${r.s.name} to ${r.data.next}`, onClick: () => startOne(r) },
+              canUpdate(r) && '-',
+              { label: `Open ${r.s.name}`, onClick: () => go(r.s, r.s.kind === 'pve' ? '/pve/node' : '/tn/system') },
+              r.s.kind === 'tn' && r.data && r.data.apps > 0 && { label: 'See its app updates', onClick: () => go(r.s, '/tn/apps') },
+            ])}
             empty="No servers yet"
             cols={[
               { key: 'server', head: 'Server', sort: (r) => r.s.name, cell: (r) => <Tag s={r.s} /> },
@@ -133,7 +146,7 @@ export function Fleet() {
               },
               { key: 'apps', head: 'App updates', sort: (r) => (r.data && r.data.apps) || 0, cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.apps ? `${r.data.apps} app${r.data.apps === 1 ? '' : 's'}` : <span className="muted">None</span>) : '-') },
               { key: 'deps', head: 'A restart would pause', cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.running.length ? <Status tone="warn"><span style={{ whiteSpace: 'normal' }}>{r.data.running.length} running machine{r.data.running.length === 1 ? '' : 's'}: {r.data.running.slice(0, 4).join(', ')}{r.data.running.length > 4 ? '…' : ''}</span></Status> : <span className="muted">Nothing on Proxmox</span>) : r.s.kind === 'pve' ? <span className="muted">Its own machines</span> : '-') },
-              { key: 'act', head: '', right: true, cell: (r) => <Btn sm onClick={() => go(r.s, r.s.kind === 'pve' ? '/pve/node' : '/tn/system')}>Open</Btn> },
+              { key: 'act', head: '', right: true, cell: (r) => (<div className="row-actions">{canUpdate(r) && <Btn sm kind="primary" onClick={() => startOne(r)}>Update</Btn>}<Btn sm onClick={() => go(r.s, r.s.kind === 'pve' ? '/pve/node' : '/tn/system')}>Open</Btn></div>) },
             ]}
           />
         </Loading>
@@ -193,7 +206,7 @@ function UpdateAll({ rows, close }) {
   return (
     <>
       <div className="dlg-body">
-        <h2>Update all TrueNAS servers</h2>
+        <h2>{rows.length === 1 ? `Update ${rows[0].s.name}` : 'Update all TrueNAS servers'}</h2>
         <p className="muted" style={{ marginTop: 0 }}>Tandem updates them one after another: it checks the pools, saves a copy of the configuration, installs the update, restarts the server and waits for it to come back healthy before starting the next. If one fails, the rest are left alone.</p>
         <div className="opt-list">
           {rows.map((r) => (
@@ -250,7 +263,7 @@ function UpdateAllPve({ rows, close, refresh }) {
   return (
     <>
       <div className="dlg-body">
-        <h2>Update all Proxmox servers</h2>
+        <h2>{rows.length === 1 ? `Update ${rows[0].s.name}` : 'Update all Proxmox servers'}</h2>
         <p className="muted" style={{ marginTop: 0 }}>Tandem installs the waiting packages on each server, one after another, the same way the Upgrade button in Proxmox does. Your existing configuration files are kept and nothing is asked. If one fails, the rest are left alone.</p>
         <div className="opt-list">
           {rows.map((r) => (
