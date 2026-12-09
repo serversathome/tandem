@@ -22,6 +22,7 @@ export function CopyDataset({ dataset, from, others, close, move = false }) {
   const [run, setRun] = useState(null);
   const [job, setJob] = useState(null);
   const [error, setError] = useState('');
+  const [typed, setTyped] = useState('');
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const dest = others.find((x) => x.id === to);
@@ -47,16 +48,6 @@ export function CopyDataset({ dataset, from, others, close, move = false }) {
   const tight = free != null && size != null && size > free;
 
   const start = async () => {
-    if (move) {
-      const ok = await ui.confirm({
-        title: `Move ${dataset.id} to ${dest.name}?`,
-        body: `Tandem copies it to ${target} on ${dest.name}, checks that the copy arrived, and then deletes ${dataset.id}${recursive ? ', everything inside it' : ''} and its snapshots from ${from.name}. Shares and schedules that point at it on ${from.name} will stop working.`,
-        typed: dataset.id,
-        action: 'Move it',
-        danger: true,
-      });
-      if (!ok) return;
-    }
     setPhase('starting');
     setError('');
     try {
@@ -108,18 +99,6 @@ export function CopyDataset({ dataset, from, others, close, move = false }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  const removeOriginal = async () => {
-    const ok = await ui.confirm({
-      title: `Delete ${dataset.id} from ${from.name}?`,
-      body: `The copy on ${dest.name} stays. This removes the original${recursive ? ', everything inside it' : ''} and all of its snapshots from ${from.name}. It cannot be undone.`,
-      typed: dataset.id,
-      action: 'Delete the original',
-      danger: true,
-    });
-    if (!ok) return;
-    if (await ui.act(() => tnOf(from.id)('pool.dataset.delete', dataset.id, { recursive: true }), `${dataset.id} deleted from ${from.name}`)) close(true);
-  };
-
   const pct = job && job.progress ? job.progress.percent || 0 : 0;
   return (
     <>
@@ -144,6 +123,13 @@ export function CopyDataset({ dataset, from, others, close, move = false }) {
             </div>
             <Chk checked={recursive} onChange={setRecursive} label="Include the datasets inside it" help="Copies every child dataset too, keeping the same layout." />
             <Chk checked={readonly} onChange={setReadonly} label="Make the copy read-only" help="Best when the copy is a backup you do not want changed by accident. You can switch it back later." />
+            {move && (
+              <div className="danger-note" style={{ marginTop: 12 }}>
+                <p style={{ margin: '0 0 8px' }}>Moving deletes <b>{dataset.id}</b>{recursive ? ', everything inside it' : ''} and its snapshots from {from.name} once the copy has been checked on {dest ? dest.name : 'the other server'}. Shares and schedules that point at it on {from.name} will stop working.</p>
+                <label className="small">Type <b>{dataset.id}</b> to confirm</label>
+                <input type="text" value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} style={{ width: '100%', marginTop: 4 }} />
+              </div>
+            )}
             {tight && <div className="banner bad" style={{ marginTop: 12 }}>This is {bytes(size)} and there are only {bytes(free)} free in {parent}. It will probably not fit.</div>}
             {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
             <div className="setup-steps" style={{ marginTop: 14 }}>
@@ -173,7 +159,7 @@ export function CopyDataset({ dataset, from, others, close, move = false }) {
         ) : phase === 'kept' ? (
           <>
             <div className="banner bad"><strong>Copied, but the original was not deleted.</strong> {error}</div>
-            <p className="muted">{dataset.id} is still on {from.name}. Look at {target} on {dest.name}, and delete the original yourself once you are satisfied.</p>
+            <p className="muted">{dataset.id} is still on {from.name}. Look at {target} on {dest.name}. Once you are satisfied, delete the original from the Datasets page.</p>
           </>
         ) : (
           <>
@@ -183,9 +169,8 @@ export function CopyDataset({ dataset, from, others, close, move = false }) {
         )}
       </div>
       <div className="dlg-foot">
-        {phase === 'kept' && <button type="button" className="btn danger" onClick={removeOriginal}>Delete the original…</button>}
         <button type="button" className="btn" onClick={() => close(phase === 'done' || phase === 'kept')}>{phase === 'form' || phase === 'starting' ? 'Cancel' : 'Close'}</button>
-        {(phase === 'form' || phase === 'starting') && <button type="button" className="btn primary" disabled={phase === 'starting' || !parent || !name.trim()} onClick={start}>{phase === 'starting' ? 'Connecting the servers…' : move ? 'Start moving' : 'Start copying'}</button>}
+        {(phase === 'form' || phase === 'starting') && <button type="button" className="btn primary" disabled={phase === 'starting' || !parent || !name.trim() || (move && typed.trim() !== dataset.id)} onClick={start}>{phase === 'starting' ? 'Connecting the servers…' : move ? 'Start moving' : 'Start copying'}</button>}
         {phase === 'failed' && <button type="button" className="btn primary" onClick={() => setPhase('form')}>Back</button>}
       </div>
     </>
