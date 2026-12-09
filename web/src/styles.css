@@ -743,6 +743,7 @@ table.t tr.row-file td.name { font-weight: 400; color: var(--ink-2); }
 .tty-status.error { color: var(--bad); }
 .term-box { height: min(60vh, 560px); padding: 10px 8px 6px 12px; background: #0e0d0c; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); overflow: hidden; }
 .term-box .xterm, .term-box .xterm-viewport { height: 100% !important; }
+.term-inner { height: 100%; width: 100%; overflow: hidden; }
 dialog.dlg.wide { width: min(1040px, calc(100vw - 32px)); }
 
 /* Sidebar, simplified: the rail itself is not a card. Only the two platform

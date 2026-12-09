@@ -71,7 +71,8 @@ export default function Term({ params }) {
         {state.phase === 'closed' && (state.message || 'Session ended')}
         {state.phase === 'error' && state.message}
       </div>
-      <div className="term-box" ref={box} />
+      {/* the padding lives on the outer box, so the terminal measures only the space it really has */}
+      <div className="term-box"><div className="term-inner" ref={box} /></div>
     </div>
   );
 }
