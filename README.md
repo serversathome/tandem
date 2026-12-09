@@ -82,6 +82,13 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
 - **Copy or move a dataset to another TrueNAS**: right-click a dataset, pick the other server and
   where to put it. The servers send the data directly to each other with TrueNAS replication.
   A move checks that the copy arrived before it deletes the original.
+- **Copy a folder to another TrueNAS**: for ordinary folders that are not datasets, from the
+  Files page.
+- **Health & updates**: one page with every server's pending system and app updates, which
+  running machines a TrueNAS restart would pause, machines with no backup in a week, and
+  datasets with no snapshot schedule or no copy elsewhere.
+- **Find anything** (Ctrl+K): machines, datasets, apps, shares and storage across every server.
+- **Start or shut down several machines at once**, across servers, from the combined list.
 - **Back up to another TrueNAS on a schedule**: one form (what, where, how often, how long to
   keep versions) instead of TrueNAS's three screens. Tandem links the two servers, creates the
   snapshot schedule and the replication task, and runs the first backup.
@@ -157,8 +164,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.11.0` | Exactly that release. Never changes |
-| `0.11` | The newest `0.11.x` release |
+| `0.12.0` | Exactly that release. Never changes |
+| `0.12` | The newest `0.12.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.
@@ -246,17 +253,41 @@ Proxmox note: Proxmox only gives an automatic root shell to a root password logi
 token, even root's own, the host shell starts at Proxmox's normal `login:` prompt, so you sign in
 as root there. Consoles of containers and screens of virtual machines need no extra login.
 
-### The Docker socket
+### Docker containers
 
-TrueNAS's own API only knows about catalog apps, so the Docker apps page talks to the Docker
-engine directly, like Dockge and Portainer do. That means running Tandem **on the TrueNAS box**
-with `/var/run/docker.sock` mounted (and `user: "0"`, because the socket belongs to root).
-Access to that socket is root on the host. Tandem limits what can be done through it: only
-list, details, logs, stats, start, stop, restart and remove are exposed, plus a shell inside a
-container when `ENABLE_SHELL=true`. There is no way to create a container through Tandem, and environment variable values
-are never sent to the browser (names only). Container logs are shown as they are, so treat
-anyone who can open Tandem as someone who can read them.
+TrueNAS's own API only knows about catalog apps, so to show every container (Dockge,
+Portainer, plain compose, `docker run`) Tandem asks the Docker engine. It can reach it two ways:
 
+- **The server Tandem runs on**: mount `/var/run/docker.sock` (the compose file has the line
+  ready). Fastest, with live usage numbers.
+- **Every other TrueNAS**: through that server's own shell, using the API key you already
+  gave Tandem. Nothing to install there. The key's user must be root or have passwordless
+  sudo, and it is a little slower.
+
+Either way that is root-level access to the host. Tandem limits what can be done through it:
+only list, details, logs, stats, start, stop, restart and remove are exposed, plus a shell
+inside a container when `ENABLE_SHELL=true`. There is no way to create a container through
+Tandem, and environment variable values are never sent to the browser (names only). Container
+logs are shown as they are, so treat anyone who can open Tandem as someone who can read them.
+
+### What Tandem keeps on disk
+
+Everything is in the data folder (`./tandem-data` in the example):
+
+- `servers.json`: your servers' addresses and API keys.
+- `config-copies/`: a daily copy of each TrueNAS's configuration (newest 14), if you leave
+  that option ticked for the server. These files contain that server's secrets. Tandem never
+  serves them to a browser; collect them from the folder when you need one.
+
+Protect that folder like a password file.
+
+### What Tandem changes on your servers
+
+Copying, moving or backing up between two TrueNAS servers makes them trust each other over
+SSH. The first time, Tandem saves a key pair named `tandem` and a connection named
+`tandem-<id>` on the server that connects, authorizes that key on the other, and switches on
+the SSH service there if it was off. Scheduled backups are ordinary TrueNAS snapshot and
+replication tasks named "Tandem backup: ...". All of it is visible, and removable, in TrueNAS.
 
 ## How it talks to the servers
 
@@ -268,11 +299,11 @@ anyone who can open Tandem as someone who can read them.
 
 ## Not yet
 
-Moving a machine between hosts, shrinking disks, installing Proxmox updates without its own
-upgrade console (Proxmox has no API for it), installing or editing apps and compose files,
-updating container images, creating TrueNAS virtual machines, users and groups, a full
-access-list editor, pool creation and disk replacement, certificates, file upload and
-download. Use the native UI for those for now.
+Shrinking disks, installing Proxmox updates without its own upgrade console (Proxmox has no
+API for it), updating every server in one go, installing new apps or editing compose files,
+updating images of containers that are not catalog apps, creating TrueNAS virtual machines,
+users and groups, a full access-list editor, pool creation and disk replacement, certificates,
+file upload and download. Use the native UI for those for now.
 
 ## Building it yourself
 
