@@ -116,6 +116,31 @@ export async function editSnapSchedule(ui, tn, dataset, task, choices) {
   return ui.act(() => (task ? tn('pool.snapshottask.update', task.id, body) : tn('pool.snapshottask.create', { ...body, dataset: dataset || v.dataset, enabled: true })), task ? 'Snapshot schedule saved' : 'Snapshot schedule created');
 }
 
+// Shown when an uploaded folder has the same name as something already in the folder.
+function UploadFolderClash({ name, isFile, count, close }) {
+  return (
+    <>
+      <div className="dlg-body">
+        <h2>{isFile ? `A file named ${name} is already here` : `A folder named ${name} is already here`}</h2>
+        <p className="muted" style={{ marginTop: 0 }}>You are uploading a folder named <b>{name}</b> with {count} file{count === 1 ? '' : 's'}.</p>
+        {isFile ? <p>A folder cannot take the place of a file. Keep both to upload it under a new name.</p> : (
+          <ul style={{ margin: '0 0 0 18px', padding: 0 }}>
+            <li><b>Keep both</b>: upload it beside the existing one, under a new name.</li>
+            <li><b>Add what is missing</b>: put the files into the existing folder and leave every file that is already there alone.</li>
+            <li><b>Add and replace</b>: put the files into the existing folder and replace files of the same name. This cannot be undone unless the dataset has a snapshot to go back to.</li>
+          </ul>
+        )}
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>
+        {!isFile && <button type="button" className="btn danger" onClick={() => close('replace')}>Add and replace</button>}
+        {!isFile && <button type="button" className="btn" onClick={() => close('merge')}>Add what is missing</button>}
+        <button type="button" className="btn primary" onClick={() => close('both')}>Keep both</button>
+      </div>
+    </>
+  );
+}
+
 // Shown before an upload would write over files that are already in the folder.
 function UploadClash({ clash, taken, total, close }) {
   const one = clash.length === 1;
@@ -1132,47 +1157,76 @@ export function Files({ path }) {
   const canMove = status.fileTransfer !== false && status.curTn;
   const download = (e, zip) => { window.location.href = `/api/file?server=${encodeURIComponent(status.curTn.id)}&path=${encodeURIComponent(e.path)}${zip ? '&zip=1' : ''}`; if (zip) ui.toast(`Getting ${e.name} ready. The download starts once Tandem has looked through the folder.`); };
   const picker = React.useRef(null);
+  const dirPicker = React.useRef(null);
   const [sending, setSending] = useState('');
-  const upload = async (picked) => {
+  const upload = async (picked, asFolder) => {
     // Look at the folder as it is right now, and ask before anything is written over.
     let now = all;
     try { now = await tn('filesystem.listdir', here, [], { limit: 10000 }); } catch {}
     const taken = new Map(now.map((e) => [e.name, e]));
-    const clash = picked.filter((f) => taken.has(f.name));
-    let how = 'new';
-    if (clash.length) {
-      how = await ui.custom((close) => <UploadClash clash={clash} taken={taken} total={picked.length} close={close} />);
-      if (!how) return;
-    }
     const freeName = (name) => {
       const dot = name.lastIndexOf('.');
       const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
       for (let k = 2; ; k += 1) { const n = `${stem} (${k})${ext}`; if (!taken.has(n)) { taken.set(n, {}); return n; } }
     };
-    // what each file is saved as, and whether it may replace the one already there
-    const files = picked.map((f) => {
-      const old = taken.get(f.name);
-      if (!old || !clash.includes(f)) return { f, name: f.name, replace: false };
-      if (how === 'skip') return null;
-      if (how === 'both' || old.type === 'DIRECTORY') return { f, name: freeName(f.name), replace: false };
-      return { f, name: f.name, replace: true };
-    }).filter(Boolean);
+    // what each file is saved as, in which folder below this one, and whether it may replace the one already there
+    let files;
+    let quietSkips = false;
+    if (asFolder) {
+      // The browser gives every file with its place inside the chosen folder: "Holiday/2024/a.jpg".
+      const top = (picked[0].webkitRelativePath || '').split('/')[0];
+      if (!top) return ui.toast('The browser did not say which folder that was.', 'bad');
+      let as = top;
+      let replace = false;
+      const old = taken.get(top);
+      if (old) {
+        const how = await ui.custom((close) => <UploadFolderClash name={top} isFile={old.type !== 'DIRECTORY'} count={picked.length} close={close} />);
+        if (!how) return;
+        if (how === 'both') { for (let k = 2; ; k += 1) { as = `${top} (${k})`; if (!taken.has(as)) break; } }
+        replace = how === 'replace';
+        quietSkips = how === 'merge';
+      }
+      files = picked.map((f) => {
+        const parts = f.webkitRelativePath.split('/');
+        return { f, name: parts[parts.length - 1], sub: [as, ...parts.slice(1, -1)].join('/'), replace };
+      });
+    } else {
+      const clash = picked.filter((f) => taken.has(f.name));
+      let how = 'new';
+      if (clash.length) {
+        how = await ui.custom((close) => <UploadClash clash={clash} taken={taken} total={picked.length} close={close} />);
+        if (!how) return;
+      }
+      files = picked.map((f) => {
+        const old = taken.get(f.name);
+        if (!old || !clash.includes(f)) return { f, name: f.name, replace: false };
+        if (how === 'skip') return null;
+        if (how === 'both' || old.type === 'DIRECTORY') return { f, name: freeName(f.name), replace: false };
+        return { f, name: f.name, replace: true };
+      }).filter(Boolean);
+    }
     let done = 0;
     let replaced = 0;
-    for (const { f, name, replace } of files) {
-      setSending(`Uploading ${name} (${done + 1} of ${files.length})…`);
+    let skipped = 0;
+    let failed = 0;
+    for (const { f, name, sub, replace } of files) {
+      setSending(`Uploading ${name} (${done + skipped + failed + 1} of ${files.length})…`);
       try {
-        const r = await fetch(`/api/file?server=${encodeURIComponent(status.curTn.id)}&dir=${encodeURIComponent(here)}&name=${encodeURIComponent(name)}${replace ? '&replace=1' : ''}`, { method: 'POST', headers: { 'x-tandem': '1', 'content-type': 'application/octet-stream' }, body: f });
+        const r = await fetch(`/api/file?server=${encodeURIComponent(status.curTn.id)}&dir=${encodeURIComponent(here)}&name=${encodeURIComponent(name)}${sub ? `&sub=${encodeURIComponent(sub)}` : ''}${replace ? '&replace=1' : ''}`, { method: 'POST', headers: { 'x-tandem': '1', 'content-type': 'application/octet-stream' }, body: f });
         const j = await r.json().catch(() => ({}));
+        if (r.status === 409 && quietSkips) { skipped += 1; continue; }
         if (!r.ok) throw new Error(j.error || 'The upload failed');
         done += 1;
-        if (replace) replaced += 1;
+        if (j.data && j.data.replaced) replaced += 1;
       } catch (err) {
-        ui.toast(`${name}: ${err.message}`, 'bad');
+        failed += 1;
+        // one message per problem is enough when a whole folder goes wrong
+        if (failed <= 3) ui.toast(`${sub ? `${sub}/` : ''}${name}: ${err.message}`, 'bad');
       }
     }
     setSending('');
-    if (done) ui.toast(`${done} file${done === 1 ? '' : 's'} uploaded${replaced ? `, ${replaced} of them replacing what was there` : ''}. New files have the same owner as this folder.`);
+    if (failed > 3) ui.toast(`${failed} files could not be uploaded.`, 'bad');
+    if (done || skipped) ui.toast(`${done} file${done === 1 ? '' : 's'} uploaded${replaced ? `, ${replaced} of them replacing what was there` : ''}${skipped ? `, ${skipped} left alone because they were already there` : ''}. ${asFolder ? 'New folders and files' : 'New files'} have the same owner as this folder.`);
     else if (!files.length) ui.toast('Nothing was uploaded.');
     st.reload();
   };
@@ -1204,6 +1258,8 @@ export function Files({ path }) {
             <>
               <input ref={picker} type="file" multiple style={{ display: 'none' }} onChange={(e) => { const list = [...e.target.files]; e.target.value = ''; if (list.length) upload(list); }} />
               <Btn disabled={!!sending} onClick={() => picker.current && picker.current.click()} title="Uploaded files take the owner of this folder">{sending || 'Upload files'}</Btn>
+              <input ref={dirPicker} type="file" webkitdirectory="" directory="" multiple style={{ display: 'none' }} onChange={(e) => { const list = [...e.target.files]; e.target.value = ''; if (list.length) upload(list, true); else ui.toast('That folder has no files in it. Use New folder to make an empty one.'); }} />
+              {!sending && <Btn onClick={() => dirPicker.current && dirPicker.current.click()} title="Uploads a folder from your computer with everything in it. The folders are made as ordinary folders with the same owner and permissions as this one.">Upload a folder</Btn>}
             </>
           )}
           {hereDs ? <Btn onClick={() => addDs(hereDs)}>New dataset here</Btn> : <button type="button" className="btn" disabled title="A dataset can only be created directly inside another dataset. This is an ordinary folder.">New dataset here</button>}

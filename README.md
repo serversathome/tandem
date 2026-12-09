@@ -100,8 +100,9 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   change the one it has (how often, when, how long to keep).
 - **Download a whole folder as one zip** from the file browser, made on the fly without using
   space on the server.
-- **Download and upload in the file browser**: an uploaded file takes the owner of the folder it
-  lands in, so it fits in with what is already there. If a file of that name is already there,
+- **Download and upload in the file browser**, single files or a whole folder from your
+  computer. Uploaded files and folders take the owner of the folder they land in, so they fit
+  in with what is already there (uploaded folders are ordinary folders, never datasets). If a file of that name is already there,
   Tandem asks first: replace it, keep both, or skip. `FILE_TRANSFER=false` switches both off.
 - **Update the images of compose stacks**: Tandem runs the stack's own compose file on the
   server to pull newer images and recreate what changed.
@@ -184,7 +185,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.20.1` | Exactly that release. Never changes |
+| `0.21.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update

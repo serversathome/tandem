@@ -15,7 +15,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.20.1';
+const VERSION = '0.21.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -282,13 +282,18 @@ async function handleFilePut(req, res, q) {
   const name = q.get('name') || '';
   if (!hit || !hit.client || !q.get('server')) return send(res, 404, { error: 'That TrueNAS is not connected.' });
   if (!FILE_PATH.test(dir) || dir.split('/').includes('..') || !name || name === '.' || name === '..' || /[/\0]/.test(name) || name.length > 255) return send(res, 400, { error: 'Bad file or folder name' });
+  // An uploaded folder: `sub` is the path inside it that this file belongs in.
+  const rel = q.get('sub') || '';
+  const parts = rel ? rel.split('/') : [];
+  if (parts.length > 40 || parts.some((x) => !x || x === '.' || x === '..' || /\0/.test(x) || x.length > 255)) return send(res, 400, { error: 'Bad folder name' });
   if (config.demo) { req.resume(); return req.on('end', () => send(res, 200, { data: { path: `${dir}/${name}`, demo: true } })); }
   try {
-    const data = await hit.client.fileIn(dir, name, req, { replace: q.get('replace') === '1' });
-    audit(req, `truenas ${hit.spec.name}`, `upload ${dir}/${name}${data.replaced ? ' (replaced the file that was there)' : ''}`, 'ok');
+    const into = rel ? await hit.client.mkdirs(dir, rel) : dir;
+    const data = await hit.client.fileIn(into, name, req, { replace: q.get('replace') === '1' });
+    audit(req, `truenas ${hit.spec.name}`, `upload ${into}/${name}${data.replaced ? ' (replaced the file that was there)' : ''}`, 'ok');
     send(res, 200, { data });
   } catch (e) {
-    audit(req, `truenas ${hit.spec.name}`, `upload ${dir}/${name}`, 'failed: ' + e.message);
+    audit(req, `truenas ${hit.spec.name}`, `upload ${dir}/${rel ? rel + '/' : ''}${name}`, 'failed: ' + e.message);
     req.resume();
     send(res, e.exists ? 409 : 502, { error: e.message || 'The upload failed' });
   }

@@ -458,6 +458,31 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
   }
   // Put a file into a folder. It ends up owned by whoever owns that folder, so it fits in
   // with what is already there (and on datasets with access lists it inherits the folder's).
+  // Make the folders of an uploaded folder, inside `base`. They are ordinary directories
+  // (never datasets) and take the owner and permission bits of the folder they go into.
+  // On a dataset with an ACL the new folders inherit it by themselves, so the bits are left alone there.
+  const madeDirs = new Map(); // path -> when it was last seen to exist
+  async function mkdirs(base, rel) {
+    if (!ready) await connect();
+    else await ready;
+    const top = await raw('filesystem.stat', [base]);
+    if (!top || top.type !== 'DIRECTORY') throw new Error('That is not a folder.');
+    let cur = base.replace(/\/+$/, '');
+    for (const part of rel.split('/')) {
+      cur += `/${part}`;
+      if (Date.now() - (madeDirs.get(cur) || 0) < 120000) continue;
+      const st = await raw('filesystem.stat', [cur]).catch(() => null);
+      if (st && st.type !== 'DIRECTORY') throw Object.assign(new Error(`${part} is already here and is a file, so a folder of that name cannot be made.`), { exists: true });
+      if (!st) {
+        await raw('filesystem.mkdir', [{ path: cur, options: top.acl ? { raise_chmod_error: false } : { mode: (top.mode & 0o777).toString(8), raise_chmod_error: false } }]);
+        if (top.uid != null) await raw('filesystem.chown', [{ path: cur, uid: top.uid, gid: top.gid, options: {} }]).then((j) => (typeof j === 'number' ? waitJob('filesystem.chown', j, 60000) : j));
+      }
+      if (madeDirs.size > 5000) madeDirs.clear();
+      madeDirs.set(cur, Date.now());
+    }
+    return cur;
+  }
+
   async function fileIn(dir, name, stream, { replace = false } = {}) {
     if (!ready) await connect();
     else await ready;
@@ -526,5 +551,5 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     ready = null;
   }
 
-  return { call, close, download, fileOut, fileIn, composeUpdate, docker: { request: dockerRequest, allStats: dockerAllStats } };
+  return { call, close, download, fileOut, fileIn, mkdirs, composeUpdate, docker: { request: dockerRequest, allStats: dockerAllStats } };
 }
