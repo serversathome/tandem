@@ -4,7 +4,7 @@ import { bytes } from '../format.js';
 import { Meter } from '../ui.jsx';
 import { Chk, F, Sel, Txt } from './VmWizard.jsx';
 
-// Copy (or move) a dataset from one TrueNAS to another.
+// Copy (or move) a dataset from one TrueNAS to another, or to another pool of the same one.
 // The servers do the copying between themselves with TrueNAS replication;
 // this dialog starts it, follows its progress, and offers to remove the
 // original afterwards.
@@ -19,7 +19,11 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
   const [weekday, setWeekday] = useState('0');
   const [keepValue, setKeepValue] = useState('2');
   const [keepUnit, setKeepUnit] = useState('WEEK');
-  const [to, setTo] = useState(others[0].id);
+  // every other TrueNAS, and this one too (for a copy on another pool)
+  const places = [...others, from];
+  const [to, setTo] = useState(places[0].id);
+  const same = to === from.id;
+  const pool = dataset.id.split('/')[0];
   const [parents, setParents] = useState(null);
   const [parent, setParent] = useState('');
   const [name, setName] = useState(leaf);
@@ -33,7 +37,7 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
   const [typed, setTyped] = useState('');
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
-  const dest = others.find((x) => x.id === to);
+  const dest = places.find((x) => x.id === to);
 
   // Where it can go on the other server: any pool or ordinary dataset.
   useEffect(() => {
@@ -41,14 +45,17 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
     tnOf(to)('pool.dataset.query', [], { extra: { flat: true, properties: ['available'] } }).then(
       (list) => {
         if (!alive.current) return;
-        const ok = list.filter((d) => d.type === 'FILESYSTEM' && !/(^|\/)\.|(^|\/)ix-/.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
+        // on the same server it cannot go inside itself, and another pool is the better first choice
+        const ok = list.filter((d) => d.type === 'FILESYSTEM' && !/(^|\/)\.|(^|\/)ix-/.test(d.id) && !(same && (d.id === dataset.id || d.id.startsWith(dataset.id + '/')))).sort((a, b) => a.id.localeCompare(b.id));
+        const first = (same && ok.find((d) => d.id.split('/')[0] !== pool)) || ok[0];
         setParents(ok);
-        setParent((p) => (ok.some((d) => d.id === p) ? p : ok[0] ? ok[0].id : ''));
+        setParent((p) => (ok.some((d) => d.id === p) ? p : first ? first.id : ''));
       },
       (e) => alive.current && (setParents([]), setError(e.message))
     );
-  }, [to]);
+  }, [to, dataset.id]);
 
+  const samePool = same && parent && parent.split('/')[0] === pool;
   const target = `${parent}/${name.trim()}`;
   const room = parents && parents.find((d) => d.id === parent);
   const free = room && room.available ? room.available.parsed : null;
@@ -115,10 +122,10 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
   return (
     <>
       <div className="dlg-body">
-        <h2>{backup ? 'Back up' : move ? 'Move' : 'Copy'} {dataset.id} to another server</h2>
+        <h2>{backup ? 'Back up' : move ? 'Move' : 'Copy'} {dataset.id}</h2>
         {phase === 'form' || phase === 'starting' ? (
           <>
-            <p className="muted" style={{ marginTop: 0 }}>{backup ? `Keeps a copy on another TrueNAS and refreshes it by itself. If ${from.name} is lost, the copy is still there.` : `The two servers send the data directly to each other, so it is as fast as your network allows. ${move ? `Once the copy is confirmed on the other server, the original is deleted from ${from.name}.` : `${from.name} keeps its copy.`}`}</p>
+            <p className="muted" style={{ marginTop: 0 }}>{backup ? (same ? `Keeps a copy on another pool of ${from.name} and refreshes it by itself. If the disks of ${pool} fail, the copy is still there.` : `Keeps a copy on another TrueNAS and refreshes it by itself. If ${from.name} is lost, the copy is still there.`) : same ? `${from.name} copies it with TrueNAS replication, from one place on its disks to another. ${move ? 'Once the copy is confirmed, the original is deleted.' : 'The original stays where it is.'}` : `The two servers send the data directly to each other, so it is as fast as your network allows. ${move ? `Once the copy is confirmed on the other server, the original is deleted from ${from.name}.` : `${from.name} keeps its copy.`}`}</p>
             <div className="wiz-grid">
               {!given && (
                 <F label="What to back up" wide help="Pick a dataset. Everything inside it can come along.">
@@ -126,9 +133,9 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
                 </F>
               )}
               <F label={backup ? 'Back up to' : move ? 'Move to' : 'Copy to'}>
-                <Sel value={to} onChange={setTo} options={others.map((x) => [x.id, x.name])} />
+                <Sel value={to} onChange={setTo} options={places.map((x) => [x.id, x.id === from.id ? `${x.name} (this server)` : x.name])} />
               </F>
-              <F label="Put it inside" help={free != null ? `${bytes(free)} free there` : 'A pool or dataset on that server'}>
+              <F label="Put it inside" help={free != null ? `${bytes(free)} free there` : 'A pool or dataset to keep it in'}>
                 {parents ? <Sel value={parent} onChange={setParent} options={parents.map((d) => [d.id, d.id])} /> : <select disabled><option>Loading…</option></select>}
               </F>
               <F label="Name there" help={parent && name.trim() ? `It will be ${target}` : ''}>
@@ -164,19 +171,20 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
             )}
             {move && (
               <div className="danger-note" style={{ marginTop: 12 }}>
-                <p style={{ margin: '0 0 8px' }}>Moving deletes <b>{dataset.id}</b>{recursive ? ', everything inside it' : ''} and its snapshots from {from.name} once the copy has been checked on {dest ? dest.name : 'the other server'}. Shares and schedules that point at it on {from.name} will stop working.</p>
+                <p style={{ margin: '0 0 8px' }}>Moving deletes <b>{dataset.id}</b>{recursive ? ', everything inside it' : ''} and its snapshots from {from.name} once the copy has been checked{same ? '' : ` on ${dest ? dest.name : 'the other server'}`}. Shares and schedules that point at it on {from.name} will stop working.</p>
                 <label className="small">Type <b>{dataset.id}</b> to confirm</label>
                 <input type="text" value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} style={{ width: '100%', marginTop: 4 }} />
               </div>
             )}
+            {samePool && <div className="banner warn" style={{ marginTop: 12 }}>This {backup ? 'backup' : 'copy'} would sit on the same pool, <b>{pool}</b>. It lets you get back files that were deleted or changed by mistake, but if that pool's disks fail, both are lost. {parents && parents.some((d) => d.id.split('/')[0] !== pool) ? 'Choose another pool for a real backup.' : 'For a real backup you need a second pool or a second server.'}</div>}
             {tight && <div className="banner bad" style={{ marginTop: 12 }}>This is {bytes(size)} and there are only {bytes(free)} free in {parent}. It will probably not fit.</div>}
             {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
             <div className="setup-steps" style={{ marginTop: 14 }}>
               <div className="panel-title">What Tandem will do</div>
               <ol>
                 {backup ? <li>Set up a snapshot schedule for <b>{dataset.id}</b> on {from.name}, {every === 'hour' ? 'every hour' : every === 'week' ? 'once a week' : 'once a day'}.</li> : <li>Take a snapshot of <b>{dataset.id}</b> on {from.name}, so the copy is of one exact moment.</li>}
-                <li>Let the two servers trust each other over SSH. The first time, this saves a key named <b>tandem</b> on each side and switches on the SSH service if it is off.</li>
-                {backup ? <li>Create a replication task that sends each new snapshot to {dest ? dest.name : 'the other server'}, and run the first backup now. The copy there is read-only, so it cannot be changed by accident.</li> : <li>Send the snapshot with TrueNAS replication. Permissions and settings come along; shares and schedules do not.</li>}
+                {!same && <li>Let the two servers trust each other over SSH. The first time, this saves a key named <b>tandem</b> on each side and switches on the SSH service if it is off.</li>}
+                {backup ? <li>Create a replication task that sends each new snapshot to {same ? <b>{target}</b> : dest ? dest.name : 'the other server'}, and run the first backup now. The copy there is read-only, so it cannot be changed by accident.</li> : <li>Send the snapshot with TrueNAS replication. Permissions and settings come along; shares and schedules do not.</li>}
                 {backup && <li>Both are ordinary TrueNAS tasks. You will find them under Data protection, where you can run, pause or remove them.</li>}
                 {move && <li>Check that every part arrived on {dest.name}, then delete the original from {from.name}. If the check fails, nothing is deleted.</li>}
               </ol>
@@ -421,7 +429,11 @@ export function MigrateGuest({ guest, from, servers, close }) {
 // Copy an ordinary folder to another TrueNAS (rsync between the two servers).
 export function CopyFolder({ path, from, others, close }) {
   const leaf = path.replace(/\/+$/, '').split('/').pop();
-  const [to, setTo] = useState(others[0].id);
+  // every other TrueNAS, and this one too (for a copy on another pool)
+  const places = [...others, from];
+  const [to, setTo] = useState(places[0].id);
+  const same = to === from.id;
+  const pool = dataset.id.split('/')[0];
   const [parents, setParents] = useState(null);
   const [parent, setParent] = useState('');
   const [name, setName] = useState(leaf);
@@ -431,7 +443,7 @@ export function CopyFolder({ path, from, others, close }) {
   const [error, setError] = useState('');
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
-  const dest = others.find((x) => x.id === to);
+  const dest = places.find((x) => x.id === to);
   useEffect(() => {
     setParents(null);
     tnOf(to)('pool.dataset.query', [], { extra: { flat: true, properties: ['available', 'mountpoint'] } }).then(
@@ -484,7 +496,7 @@ export function CopyFolder({ path, from, others, close }) {
           <>
             <p className="muted" style={{ marginTop: 0 }}>Copies this folder and everything in it. The two servers send the files directly to each other; the original stays where it is.</p>
             <div className="wiz-grid">
-              <F label="Copy to"><Sel value={to} onChange={setTo} options={others.map((x) => [x.id, x.name])} /></F>
+              <F label="Copy to"><Sel value={to} onChange={setTo} options={places.map((x) => [x.id, x.id === from.id ? `${x.name} (this server)` : x.name])} /></F>
               <F label="Put it inside" help={room && room.available ? `${bytes(room.available.parsed)} free there` : 'A dataset on that server'}>
                 {parents ? <Sel value={parent} onChange={setParent} options={parents.map((d) => [d.id, d.id])} /> : <select disabled><option>Loading…</option></select>}
               </F>

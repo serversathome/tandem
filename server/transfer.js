@@ -1,6 +1,7 @@
 // Copying things from one server to another.
 //
-// A dataset goes from one TrueNAS to another with TrueNAS's own replication:
+// A dataset goes from one TrueNAS to another (or to another pool of the same one,
+// with no SSH) using TrueNAS's own replication:
 // Tandem takes a snapshot, makes sure the two servers trust each other over
 // SSH, and starts a one-time replication. The data travels directly between
 // the two servers, never through Tandem.
@@ -73,19 +74,21 @@ export function makeTransfer({ servers, demo }) {
   // Start copying `dataset` on server `from` to `target` on server `to`.
   async function dataset({ from, to, dataset: source, target, recursive, readonly }) {
     if (!NAME.test(String(source || '')) || !NAME.test(String(target || ''))) throw new Error('That dataset name is not valid.');
-    if (!String(target).includes('/')) throw new Error('Choose a pool or dataset on the other server to put the copy in.');
-    if (from === to) throw new Error('Choose a different server to copy to.');
+    if (!String(target).includes('/')) throw new Error('Choose a pool or dataset to put the copy in.');
+    // The same server: a copy onto another pool (or elsewhere on this one), with no SSH involved.
+    const local = from === to;
+    if (local && (target === source || String(target).startsWith(source + '/'))) throw new Error('The copy cannot go inside the dataset it is a copy of. Choose another place.');
     if (demo) {
       // The demo's sample servers have no real disks: just make the copy appear.
       await pick(to).client.call('pool.dataset.create', [{ name: target }]).catch(() => {});
       return { done: true, demo: true, target, snapshot: 'demo' };
     }
     const src = pick(from);
-    const dst = pick(to);
+    const dst = local ? src : pick(to);
     const clash = await dst.client.call('pool.dataset.query', [[['id', '=', target]], { extra: { properties: [] } }]);
     if (clash.length) throw new Error(`${target} already exists on ${dst.spec.name}. Choose another name.`);
     // Whichever server can reach the other does the work: sending (push) or fetching (pull).
-    const { mode, cred } = await connect(src, dst);
+    const { mode, cred } = local ? { mode: 'PUSH', cred: null } : await connect(src, dst);
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
     const snapshot = `tandem-${stamp}`;
     await src.client.call('pool.snapshot.create', [{ dataset: source, name: snapshot, recursive: !!recursive }]);
@@ -93,7 +96,7 @@ export function makeTransfer({ servers, demo }) {
     const far = mode === 'PUSH' ? dst : src;
     const r = await runner.client.call('replication.run_onetime', [
       {
-        direction: mode, transport: 'SSH', ssh_credentials: cred, sudo: (far.spec.username || 'root') !== 'root',
+        direction: mode, ...(local ? { transport: 'LOCAL' } : { transport: 'SSH', ssh_credentials: cred, sudo: (far.spec.username || 'root') !== 'root' }),
         source_datasets: [source], target_dataset: target, recursive: !!recursive,
         name_regex: `^${snapshot}$`, retention_policy: 'NONE', readonly: readonly ? 'SET' : 'IGNORE', retries: 2,
       },
@@ -107,8 +110,10 @@ export function makeTransfer({ servers, demo }) {
   // replication task), so they show up, and can be changed or removed, in TrueNAS itself too.
   async function backup({ from, to, dataset: source, target, recursive, every, hour, weekday, keepValue, keepUnit }) {
     if (!NAME.test(String(source || '')) || !NAME.test(String(target || ''))) throw new Error('That dataset name is not valid.');
-    if (!String(target).includes('/')) throw new Error('Choose a pool or dataset on the other server to keep the backup in.');
-    if (from === to) throw new Error('Choose a different server to back up to.');
+    if (!String(target).includes('/')) throw new Error('Choose a pool or dataset to keep the backup in.');
+    // The same server: a backup onto another pool, which TrueNAS does as a local replication.
+    const local = from === to;
+    if (local && (target === source || String(target).startsWith(source + '/'))) throw new Error('The backup cannot go inside the dataset it is a backup of. Choose another place.');
     const h = Math.max(0, Math.min(23, Number(hour) || 0));
     const wd = Math.max(0, Math.min(6, Number(weekday) || 0));
     const units = ['HOUR', 'DAY', 'WEEK', 'MONTH', 'YEAR'];
@@ -119,21 +124,22 @@ export function makeTransfer({ servers, demo }) {
       const s0 = pick(from).client;
       await pick(to).client.call('pool.dataset.create', [{ name: target }]).catch(() => {});
       const st = await s0.call('pool.snapshottask.create', [{ dataset: source, recursive: !!recursive, lifetime_value, lifetime_unit, schedule: every === 'hour' ? { hour: '*' } : { hour: String(h), dow: every === 'week' ? String(wd) : '*' } }]).catch(() => null);
-      await s0.call('replication.create', [{ name: `Tandem backup: ${source} to ${pick(to).spec.name} ${target}`, source_datasets: [source], target_dataset: target }]).catch(() => {});
+      await s0.call('replication.create', [{ name: `Tandem backup: ${source} to ${local ? '' : pick(to).spec.name + ' '}${target}`, transport: local ? 'LOCAL' : 'SSH', source_datasets: [source], target_dataset: target }]).catch(() => {});
       return { done: true, demo: true, target, snapshotTask: st && st.id };
     }
     const src = pick(from);
-    const dst = pick(to);
+    const dst = local ? src : pick(to);
     const clash = await dst.client.call('pool.dataset.query', [[['id', '=', target]], { extra: { properties: [] } }]);
     if (clash.length) throw new Error(`${target} already exists on ${dst.spec.name}. Choose another name.`);
-    const { mode, cred } = await connect(src, dst);
+    const { mode, cred } = local ? { mode: 'PUSH', cred: null } : await connect(src, dst);
     const schedule = every === 'hour' ? { minute: '0', hour: '*', dom: '*', month: '*', dow: '*' } : { minute: '0', hour: String(h), dom: '*', month: '*', dow: every === 'week' ? String(wd) : '*' };
     const schema = 'tandem-backup-%Y-%m-%d_%H-%M';
     const snapTask = await src.client.call('pool.snapshottask.create', [{ dataset: source, recursive: !!recursive, lifetime_value, lifetime_unit, naming_schema: schema, schedule, allow_empty: true, enabled: true }]);
     const runner = mode === 'PUSH' ? src : dst;
     const far = mode === 'PUSH' ? dst : src;
     const common = {
-      name: `Tandem backup: ${source} to ${dst.spec.name} ${target}`.slice(0, 120), transport: 'SSH', ssh_credentials: cred, sudo: (far.spec.username || 'root') !== 'root',
+      name: `Tandem backup: ${source} to ${local ? '' : dst.spec.name + ' '}${target}`.slice(0, 120),
+      ...(local ? { transport: 'LOCAL' } : { transport: 'SSH', ssh_credentials: cred, sudo: (far.spec.username || 'root') !== 'root' }),
       source_datasets: [source], target_dataset: target, recursive: !!recursive, auto: true, retention_policy: 'SOURCE', readonly: 'SET', retries: 5, enabled: true,
     };
     let task;

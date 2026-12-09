@@ -968,9 +968,9 @@ export function Datasets() {
           { label: taskOf(r.d.id) ? 'Change its snapshot schedule' : 'Snapshot on a schedule', onClick: () => schedule(r.d) },
           r.d.type !== 'VOLUME' && { label: 'New dataset inside', onClick: () => create(r.d) },
           r.mount && { label: 'New folder inside', onClick: () => addFolder(r.mount) },
-          others.length > 0 && { label: 'Copy to another server', onClick: () => copyAway(r.d) },
-          others.length > 0 && r.d.id.includes('/') && { label: 'Move to another server', onClick: () => copyAway(r.d, true) },
-          others.length > 0 && r.d.type !== 'VOLUME' && { label: 'Back up to another server on a schedule', onClick: () => backUpTo(r.d) },
+          { label: 'Copy to another pool or server', onClick: () => copyAway(r.d) },
+          r.d.id.includes('/') && { label: 'Move to another pool or server', onClick: () => copyAway(r.d, true) },
+          r.d.type !== 'VOLUME' && r.d.id.includes('/') && { label: 'Back up on a schedule', onClick: () => backUpTo(r.d) },
           r.d.id.includes('/') && '-',
           r.d.id.includes('/') && { label: 'Delete dataset', danger: true, onClick: () => remove(r.d) },
         ]
@@ -1543,11 +1543,11 @@ export function Protection() {
   const scrub = useLive(() => tn('pool.scrub.query'), [], 60000);
   const status = useContext(StatusCtx);
   const others = (status.servers || []).filter((x) => x.kind === 'tn' && !x.problem && status.curTn && x.id !== status.curTn.id);
-  // "Back up to another TrueNAS": pick a dataset, a server and a schedule; Tandem makes the tasks.
+  // "Set up a backup" (to another pool or another TrueNAS): pick a dataset, a server and a schedule; Tandem makes the tasks.
   const backUp = async () => {
     let list = [];
     try {
-      list = (await tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used'] } })).filter((d) => d.type === 'FILESYSTEM' && !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
+      list = (await tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used'] } })).filter((d) => d.type === 'FILESYSTEM' && d.id.includes('/') && !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
     } catch (e) {
       return ui.toast(e.message, 'bad');
     }
@@ -1623,7 +1623,7 @@ export function Protection() {
   const sw = (method, st) => ({ key: 'on', head: 'On', right: true, cell: (t) => <Switch label="Enabled" checked={t.enabled} onChange={(v) => toggle(method, t, v, st)} /> });
 
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Data protection" lede="The automatic jobs that keep your data safe: save points, copies to other disks, and copies to the cloud. A healthy setup has all three." actions={others.length > 0 ? <Btn kind="primary" onClick={backUp}>Back up to another TrueNAS</Btn> : null}>
+    <Page scope="tn" eyebrow="TrueNAS" title="Data protection" lede="The automatic jobs that keep your data safe: save points, copies to other disks, and copies to the cloud. A healthy setup has all three." actions={<Btn kind="primary" onClick={backUp}>Set up a backup</Btn>}>
       <Section title="Snapshot schedules" hint="Automatic save points of a dataset, kept for a set time." actions={<Btn onClick={newSnap}>New snapshot schedule</Btn>}>
         <Loading state={snap}>
           <Table

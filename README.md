@@ -79,8 +79,8 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   running VM can move live. Between separate servers this uses a Proxmox feature it still
   calls experimental.
 - **Update catalog apps**: click "Update available", or update them all at once.
-- **Copy or move a dataset to another TrueNAS**: right-click a dataset, pick the other server and
-  where to put it. The servers send the data directly to each other with TrueNAS replication.
+- **Copy or move a dataset to another pool or another TrueNAS**: right-click a dataset, pick the
+  server (the same one is fine) and where to put it. The servers send the data directly to each other with TrueNAS replication.
   A move checks that the copy arrived before it deletes the original.
 - **Copy a folder to another TrueNAS**: for ordinary folders that are not datasets, from the
   Files page.
@@ -104,7 +104,7 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   server to pull newer images and recreate what changed.
 - **Find anything** (Ctrl+K): machines, datasets, apps, shares and storage across every server.
 - **Start or shut down several machines at once**, across servers, from the combined list.
-- **Back up to another TrueNAS on a schedule**: one form (what, where, how often, how long to
+- **Back up on a schedule, to another pool or another TrueNAS**: one form (what, where, how often, how long to
   keep versions) instead of TrueNAS's three screens. Tandem links the two servers, creates the
   snapshot schedule and the replication task, and runs the first backup.
 
@@ -179,7 +179,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.16.2` | Exactly that release. Never changes |
+| `0.17.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update

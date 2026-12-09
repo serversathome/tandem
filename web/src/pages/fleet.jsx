@@ -122,8 +122,8 @@ export function Fleet() {
   };
   const setMenu = (r) => [
     !r.snaps && { label: 'Snapshot it on a schedule', onClick: () => addSnaps(r) },
-    !r.copy && otherNas(r).length > 0 && { label: 'Back it up to another TrueNAS on a schedule', onClick: () => addCopy(r) },
-    (!r.snaps || (!r.copy && otherNas(r).length > 0)) && '-',
+    !r.copy && { label: 'Back it up on a schedule', onClick: () => addCopy(r) },
+    (!r.snaps || !r.copy) && '-',
     { label: `Open Data protection on ${r.s.name}`, onClick: () => go(r.s, '/tn/protection') },
     { label: 'Open the dataset', onClick: () => go(r.s, `/tn/snapshots/${r.id}`) },
   ];
@@ -221,7 +221,7 @@ export function Fleet() {
                 { key: 'server', head: 'Server', sort: (r) => r.s.name, cell: (r) => <Tag s={r.s} /> },
                 { key: 'snaps', head: 'Snapshot schedule', sort: (r) => (r.snaps ? 1 : 0), cell: (r) => (r.snaps ? <Status tone="good">Yes</Status> : <Status tone="warn">None</Status>) },
                 { key: 'copy', head: 'Copy elsewhere', sort: (r) => (r.copy ? 1 : 0), cell: (r) => (r.copy ? <Status tone="good">Yes</Status> : <Status tone="bad">None</Status>) },
-                { key: 'act', head: '', right: true, cell: (r) => (<div className="row-actions">{!r.snaps && <Btn sm onClick={() => addSnaps(r)}>Add snapshots</Btn>}{!r.copy && otherNas(r).length > 0 && <Btn sm onClick={() => addCopy(r)}>Back up</Btn>}</div>) },
+                { key: 'act', head: '', right: true, cell: (r) => (<div className="row-actions">{!r.snaps && <Btn sm onClick={() => addSnaps(r)}>Add snapshots</Btn>}{!r.copy && <Btn sm onClick={() => addCopy(r)}>Back up</Btn>}</div>) },
               ]}
             />
           </Loading>
