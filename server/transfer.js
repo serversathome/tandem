@@ -75,7 +75,11 @@ export function makeTransfer({ servers, demo }) {
     if (!NAME.test(String(source || '')) || !NAME.test(String(target || ''))) throw new Error('That dataset name is not valid.');
     if (!String(target).includes('/')) throw new Error('Choose a pool or dataset on the other server to put the copy in.');
     if (from === to) throw new Error('Choose a different server to copy to.');
-    if (demo) return { done: true, demo: true, target };
+    if (demo) {
+      // The demo's sample servers have no real disks: just make the copy appear.
+      await pick(to).client.call('pool.dataset.create', [{ name: target }]).catch(() => {});
+      return { done: true, demo: true, target, snapshot: 'demo' };
+    }
     const src = pick(from);
     const dst = pick(to);
     const clash = await dst.client.call('pool.dataset.query', [[['id', '=', target]], { extra: { properties: [] } }]);
@@ -110,7 +114,14 @@ export function makeTransfer({ servers, demo }) {
     const units = ['HOUR', 'DAY', 'WEEK', 'MONTH', 'YEAR'];
     const lifetime_unit = units.includes(keepUnit) ? keepUnit : 'WEEK';
     const lifetime_value = Math.max(1, Math.min(999, Number(keepValue) || 2));
-    if (demo) return { done: true, demo: true, target };
+    if (demo) {
+      // The demo: make the copy and the two tasks appear on the sample servers.
+      const s0 = pick(from).client;
+      await pick(to).client.call('pool.dataset.create', [{ name: target }]).catch(() => {});
+      const st = await s0.call('pool.snapshottask.create', [{ dataset: source, recursive: !!recursive, lifetime_value, lifetime_unit, schedule: every === 'hour' ? { hour: '*' } : { hour: String(h), dow: every === 'week' ? String(wd) : '*' } }]).catch(() => null);
+      await s0.call('replication.create', [{ name: `Tandem backup: ${source} to ${pick(to).spec.name} ${target}`, source_datasets: [source], target_dataset: target }]).catch(() => {});
+      return { done: true, demo: true, target, snapshotTask: st && st.id };
+    }
     const src = pick(from);
     const dst = pick(to);
     const clash = await dst.client.call('pool.dataset.query', [[['id', '=', target]], { extra: { properties: [] } }]);

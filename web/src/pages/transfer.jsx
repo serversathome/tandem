@@ -64,7 +64,7 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
         : await transferAction('dataset', { from: from.id, to, dataset: dataset.id, target, recursive, readonly });
       if (!alive.current) return;
       setRun(r);
-      setPhase(r.done ? (move && !r.demo ? 'removing' : 'done') : 'running');
+      setPhase(r.done ? (move ? 'removing' : 'done') : 'running');
     } catch (e) {
       if (!alive.current) return;
       setError(e.message);
@@ -95,6 +95,8 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
     if (phase !== 'removing' || !run) return;
     (async () => {
       try {
+        // the demo has nothing to verify: its sample servers just pretend
+        if (run.demo) { await tnOf(from.id)('pool.dataset.delete', dataset.id, { recursive: true }); if (alive.current) setPhase('done'); return; }
         const want = recursive ? (await tnOf(from.id)('pool.dataset.query', [['id', '^', `${dataset.id}/`]], { extra: { flat: true, properties: [] } })).map((d) => d.id.slice(dataset.id.length)) : [];
         const need = ['', ...want].map((tail) => `${target}${tail}@${run.snapshot}`);
         const got = new Set((await tnOf(to)('pool.snapshot.query', [['name', '$', `@${run.snapshot}`]], { select: ['name'] })).map((x) => x.name));

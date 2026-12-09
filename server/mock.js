@@ -659,6 +659,7 @@ export function makeMock({ second = false } = {}) {
     'sharing.smb.query': smbApi.query, 'sharing.smb.create': smbApi.create, 'sharing.smb.update': smbApi.update, 'sharing.smb.delete': smbApi.delete,
     'sharing.nfs.query': nfsApi.query, 'sharing.nfs.create': nfsApi.create, 'sharing.nfs.update': nfsApi.update, 'sharing.nfs.delete': nfsApi.delete,
     'pool.snapshottask.query': () => snapTasks,
+    'pool.snapshottask.create': (d) => { const t = { id: Math.max(0, ...snapTasks.map((x) => x.id)) + 1, dataset: d.dataset, recursive: !!d.recursive, lifetime_value: d.lifetime_value || 2, lifetime_unit: d.lifetime_unit || 'WEEK', schedule: { minute: '0', hour: '0', dom: '*', month: '*', dow: '*', ...(d.schedule || {}) }, enabled: true, state: { state: 'FINISHED' } }; snapTasks.push(t); return t; },
     'pool.snapshottask.update': (id, data) => Object.assign(byId(snapTasks, id, 'Snapshot task'), data),
     'pool.snapshottask.run': (id) => {
       const t = byId(snapTasks, id, 'Snapshot task');
@@ -666,6 +667,7 @@ export function makeMock({ second = false } = {}) {
       return null;
     },
     'replication.query': () => repl,
+    'replication.create': (d) => { const t = { id: Math.max(0, ...repl.map((x) => x.id)) + 1, name: d.name, source_datasets: d.source_datasets, target_dataset: d.target_dataset, transport: 'SSH', enabled: true, state: { state: 'FINISHED', datetime: ms(5) } }; repl.push(t); return t; },
     'replication.update': (id, data) => Object.assign(byId(repl, id, 'Replication'), data),
     'replication.run': (id) => {
       const t = byId(repl, id, 'Replication');
