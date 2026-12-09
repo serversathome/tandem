@@ -44,6 +44,7 @@ More of the same idea:
 - Tasks that ended with warnings say so, instead of looking like failures or successes.
 - TrueNAS release notes shown as readable text before you update, and a choice of update profile.
 - Several Proxmox and TrueNAS servers in one place, added from the web page with a guided setup. No keys in config files.
+- An "All servers" view: every VM and container, every pool and disk, and every alert across all your servers on one page.
 - Right-click any row or card for a menu of what you can do with it.
 - Built-in explanations for beginners: a small ? or a dotted word explains terms like dataset, snapshot and scrub when you hover or tap. One switch hides them all.
 - Every table sorts by any column. Nothing scrolls sideways. Works on a phone.
@@ -65,15 +66,20 @@ services:
     container_name: tandem
     ports: ["3040:8080"]
     restart: unless-stopped
+    user: "0"                   # so it can write to the folder below; it holds no Linux capabilities
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
     volumes:
-      - tandem-data:/data       # remembers the servers you add
+      - ./tandem-data:/data     # remembers the servers you add
     # environment:
     #   READ_ONLY: "true"       # look, do not touch
     #   ENABLE_SHELL: "true"    # terminals and VM screens in the browser (read Security first)
-
-volumes:
-  tandem-data:
 ```
+
+Docker creates the `tandem-data` folder next to the compose file on first start. If you point
+`/data` at a folder that already exists and belongs to another user (a TrueNAS dataset owned
+by `apps`, say), set `user:` to that owner instead, for example `user: "568:568"`.
 
 Then open `http://<docker-host-ip>:3040`. Tandem greets you with **Add a Proxmox server** and
 **Add a TrueNAS server**: each walks you through creating a key on that server, tests the
@@ -97,8 +103,8 @@ A fuller example, including the Docker socket for the Apps page, is in [`compose
 - **TrueNAS**: the address **must be https**, because TrueNAS revokes any key it sees over
   plain http. Disk health and self-tests need the key's user to be root or to have
   passwordless sudo.
-- **Where they are kept**: in `/data/servers.json` inside the volume, readable only by Tandem.
-  Keys are never sent back to a browser. Back up or protect that volume like a password file.
+- **Where they are kept**: in `tandem-data/servers.json`, readable only by its owner.
+  Keys are never sent back to a browser. Protect that folder like a password file.
 
 ## Updating
 
@@ -113,8 +119,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.5.0` | Exactly that release. Never changes |
-| `0.5` | The newest `0.5.x` release |
+| `0.6.0` | Exactly that release. Never changes |
+| `0.6` | The newest `0.6.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.

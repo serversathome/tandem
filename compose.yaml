@@ -13,20 +13,21 @@ services:
       ENABLE_SHELL: ${ENABLE_SHELL:-false}  # true = terminals and VM screens in the browser (read Security first)
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}     # only if you reach Tandem by a name instead of an IP
     volumes:
-      # The servers you add (addresses and API keys) are remembered here.
-      - tandem-data:/data
+      # The servers you add (addresses and API keys) are remembered in this folder,
+      # which Docker creates next to this file.
+      - ./tandem-data:/data
       # Apps page: lets Tandem see and control EVERY container on this server (not only
-      # TrueNAS catalog apps). Run Tandem on the TrueNAS box, uncomment the next line and
-      # the "user" line below. The socket is root-level access to the host, so read the
-      # Security section of the README first.
+      # TrueNAS catalog apps). Run Tandem on the TrueNAS box and uncomment the next line.
+      # The socket is root-level access to the host, so read the Security section of the
+      # README first.
       # - /var/run/docker.sock:/var/run/docker.sock
-    # user: "0"
+    # Runs as root only so it can write to the data folder (and read the Docker socket);
+    # every Linux capability is dropped below. If /data is a folder owned by someone
+    # else, put that owner here instead, for example "568:568".
+    user: "0"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
-
-volumes:
-  tandem-data:

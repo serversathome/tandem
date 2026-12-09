@@ -10,6 +10,7 @@ import { DockerApps } from './pages/docker.jsx';
 import { Cron, Network } from './pages/tn2.jsx';
 import { Scripts } from './pages/scripts.jsx';
 import { Servers } from './pages/servers.jsx';
+import { AllAlerts, AllGuests, AllPools } from './pages/combined.jsx';
 import { BottomChrome, Ico, Mark, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PVE_NAV = [
@@ -34,17 +35,20 @@ const TN_NAV = [
   ['/tn/alerts', 'Alerts', 'alerts'],
   ['/tn/system', 'System & updates', 'system'],
 ];
+// Pages that can show every server of their kind together.
+const COMBINED = ['/pve/guests', '/tn/storage', '/tn/alerts'];
 const navOn = (href, route) => {
   const base = href.replace(/s$/, '');
   return route === href || route.startsWith(href + '/') || (href !== '/' && route.startsWith(base + '/')) || (href === '/tn/datasets' && route.startsWith('/tn/snapshots'));
 };
 
-function resolve(route) {
+// allPve / allTn: the sidebar is set to "All servers" for that kind.
+function resolve(route, allPve, allTn) {
   const seg = route.split('/').filter(Boolean).map(decodeURIComponent);
   const [a, b, ...rest] = seg;
   if (!a) return <Overview />;
   if (a === 'pve') {
-    if (b === 'guests') return <P.Guests />;
+    if (b === 'guests') return allPve ? <AllGuests /> : <P.Guests />;
     if (b === 'scripts') return <Scripts />;
     if (b === 'guest') return <P.Guest node={rest[0]} kind={rest[1]} vmid={rest[2]} />;
     if (b === 'storage' && rest.length) return <P.StorageContent node={rest[0]} storage={rest[1]} />;
@@ -54,7 +58,7 @@ function resolve(route) {
     if (b === 'node') return <P.Node />;
   }
   if (a === 'tn') {
-    if (b === 'storage') return <T.Pools />;
+    if (b === 'storage') return allTn ? <AllPools /> : <T.Pools />;
     if (b === 'datasets') return <T.Datasets />;
     if (b === 'snapshots') return <T.Snapshots dataset={rest.join('/')} />;
     if (b === 'files') return <T.Files path={rest.join('/')} />;
@@ -65,7 +69,7 @@ function resolve(route) {
     if (b === 'protection') return <T.Protection />;
     if (b === 'apps' || b === 'docker') return <DockerApps scope="tn" />;
     if (b === 'services') return <T.Services />;
-    if (b === 'alerts') return <T.Alerts />;
+    if (b === 'alerts') return allTn ? <AllAlerts /> : <T.Alerts />;
     if (b === 'system') return <T.System />;
   }
   if (a === 'docker') return <DockerApps scope="" />;
@@ -207,7 +211,7 @@ const hostOf = (url) => {
   }
 };
 
-function NavGroup({ cls, title, sub, items, route, choices, chosen, onChoose }) {
+function NavGroup({ cls, title, sub, items, route, choices, chosen, onChoose, all }) {
   return (
     <div className={`nav-group ${cls}`}>
       <a className={`nav-head ${items.some(([href]) => navOn(href, route)) ? 'on' : ''}`} href={`#${items[0][0]}`} title={title}>
@@ -219,6 +223,7 @@ function NavGroup({ cls, title, sub, items, route, choices, chosen, onChoose }) 
       </a>
       {choices && choices.length > 1 && (
         <select className="server-pick" value={chosen} onChange={(e) => onChoose(e.target.value)} aria-label={`Which ${title} server`} title={`Switch to another ${title} server`}>
+          <option value="all">All servers</option>
           {choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       )}
@@ -227,6 +232,7 @@ function NavGroup({ cls, title, sub, items, route, choices, chosen, onChoose }) 
           <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''} title={label}>
             <span className="nav-ico"><Ico name={icon} /></span>
             <span className="nav-lbl">{label}</span>
+            {all && COMBINED.includes(href) && <span className="nav-all" title="Shows every server together">all</span>}
           </a>
         ))}
       </nav>
@@ -240,6 +246,7 @@ export default function App() {
   const [err, setErr] = useState(null);
   const [hideUpdate, setHideUpdate] = useState(false);
   const [sel, setSel] = useState(() => ({ pve: localStorage.getItem('tandem-server-pve'), tn: localStorage.getItem('tandem-server-tn') }));
+  const [last, setLast] = useState(() => ({ pve: localStorage.getItem('tandem-server-last-pve'), tn: localStorage.getItem('tandem-server-last-tn') }));
   const load = () =>
     getStatus().then(
       (st) => {
@@ -260,17 +267,26 @@ export default function App() {
 
   const list = status.servers || [];
   const of = (kind) => list.filter((x) => x.kind === kind);
-  const chosen = (kind) => of(kind).find((x) => x.id === sel[kind]) || of(kind)[0] || null;
+  // "all" = the combined view. The pages that have no combined view keep showing the server last opened.
+  const isAll = (kind) => sel[kind] === 'all' && of(kind).length > 1;
+  const chosen = (kind) => of(kind).find((x) => x.id === (isAll(kind) ? last[kind] : sel[kind])) || of(kind).find((x) => x.id === last[kind]) || of(kind)[0] || null;
   const curPve = chosen('pve');
   const curTn = chosen('tn');
   // Tell the API helper which servers the pages are looking at (before they render).
   setAllServers(list);
   setServer('pve', curPve && curPve.id);
   setServer('tn', curTn && curTn.id);
-  const select = (kind, id) => {
+  // soft = something on a combined page or the Overview was opened: remember
+  // which server it belongs to, but stay in "All servers" if that is where we are.
+  const select = (kind, id, soft) => {
+    if (id !== 'all') {
+      localStorage.setItem(`tandem-server-last-${kind}`, id);
+      setLast((o) => (o[kind] === id ? o : { ...o, [kind]: id }));
+      setServer(kind, id);
+    }
+    if (soft && sel[kind] === 'all') return;
     localStorage.setItem(`tandem-server-${kind}`, id);
     setSel((o) => (o[kind] === id ? o : { ...o, [kind]: id }));
-    setServer(kind, id);
   };
   // The TrueNAS that Tandem runs on (its Docker containers are the ones the socket shows).
   const dockerOn = status.docker && status.docker.configured;
@@ -290,6 +306,8 @@ export default function App() {
     dockerServer,
     curPve,
     curTn,
+    allPve: isAll('pve'),
+    allTn: isAll('tn'),
     select,
     refresh: load,
   };
@@ -344,8 +362,8 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <span className="nav-lbl">Servers</span>
               </a>
             </nav>
-            {hasPve && <NavGroup cls="pve" title="Proxmox" sub={status.proxmox.name || hostOf(status.proxmox.url)} items={PVE_NAV} route={route} choices={status.servers.filter((x) => x.kind === 'pve')} chosen={status.curPve.id} onChoose={(id) => status.select('pve', id)} />}
-            {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={status.truenas.name || hostOf(status.truenas.url)} items={tnNav} route={route} choices={status.servers.filter((x) => x.kind === 'tn')} chosen={status.curTn.id} onChoose={(id) => status.select('tn', id)} />}
+            {hasPve && <NavGroup cls="pve" title="Proxmox" sub={status.allPve ? 'All servers' : status.proxmox.name || hostOf(status.proxmox.url)} items={PVE_NAV} route={route} choices={status.servers.filter((x) => x.kind === 'pve')} chosen={status.allPve ? 'all' : status.curPve.id} onChoose={(id) => status.select('pve', id)} all={status.allPve} />}
+            {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={status.allTn ? 'All servers' : status.truenas.name || hostOf(status.truenas.url)} items={tnNav} route={route} choices={status.servers.filter((x) => x.kind === 'tn')} chosen={status.allTn ? 'all' : status.curTn.id} onChoose={(id) => status.select('tn', id)} all={status.allTn} />}
             {!hasTn && hasDocker && <NavGroup cls="tn" title="Docker" items={[['/docker', 'Apps']]} route={route} />}
             <div className="rail-foot">
               <ThemeButton />
@@ -365,7 +383,8 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 const kind = sideGroup.prefix === '/pve' ? 'pve' : 'tn';
                 const all = status.servers.filter((x) => x.kind === kind);
                 return all.length > 1 ? (
-                  <select className="server-pick" value={(kind === 'pve' ? status.curPve : status.curTn).id} onChange={(e) => status.select(kind, e.target.value)} aria-label="Which server">
+                  <select className="server-pick" value={(kind === 'pve' ? status.allPve : status.allTn) ? 'all' : (kind === 'pve' ? status.curPve : status.curTn).id} onChange={(e) => status.select(kind, e.target.value)} aria-label="Which server">
+                    <option value="all">All servers</option>
                     {all.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 ) : null;
@@ -409,7 +428,12 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <a href="#/servers">Add one under Servers.</a>
               </div>
             ) : (
-              <React.Fragment key={`${route}|${status.curPve ? status.curPve.id : ''}|${status.curTn ? status.curTn.id : ''}`}>{resolve(route)}</React.Fragment>
+              <React.Fragment key={`${route}|${status.curPve ? status.curPve.id : ''}|${status.curTn ? status.curTn.id : ''}|${status.allPve}|${status.allTn}`}>
+                {((route.startsWith('/pve') && status.allPve) || (route.startsWith('/tn') && status.allTn)) && !COMBINED.some((h) => route === h) && (
+                  <div className="per-server-note">This page shows one server at a time: <b>{route.startsWith('/pve') ? status.proxmox.name : status.truenas.name}</b>. Pick another in the sidebar.</div>
+                )}
+                {resolve(route, status.allPve, status.allTn)}
+              </React.Fragment>
             )}
           </main>
         </div>

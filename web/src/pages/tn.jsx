@@ -46,15 +46,15 @@ function JobState({ state }) {
 
 /* ---------- Pools & disks ---------- */
 
-function poolTone(p) {
+export function poolTone(p) {
   if (p.status === 'ONLINE' && p.healthy) return 'good';
   if (p.status === 'DEGRADED' || p.status === 'ONLINE') return 'warn';
   return 'bad';
 }
-const POOL_WORD = { ONLINE: 'Healthy', DEGRADED: 'Degraded', FAULTED: 'Failed', OFFLINE: 'Offline', UNAVAIL: 'Unavailable', REMOVED: 'Removed' };
+export const POOL_WORD = { ONLINE: 'Healthy', DEGRADED: 'Degraded', FAULTED: 'Failed', OFFLINE: 'Offline', UNAVAIL: 'Unavailable', REMOVED: 'Removed' };
 const VDEV_WORD = { MIRROR: 'Mirror', RAIDZ1: 'RAIDZ1 (survives 1 disk failing)', RAIDZ2: 'RAIDZ2 (survives 2 disks failing)', RAIDZ3: 'RAIDZ3 (survives 3 disks failing)', STRIPE: 'Stripe (no protection)', DISK: 'Single disk (no protection)', DRAID1: 'dRAID1', DRAID2: 'dRAID2' };
 
-function scrubLine(scan) {
+export function scrubLine(scan) {
   if (!scan || scan.function !== 'SCRUB') return 'Never checked';
   if (scan.state === 'SCANNING') return `Checking now, ${Math.min(100, scan.percentage || 0).toFixed(0)}% done`;
   if (scan.state === 'FINISHED') return `Last checked ${ago(scan.end_time)}, ${scan.errors || 0} errors`;
@@ -68,7 +68,7 @@ function leafDisks(vdev) {
 }
 
 // Turn a SMART report into one plain verdict.
-function smartVerdict(m) {
+export function smartVerdict(m) {
   if (!m) return { tone: 'off', word: 'Not checked', why: '' };
   if (!m.ok) return { tone: 'off', word: 'No SMART data', why: m.error || '' };
   if (m.supported === false || (m.passed == null && !(m.attrs && m.attrs.length) && !m.nvme)) return { tone: 'off', word: 'No health report', why: 'This disk does not report SMART data. That is normal for virtual disks and some USB adapters.' };

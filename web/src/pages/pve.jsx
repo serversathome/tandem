@@ -58,12 +58,12 @@ export async function waitTask(node, upid, timeoutMs = 120000) {
   }
 }
 
-function guestTone(g) {
+export function guestTone(g) {
   if (g.status === 'running') return 'good';
   if (g.status === 'paused' || g.status === 'suspended') return 'warn';
   return 'off';
 }
-const guestWord = (g) => ({ running: 'Running', stopped: 'Stopped', paused: 'Paused' }[g.status] || g.status);
+export const guestWord = (g) => ({ running: 'Running', stopped: 'Stopped', paused: 'Paused' }[g.status] || g.status);
 
 function useNodes() {
   return useLive(() => pve.get('/nodes'), [], 0);

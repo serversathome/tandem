@@ -8,3 +8,4 @@ web/dist
 .env
 *.md
 compose*.yaml
+tandem-data

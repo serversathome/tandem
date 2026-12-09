@@ -1692,3 +1692,9 @@ table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t t
 .empty.welcome { padding: 44px 20px; }
 .tag.kind-pve { color: var(--pve); border-color: color-mix(in srgb, var(--pve) 50%, transparent); }
 .tag.kind-tn { color: var(--tn); border-color: color-mix(in srgb, var(--tn) 50%, transparent); }
+
+/* ---------- "All servers" combined views ---------- */
+.nav-all { margin-left: auto; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; opacity: 0.6; }
+:root[data-skin='unifi'] .rail .nav-all { display: none; }
+.per-server-note { margin: 0 0 14px; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: var(--ink-2); background: var(--glass-soft); border: 1px dashed var(--glass-border); }
+.pool-card.click { cursor: pointer; }
