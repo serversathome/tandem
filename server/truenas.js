@@ -17,6 +17,7 @@ const LONG_JOBS = new Set([
   'cloudsync.sync',
   'app.start',
   'app.stop',
+  'app.upgrade',
   'update.download',
   'update.run',
   'vm.stop',

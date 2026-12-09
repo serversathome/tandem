@@ -1738,3 +1738,7 @@ table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t t
 :root[data-skin='unifi'] dialog.dlg :is(.field input[type='text'], .field input[type='password'], .field input[type='number'], .field select, .field textarea, .danger-note input) { background: light-dark(#ffffff, rgba(255, 255, 255, 0.07)); border: 1px solid light-dark(rgba(0, 0, 0, 0.22), rgba(255, 255, 255, 0.24)); }
 :root[data-skin='unifi'] dialog.dlg :is(.field input, .field select, .field textarea):disabled { background: transparent; border-style: dashed; opacity: 0.8; }
 :root[data-skin='unifi'] dialog.dlg :is(.field input, .field select, .field textarea):focus { border-color: var(--accent); }
+
+/* "Update available" on a catalog app is a button */
+button.tag.update-tag { cursor: pointer; font-family: inherit; color: var(--warm, var(--accent)); border-color: var(--warm, var(--accent)); background: color-mix(in srgb, var(--warm, var(--accent)) 12%, transparent); }
+button.tag.update-tag:hover, button.tag.update-tag:focus-visible { background: var(--warm, var(--accent)); color: #fff; }

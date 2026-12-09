@@ -449,7 +449,7 @@ export function makeMock({ second = false } = {}) {
   ];
   const apps = [
     { name: 'plex', state: 'RUNNING', version: '1.3.4', human_version: '1.41.2_1.3.4', upgrade_available: false, metadata: { title: 'Plex' } },
-    { name: 'tailscale', state: 'RUNNING', version: '1.2.0', human_version: '1.80.3_1.2.0', upgrade_available: true, metadata: { title: 'Tailscale' } },
+    { name: 'tailscale', state: 'RUNNING', version: '1.2.0', latest_version: '1.2.4', human_version: '1.80.3_1.2.0', upgrade_available: true, metadata: { title: 'Tailscale' } },
     { name: 'syncthing', state: 'STOPPED', version: '1.2.9', human_version: '1.29.0_1.2.9', upgrade_available: false, metadata: { title: 'Syncthing' } },
   ];
 
@@ -510,7 +510,7 @@ export function makeMock({ second = false } = {}) {
       { uuid: 'b3', level: 'INFO', formatted: 'TrueNAS 25.10.8 is available.', datetime: ms(6 * 86400), dismissed: true });
     apps.splice(0, apps.length,
       { name: 'minio', state: 'RUNNING', version: '1.3.1', human_version: '2025-09-07_1.3.1', upgrade_available: false, metadata: { title: 'MinIO' } },
-      { name: 'scrutiny', state: 'RUNNING', version: '1.2.6', human_version: '0.8.1_1.2.6', upgrade_available: true, metadata: { title: 'Scrutiny' } });
+      { name: 'scrutiny', state: 'RUNNING', version: '1.2.6', latest_version: '1.3.1', human_version: '0.8.1_1.2.6', upgrade_available: true, metadata: { title: 'Scrutiny' } });
     tnVms.splice(0, tnVms.length);
     tnVirt.splice(1, tnVirt.length);
     crons.splice(1, crons.length);
@@ -666,6 +666,7 @@ export function makeMock({ second = false } = {}) {
       addSnap(t.dataset, `auto-${new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-')}`, 0);
       return null;
     },
+    'app.upgrade': (name) => { const a = apps.find((x) => x.name === name); if (!a) throw fail('No such app', 404); a.upgrade_available = false; if (a.latest_version) { a.version = a.latest_version; a.human_version = `${String(a.human_version).split('_')[0]}_${a.latest_version}`; } return a; },
     'replication.query': () => repl,
     'replication.create': (d) => { const t = { id: Math.max(0, ...repl.map((x) => x.id)) + 1, name: d.name, source_datasets: d.source_datasets, target_dataset: d.target_dataset, transport: 'SSH', enabled: true, state: { state: 'FINISHED', datetime: ms(5) } }; repl.push(t); return t; },
     'replication.update': (id, data) => Object.assign(byId(repl, id, 'Replication'), data),

@@ -123,6 +123,20 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, o
     await ui.act(() => tn(start ? 'app.start' : 'app.stop', app.name), `${title} ${start ? 'starting' : 'stopping'}`);
     setTimeout(reload, 1500);
   };
+  // Update a catalog app to the newest version in the TrueNAS catalog.
+  // TrueNAS refuses to update an app that is stopped.
+  const canUpgrade = !!app && app.state !== 'STOPPED' && app.state !== 'CRASHED';
+  const appUpgrade = async () => {
+    const ok = await ui.confirm({
+      title: `Update ${title}?`,
+      body: `TrueNAS updates it from version ${app.version || 'unknown'} to ${app.latest_version || 'the newest version'}. The app restarts while it updates, which usually takes a minute or two. Its data and settings are kept.`,
+      action: 'Update',
+    });
+    if (!ok) return;
+    await ui.act(() => tn('app.upgrade', app.name, { app_version: 'latest' }), `${title} is updating. Follow it under System, Recent jobs.`);
+    setTimeout(reload, 3000);
+    setTimeout(reload, 20000);
+  };
   const all = async (op, list, verb) => {
     if (!list.length) return;
     const ok = await ui.confirm({ title: `${verb} all ${list.length} containers in ${title}?`, body: list.map(name).join(', '), action: `${verb} all`, danger: op === 'stop' });
@@ -149,7 +163,9 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, o
             {app && (
               <span className="catalog-meta">
                 <span className="tag">Catalog app</span>
-                {app.upgrade_available && <span className="tag" style={{ color: 'var(--warm)', borderColor: 'var(--warm)' }}>Update available</span>}
+                {app.upgrade_available && (canUpgrade
+                  ? <button type="button" className="tag update-tag" title={`Update to ${app.latest_version || 'the newest version'}`} onClick={(e) => { e.stopPropagation(); appUpgrade(); }}>Update available</button>
+                  : <span className="tag" style={{ color: 'var(--warm)', borderColor: 'var(--warm)' }} title="TrueNAS only updates an app while it is running. Start it first.">Update available · start it first</span>)}
               </span>
             )}
           </h2>
@@ -167,7 +183,10 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, o
             </Status>
           )}
           {app ? (
-            app.state === 'STOPPED' || app.state === 'CRASHED' ? <Btn sm kind="primary" onClick={() => appPower(true)}>Start app</Btn> : <Btn sm kind="danger" onClick={() => appPower(false)}>Stop app</Btn>
+            <>
+              {app.upgrade_available && canUpgrade && <Btn sm onClick={appUpgrade}>Update</Btn>}
+              {app.state === 'STOPPED' || app.state === 'CRASHED' ? <Btn sm kind="primary" onClick={() => appPower(true)}>Start app</Btn> : <Btn sm kind="danger" onClick={() => appPower(false)}>Stop app</Btn>}
+            </>
           ) : (
             <>
               {!plain && running.length < items.length && <Btn sm kind="primary" onClick={() => all('start', items.filter((c) => c.State !== 'running'), 'Start')}>Start all</Btn>}
@@ -258,6 +277,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, o
 
 export function DockerApps({ scope = 'tn' }) {
   const { tn, pve, docker } = useApi();
+  const ui = useUI();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
   // Which stacks are folded away. Remembered between visits.
@@ -298,6 +318,25 @@ export function DockerApps({ scope = 'tn' }) {
   const info = useLive(() => (hasDocker ? docker('info').catch(() => null) : Promise.resolve(null)), [dockerError], 60000);
   const apps = (list.data && list.data.apps) || [];
   const appByKey = Object.fromEntries(apps.map((a) => [`ix-${a.name}`, a]));
+  const upgradable = apps.filter((a) => a.upgrade_available && a.state !== 'STOPPED' && a.state !== 'CRASHED');
+  const upgradeAll = async () => {
+    const ok = await ui.confirm({
+      title: `Update all ${upgradable.length} catalog apps?`,
+      body: `${upgradable.map((a) => (a.metadata && a.metadata.title) || a.name).join(', ')}. They are updated one after another, and each restarts while it updates. Data and settings are kept.`,
+      action: 'Update all',
+    });
+    if (!ok) return;
+    let failed = 0;
+    for (const a of upgradable) {
+      try {
+        await tn('app.upgrade', a.name, { app_version: 'latest' });
+      } catch {
+        failed += 1;
+      }
+    }
+    ui.toast(failed ? `${upgradable.length - failed} of ${upgradable.length} updates started; ${failed} could not be started.` : `${upgradable.length} updates started. Follow them under System, Recent jobs.`, failed ? 'bad' : 'good');
+    setTimeout(list.reload, 5000);
+  };
   const all = (list.data && list.data.containers) || [];
   const stats = stat.data || {};
   const host = window.location.hostname;
@@ -340,6 +379,7 @@ export function DockerApps({ scope = 'tn' }) {
       scope={scope}
       eyebrow={scope === 'tn' ? 'TrueNAS' : 'Docker'}
       title="Apps"
+      actions={upgradable.length > 1 ? <Btn onClick={upgradeAll}>Update all {upgradable.length}</Btn> : null}
       lede="Everything running in Docker on this server in one place: apps from the TrueNAS catalog and containers you started yourself with Dockge, Portainer, a compose file or a single command."
     >
       {dockerError && (

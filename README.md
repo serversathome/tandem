@@ -152,7 +152,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.10.0` | Exactly that release. Never changes |
+| `0.10.1` | Exactly that release. Never changes |
 | `0.10` | The newest `0.10.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
