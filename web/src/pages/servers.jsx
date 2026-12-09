@@ -31,6 +31,7 @@ function ServerForm({ kind, old, hasDocker, close }) {
     apiKey: '',
     username: old ? old.username : '',
     docker: old ? old.docker : false,
+    configCopies: old ? !!old.configCopies : true,
     verifyTls: old ? old.verifyTls : false,
   });
   const [busy, setBusy] = useState('');
@@ -47,6 +48,7 @@ function ServerForm({ kind, old, hasDocker, close }) {
       b.apiKey = v.apiKey.trim();
       b.username = v.username.trim();
       b.docker = v.docker;
+      b.configCopies = v.configCopies;
     }
     return b;
   };
@@ -102,6 +104,9 @@ function ServerForm({ kind, old, hasDocker, close }) {
         </div>
         {kind === 'tn' && hasDocker && (
           <Chk checked={v.docker} onChange={set('docker')} label="Tandem is running on this TrueNAS" help="Shows every Docker container on it under Apps, through the Docker socket you mounted. Only one server can be this one." />
+        )}
+        {kind === 'tn' && (
+          <Chk checked={v.configCopies} onChange={set('configCopies')} label="Keep a daily copy of this server's configuration" help="If its boot disk dies, a fresh TrueNAS with this file uploaded is back to how it was. The newest 14 are kept in Tandem's data folder (config-copies). The file contains this server's secrets, so Tandem never offers it for download: collect it from the folder." />
         )}
         <Chk checked={v.verifyTls} onChange={set('verifyTls')} label="Check the server's certificate" help="Leave off unless the server has a certificate your network trusts. Most home servers use a self-signed one, which would be refused." />
         {result && <div className={`banner ${result.ok ? 'good' : 'bad'}`} style={{ marginTop: 12 }}>{result.text}</div>}
@@ -170,7 +175,7 @@ export function Servers({ add }) {
           emptyHint="Use the buttons above to add your first one."
           onContext={(s, e) => ui.menu(e, [{ label: 'Change', disabled: locked, onClick: () => open(s.kind, s) }, '-', { label: 'Remove', danger: true, disabled: locked, onClick: () => remove(s) }])}
           cols={[
-            { key: 'name', head: 'Name', cls: 'name', cell: (s) => (<>{s.name}{s.docker && <span className="sub">Tandem runs here (Docker apps shown)</span>}</>) },
+            { key: 'name', head: 'Name', cls: 'name', cell: (s) => (<>{s.name}{s.docker && <span className="sub">Tandem runs here (Docker apps shown)</span>}{s.kind === 'tn' && s.configCopies && <span className="sub" style={s.configCopyProblem ? { color: 'var(--bad)' } : undefined}>{s.configCopyProblem ? `Configuration copy failed: ${s.configCopyProblem}` : s.configCopy ? `Configuration copied ${s.configCopy.file.replace('.tar', '')} (${s.configCopy.count} kept)` : 'First configuration copy is on its way'}</span>}</>) },
             { key: 'kind', head: 'Kind', sort: (s) => s.kind, cell: (s) => <span className={`tag kind-${s.kind}`}>{KIND[s.kind]}</span> },
             { key: 'url', head: 'Address', cls: 'mono' },
             { key: 'state', head: 'Status', sort: (s) => (s.problem ? 0 : 1), cell: (s) => (s.problem ? <Status tone="bad"><span style={{ whiteSpace: 'normal' }}>{s.problem}</span></Status> : <Status tone="good">Set up</Status>) },

@@ -1,3 +1,4 @@
+import https from 'node:https';
 import WebSocket from 'ws';
 
 // Persistent JSON-RPC 2.0 client for the TrueNAS middleware websocket
@@ -14,6 +15,7 @@ const LONG_JOBS = new Set([
   'zpool.scrub.run',
   'replication.run',
   'replication.run_onetime',
+  'rsynctask.run',
   'cloudsync.sync',
   'app.start',
   'app.stop',
@@ -417,6 +419,26 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     }
   }
 
+  // Fetch a file TrueNAS generates (its configuration backup, for one): ask for a
+  // one-time download link, then collect it over https.
+  async function download(method, args, filename) {
+    if (!ready) await connect();
+    else await ready;
+    const got = await raw('core.download', [method, args, filename]);
+    const link = Array.isArray(got) ? got[1] : null;
+    if (!link) throw new Error('TrueNAS did not offer a download.');
+    return new Promise((resolve, reject) => {
+      const req = https.get({ host: base.hostname, port: base.port || 443, path: link, rejectUnauthorized: verifyTls, timeout: 120000 }, (res) => {
+        const chunks = [];
+        let size = 0;
+        res.on('data', (c) => { size += c.length; if (size > 256 * 1024 * 1024) req.destroy(new Error('File too large')); else chunks.push(c); });
+        res.on('end', () => (res.statusCode === 200 ? resolve(Buffer.concat(chunks)) : reject(new Error(`TrueNAS answered ${res.statusCode} for the download`))));
+      });
+      req.on('timeout', () => req.destroy(new Error('The download took too long')));
+      req.on('error', reject);
+    });
+  }
+
   // Drop the connection for good (the server was removed or its details changed).
   function close() {
     try {
@@ -426,5 +448,5 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     ready = null;
   }
 
-  return { call, close, docker: { request: dockerRequest, allStats: dockerAllStats } };
+  return { call, close, download, docker: { request: dockerRequest, allStats: dockerAllStats } };
 }

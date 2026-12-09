@@ -37,6 +37,7 @@ function validate(input, old) {
     if (!s.apiKey) throw new Error('Paste the TrueNAS API key.');
     s.username = clean(input.username != null ? input.username : old && old.username, 80);
     s.docker = input.docker != null ? !!input.docker : !!(old && old.docker);
+    s.configCopies = input.configCopies != null ? !!input.configCopies : !!(old && old.configCopies);
   }
   return s;
 }
@@ -115,7 +116,44 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
   // How this TrueNAS's Docker containers are reached: 'socket' (Tandem runs on it), 'shell' (it does not), or null.
   const isLocal = (s) => !!localDocker && s.kind === 'tn' && (s.docker || (!list.some((x) => x.docker) && list.filter((x) => x.kind === 'tn').length === 1));
   const dockerVia = (s) => (s.kind !== 'tn' ? null : demo ? (s.docker ? 'socket' : null) : isLocal(s) ? 'socket' : (clients.get(s.id) || {}).docker ? 'shell' : null);
-  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), problem: (clients.get(s.id) || {}).problem || null });
+  // ---- daily copies of each TrueNAS's configuration ----
+  // Kept in the data folder, one folder per server, newest 14. The file holds that
+  // server's settings and its secret seed, so it is only ever written to disk here:
+  // Tandem has no login and never serves these files to a browser.
+  const copyDir = (s) => path.join(dataDir, 'config-copies', `${String(s.name).replace(/[^A-Za-z0-9_.-]/g, '_')}-${s.id}`);
+  const copiesOf = (s) => {
+    try {
+      return fs.readdirSync(copyDir(s)).filter((f) => f.endsWith('.tar')).sort();
+    } catch {
+      return [];
+    }
+  };
+  const lastCopy = (s) => { const all = copiesOf(s); return all.length ? { file: all[all.length - 1], count: all.length, folder: copyDir(s) } : null; };
+  const copyProblems = new Map();
+  async function copyConfigs() {
+    const today = new Date().toISOString().slice(0, 10);
+    for (const s of list.filter((x) => x.kind === 'tn' && x.configCopies)) {
+      const c = clients.get(s.id);
+      if (!c || !c.client || copiesOf(s).some((f) => f.startsWith(today))) continue;
+      try {
+        const buf = await c.client.download('config.save', [{ secretseed: true }], 'tandem-config.tar');
+        fs.mkdirSync(copyDir(s), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(path.join(copyDir(s), `${today}.tar`), buf, { mode: 0o600 });
+        for (const old of copiesOf(s).slice(0, -14)) fs.unlinkSync(path.join(copyDir(s), old));
+        copyProblems.delete(s.id);
+        console.log(`Saved a configuration copy of ${s.name} (${buf.length} bytes)`);
+      } catch (e) {
+        copyProblems.set(s.id, e.message);
+        console.error(`Could not save a configuration copy of ${s.name}: ${e.message}`);
+      }
+    }
+  }
+  if (!demo) {
+    setTimeout(() => copyConfigs().catch(() => {}), 20000).unref();
+    setInterval(() => copyConfigs().catch(() => {}), 3600000).unref();
+  }
+
+  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
   const guard = () => {
     if (demo) throw new Error('This is the demo: its sample servers cannot be changed. Install Tandem to add your own.');
   };
@@ -153,6 +191,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       list.push(s);
       save();
       open(s);
+      if (s.configCopies) setTimeout(() => copyConfigs().catch(() => {}), 3000).unref();
       return { server: pub(s), found };
     },
     async update(input) {
@@ -166,6 +205,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       save();
       shut(s.id);
       open(s);
+      if (s.configCopies) setTimeout(() => copyConfigs().catch(() => {}), 3000).unref();
       return { server: pub(s), found };
     },
     remove(id) {

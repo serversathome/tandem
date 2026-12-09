@@ -33,7 +33,9 @@ const G = [
   [['Access'], 'Share access', 'Whether people connecting through this share may change files or only read them.'],
   // ----- protection, tasks, services -----
   [['Data protection'], 'Data protection', 'Everything that keeps a second copy of your data: snapshots, replication, cloud sync and error checks.'],
-  [['Scheduled tasks', 'Runs at most every', 'Checks whether one is due'], 'Scheduled task', 'A command or job that TrueNAS runs by itself at set times (a cron job).'],
+  [['Checks whether one is due'], 'When TrueNAS considers a scrub', 'The day and time TrueNAS asks itself "is this pool due for a scrub?". Nothing happens at that moment unless the last scrub is old enough (see the next column).'],
+  [['Runs at most every'], 'Minimum gap between scrubs', 'A scrub only starts if at least this many days have passed since the last one finished. With a weekly check and 35 days here, the pool is scrubbed about once every five weeks.'],
+  [['Scheduled tasks'], 'Scheduled task', 'A command or job that TrueNAS runs by itself at set times (a cron job).'],
   [['Services', 'Service'], 'Service', 'A background feature of TrueNAS, such as file sharing or remote login. A service that is off does nothing and listens on no port.'],
   [['Starts with TrueNAS', 'Start with TrueNAS'], 'Start automatically', 'Whether this starts by itself whenever TrueNAS boots.'],
   [['Update profile'], 'Update profile', 'How early you get new TrueNAS versions. General is the tested, steady choice; Early Adopter gets releases sooner, with more risk.'],

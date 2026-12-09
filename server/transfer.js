@@ -197,5 +197,43 @@ export function makeTransfer({ servers, demo }) {
     return { upid, node, server: from, how: 'remote', targetNode: dnode };
   }
 
-  return { dataset, backup, guest };
+  // Copy an ordinary folder (not a whole dataset) to another TrueNAS, with rsync over
+  // the same SSH connection replication uses. It is a one-off: Tandem makes a TrueNAS
+  // rsync task, runs it once, and the task is removed when the window is closed.
+  async function folder({ from, to, path: source, target }) {
+    const PATH = /^\/mnt\/[A-Za-z0-9][A-Za-z0-9_.:\- /]{0,400}$/;
+    const clean = (p) => String(p || '').replace(/\/+$/, '');
+    source = clean(source);
+    target = clean(target);
+    if (!PATH.test(source) || !PATH.test(target) || source.includes('..') || target.includes('..')) throw new Error('That folder is not valid.');
+    if (from === to) throw new Error('Choose a different server to copy to.');
+    if (demo) {
+      await pick(to).client.call('filesystem.mkdir', [target]).catch(() => {});
+      return { done: true, demo: true, target };
+    }
+    const src = pick(from);
+    const dst = pick(to);
+    const { mode, cred } = await connect(src, dst);
+    const runner = mode === 'PUSH' ? src : dst;
+    const far = mode === 'PUSH' ? dst : src;
+    // rsync copies the folder's contents into the target folder
+    const task = await runner.client.call('rsynctask.create', [{
+      path: `${mode === 'PUSH' ? source : target}/`, remotepath: `${mode === 'PUSH' ? target : source}/`, direction: mode, mode: 'SSH', ssh_credentials: cred,
+      user: runner.spec.username || 'root', desc: `Tandem copy: ${source} to ${dst.spec.name}`, recursive: true, archive: true, times: true, compress: true,
+      delete: false, enabled: false, validate_rpath: false,
+    }]);
+    let r;
+    try {
+      if (mode === 'PULL') await dst.client.call('filesystem.mkdir', [target]).catch(() => {});
+      r = await runner.client.call('rsynctask.run', [task.id]);
+    } catch (e) {
+      await runner.client.call('rsynctask.delete', [task.id]).catch(() => {});
+      throw e;
+    }
+    const running = r && r.tandem_job_running;
+    if (!running) await runner.client.call('rsynctask.delete', [task.id]).catch(() => {});
+    return { done: !running, job: running ? r.job : null, runOn: runner.spec.id, task: running ? task.id : null, mode, target, from: src.spec.name, to: dst.spec.name, far: far.spec.name };
+  }
+
+  return { dataset, backup, guest, folder };
 }

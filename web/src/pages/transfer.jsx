@@ -417,3 +417,100 @@ export function MigrateGuest({ guest, from, servers, close }) {
     </>
   );
 }
+
+// Copy an ordinary folder to another TrueNAS (rsync between the two servers).
+export function CopyFolder({ path, from, others, close }) {
+  const leaf = path.replace(/\/+$/, '').split('/').pop();
+  const [to, setTo] = useState(others[0].id);
+  const [parents, setParents] = useState(null);
+  const [parent, setParent] = useState('');
+  const [name, setName] = useState(leaf);
+  const [phase, setPhase] = useState('form');
+  const [run, setRun] = useState(null);
+  const [job, setJob] = useState(null);
+  const [error, setError] = useState('');
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const dest = others.find((x) => x.id === to);
+  useEffect(() => {
+    setParents(null);
+    tnOf(to)('pool.dataset.query', [], { extra: { flat: true, properties: ['available', 'mountpoint'] } }).then(
+      (list) => {
+        if (!alive.current) return;
+        const ok = list.filter((d) => d.type === 'FILESYSTEM' && !/(^|\/)\.|(^|\/)ix-/.test(d.id) && d.mountpoint).sort((a, b) => a.id.localeCompare(b.id));
+        setParents(ok);
+        setParent((p) => (ok.some((d) => d.id === p) ? p : ok[0] ? ok[0].id : ''));
+      },
+      (e) => alive.current && (setParents([]), setError(e.message))
+    );
+  }, [to]);
+  const room = parents && parents.find((d) => d.id === parent);
+  const target = room ? `${room.mountpoint}/${name.trim()}` : '';
+  const start = async () => {
+    setPhase('starting');
+    setError('');
+    try {
+      const r = await transferAction('folder', { from: from.id, to, path, target });
+      if (!alive.current) return;
+      setRun(r);
+      setPhase(r.done ? 'done' : 'running');
+    } catch (e) {
+      if (alive.current) { setError(e.message); setPhase('form'); }
+    }
+  };
+  useEffect(() => {
+    if (phase !== 'running' || !run || run.job == null) return undefined;
+    let stop = false;
+    const finish = () => run.task != null && tnOf(run.runOn)('rsynctask.delete', run.task).catch(() => {});
+    const tick = async () => {
+      try {
+        const j = (await tnOf(run.runOn)('core.get_jobs', [['id', '=', run.job]]))[0];
+        if (stop || !alive.current) return;
+        setJob(j || null);
+        if (j && j.state === 'SUCCESS') { finish(); return setPhase('done'); }
+        if (j && (j.state === 'FAILED' || j.state === 'ABORTED')) { finish(); setError(String(j.error || 'TrueNAS stopped the copy.')); return setPhase('failed'); }
+      } catch {}
+      if (!stop) setTimeout(tick, 2000);
+    };
+    tick();
+    return () => { stop = true; };
+  }, [phase, run]);
+  const pct = job && job.progress ? job.progress.percent || 0 : 0;
+  return (
+    <>
+      <div className="dlg-body">
+        <h2>Copy {path.replace(/^\/mnt\//, '')} to another server</h2>
+        {phase === 'form' || phase === 'starting' ? (
+          <>
+            <p className="muted" style={{ marginTop: 0 }}>Copies this folder and everything in it. The two servers send the files directly to each other; the original stays where it is.</p>
+            <div className="wiz-grid">
+              <F label="Copy to"><Sel value={to} onChange={setTo} options={others.map((x) => [x.id, x.name])} /></F>
+              <F label="Put it inside" help={room && room.available ? `${bytes(room.available.parsed)} free there` : 'A dataset on that server'}>
+                {parents ? <Sel value={parent} onChange={setParent} options={parents.map((d) => [d.id, d.id])} /> : <select disabled><option>Loading…</option></select>}
+              </F>
+              <F label="Folder name there" wide help={target ? `It will be ${target}. Files already there with the same names are overwritten; nothing else is removed.` : ''}>
+                <Txt value={name} onChange={setName} />
+              </F>
+            </div>
+            {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
+            <p className="muted small" style={{ marginTop: 12 }}>For a whole dataset, use Copy to another server on the Datasets page instead: it is faster and keeps snapshots and settings. The first time, this saves a key named tandem on each server so they can reach each other over SSH.</p>
+          </>
+        ) : phase === 'running' ? (
+          <>
+            <p>Copying to <b>{target}</b> on {dest.name}. Keep this window open until it finishes.</p>
+            <Meter label={(job && job.progress && job.progress.description) || 'Copying'} value={pct} text={pct ? `${Math.round(pct)}%` : ''} />
+          </>
+        ) : phase === 'done' ? (
+          <div className="banner good"><strong>Copied.</strong> The folder is now also on {dest.name} at <b>{target}</b>.</div>
+        ) : (
+          <div className="banner bad"><strong>The copy did not finish.</strong> {error}</div>
+        )}
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(phase === 'done')}>{phase === 'form' || phase === 'starting' ? 'Cancel' : 'Close'}</button>
+        {(phase === 'form' || phase === 'starting') && <button type="button" className="btn primary" disabled={phase === 'starting' || !target || !name.trim()} onClick={start}>{phase === 'starting' ? 'Connecting the servers…' : 'Start copying'}</button>}
+        {phase === 'failed' && <button type="button" className="btn primary" onClick={() => setPhase('form')}>Back</button>}
+      </div>
+    </>
+  );
+}

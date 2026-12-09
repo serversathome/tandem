@@ -11,7 +11,7 @@ import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
 import Term from '../Term.jsx';
 import { KindBadge } from './pve.jsx';
 import { ataRows, nvmeRows, smartIssues, statRows } from '../smart.js';
-import { CopyDataset } from './transfer.jsx';
+import { CopyDataset, CopyFolder } from './transfer.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
 
@@ -1029,6 +1029,8 @@ export function Datasets() {
 export function Files({ path }) {
   const { tn, pve, docker } = useApi();
   const ui = useUI();
+  const status = useContext(StatusCtx);
+  const others = (status.servers || []).filter((x) => x.kind === 'tn' && !x.problem && status.curTn && x.id !== status.curTn.id);
   const here = '/' + String(path || '').replace(/^\/+|\/+$/g, '');
   const atRoot = here === '/' || here === '/mnt';
   const [q, setQ] = useState('');
@@ -1058,6 +1060,7 @@ export function Files({ path }) {
       ? [
           { label: 'Open', onClick: () => (window.location.href = filesHref(e.path)) },
           { label: 'New folder inside', onClick: async () => { if (await newFolder(ui, e.path)) st.reload(); } },
+          others.length > 0 && !e.is_mountpoint && { label: 'Copy to another server', onClick: () => ui.custom((close) => <CopyFolder path={e.path} from={status.curTn} others={others} close={close} />) },
           dsAt(e.path) && { label: 'New dataset inside', onClick: () => addDs(dsAt(e.path)) },
           e.is_mountpoint && { label: 'See snapshots of this dataset', onClick: () => (window.location.hash = `/tn/snapshots/${e.path.replace(/^\/mnt\//, '')}`) },
         ]
