@@ -115,6 +115,76 @@ export async function editSnapSchedule(ui, tn, dataset, task, choices) {
   return ui.act(() => (task ? tn('pool.snapshottask.update', task.id, body) : tn('pool.snapshottask.create', { ...body, dataset: dataset || v.dataset, enabled: true })), task ? 'Snapshot schedule saved' : 'Snapshot schedule created');
 }
 
+// Shown before an upload would write over files that are already in the folder.
+function UploadClash({ clash, taken, total, close }) {
+  const one = clash.length === 1;
+  const folders = clash.filter((f) => taken.get(f.name).type === 'DIRECTORY').length;
+  return (
+    <>
+      <div className="dlg-body">
+        <h2>{one ? `${clash[0].name} is already in this folder` : `${clash.length} of these files are already in this folder`}</h2>
+        <p className="muted" style={{ marginTop: 0 }}>Replacing a file cannot be undone unless this dataset has a snapshot to go back to.</p>
+        <table className="t" style={{ marginBottom: 10 }}>
+          <thead><tr><th>Name</th><th className="num">In the folder now</th><th className="num">Your upload</th></tr></thead>
+          <tbody>
+            {clash.slice(0, 12).map((f) => {
+              const o = taken.get(f.name);
+              return (<tr key={f.name}><td className="name">{f.name}</td><td className="num">{o.type === 'DIRECTORY' ? 'a folder' : <>{bytes(o.size)}{o.mtime ? <span className="sub">{when(o.mtime)}</span> : null}</>}</td><td className="num">{bytes(f.size)}<span className="sub">{when(f.lastModified / 1000)}</span></td></tr>);
+            })}
+          </tbody>
+        </table>
+        {clash.length > 12 && <p className="muted">…and {clash.length - 12} more.</p>}
+        {folders > 0 && <div className="banner warn">{folders === 1 ? 'One of these names belongs to a folder' : `${folders} of these names belong to folders`}. A folder is never replaced: that upload is saved under a new name instead.</div>}
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>
+        {total > clash.length && <button type="button" className="btn" onClick={() => close('skip')}>Skip {one ? 'it' : 'those'}, upload the rest</button>}
+        <button type="button" className="btn primary" onClick={() => close('both')}>Keep both</button>
+        <button type="button" className="btn danger" onClick={() => close('replace')}>Replace</button>
+      </div>
+    </>
+  );
+}
+
+// Change a replication task: its name, what it covers, how long copies are kept, and
+// (when it has a timetable of its own) when it runs. Where it copies from and to stays as it is.
+async function editReplication(ui, tn, t) {
+  const sch = t.schedule || null;
+  const every = !sch ? 'day' : sch.hour === '*' ? 'hour' : /^[0-7]$/.test(String(sch.dow)) ? 'week' : 'day';
+  const withSnaps = (t.periodic_snapshot_tasks || []).length > 0;
+  const v = await ui.ask({
+    title: `Change "${t.name}"`,
+    body: `Copies ${(t.source_datasets || []).join(', ')} to ${t.target_dataset}${t.transport === 'LOCAL' ? ' on this TrueNAS' : ' on another system'}. To send it somewhere else, remove this task and set up a new backup.${!sch && withSnaps ? ' It runs right after its snapshot schedule: change the times there.' : ''}`,
+    fields: [
+      { name: 'name', label: 'Name', value: t.name, required: true },
+      ...(sch ? [
+        { name: 'every', label: 'How often', type: 'select', value: every, options: [['hour', 'Every hour'], ['day', 'Every day'], ['week', 'Every week']] },
+        { name: 'hour', label: 'At', type: 'select', value: /^\d+$/.test(String(sch.hour)) ? String(Number(sch.hour)) : '0', options: HOURS, show: (x) => x.every !== 'hour' },
+        { name: 'dow', label: 'On', type: 'select', value: /^[0-6]$/.test(String(sch.dow)) ? String(sch.dow) : '0', options: WEEKDAYS.map((d, k) => [String(k), d]), show: (x) => x.every === 'week' },
+      ] : []),
+      { name: 'keep', label: 'Keep old versions on the copy', type: 'select', value: t.retention_policy || 'NONE', options: [['SOURCE', 'As long as the original keeps them'], ['CUSTOM', 'For a set time'], ['NONE', 'Forever (never delete them)']] },
+      { name: 'keepValue', label: 'For how long', type: 'number', value: String(t.lifetime_value || 2), show: (x) => x.keep === 'CUSTOM' },
+      { name: 'keepUnit', label: 'Unit', type: 'select', value: t.lifetime_unit || 'WEEK', options: [['HOUR', 'hours'], ['DAY', 'days'], ['WEEK', 'weeks'], ['MONTH', 'months'], ['YEAR', 'years']], show: (x) => x.keep === 'CUSTOM' },
+      { name: 'recursive', type: 'checkbox', label: 'Include the datasets inside it', value: !!t.recursive },
+      { name: 'readonly', type: 'checkbox', label: 'Keep the copy read-only', help: 'Stops the copy from being changed by accident, which would break the next run.', value: t.readonly !== 'IGNORE' },
+    ],
+    action: 'Save',
+  });
+  if (!v) return false;
+  const custom = v.keep === 'CUSTOM';
+  const body = {
+    name: String(v.name).trim(),
+    recursive: !!v.recursive,
+    retention_policy: v.keep,
+    lifetime_value: custom ? Math.max(1, Math.min(999, Number(v.keepValue) || 2)) : null,
+    lifetime_unit: custom ? v.keepUnit : null,
+    // leave a stricter setting (REQUIRE) alone unless the box was cleared
+    readonly: v.readonly ? (t.readonly === 'REQUIRE' ? 'REQUIRE' : 'SET') : 'IGNORE',
+  };
+  if (sch) body.schedule = { ...sch, ...(v.every === 'hour' ? { minute: '0', hour: '*', dow: '*' } : { minute: sch.minute && sch.minute !== '*' ? sch.minute : '0', hour: String(v.hour), dow: v.every === 'week' ? String(v.dow) : '*' }) };
+  return ui.act(() => tn('replication.update', t.id, body), 'Replication task saved');
+}
+
 // Ask, then start a SMART self-test on one disk. Resolves true if it was started.
 async function runSmartTest(ui, name, kind) {
   const { tn, pve, docker } = snap();
@@ -1096,21 +1166,47 @@ export function Files({ path }) {
   const download = (e) => { window.location.href = `/api/file?server=${encodeURIComponent(status.curTn.id)}&path=${encodeURIComponent(e.path)}`; };
   const picker = React.useRef(null);
   const [sending, setSending] = useState('');
-  const upload = async (files) => {
+  const upload = async (picked) => {
+    // Look at the folder as it is right now, and ask before anything is written over.
+    let now = all;
+    try { now = await tn('filesystem.listdir', here, [], { limit: 20000 }); } catch {}
+    const taken = new Map(now.map((e) => [e.name, e]));
+    const clash = picked.filter((f) => taken.has(f.name));
+    let how = 'new';
+    if (clash.length) {
+      how = await ui.custom((close) => <UploadClash clash={clash} taken={taken} total={picked.length} close={close} />);
+      if (!how) return;
+    }
+    const freeName = (name) => {
+      const dot = name.lastIndexOf('.');
+      const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+      for (let k = 2; ; k += 1) { const n = `${stem} (${k})${ext}`; if (!taken.has(n)) { taken.set(n, {}); return n; } }
+    };
+    // what each file is saved as, and whether it may replace the one already there
+    const files = picked.map((f) => {
+      const old = taken.get(f.name);
+      if (!old || !clash.includes(f)) return { f, name: f.name, replace: false };
+      if (how === 'skip') return null;
+      if (how === 'both' || old.type === 'DIRECTORY') return { f, name: freeName(f.name), replace: false };
+      return { f, name: f.name, replace: true };
+    }).filter(Boolean);
     let done = 0;
-    for (const f of files) {
-      setSending(`Uploading ${f.name} (${done + 1} of ${files.length})…`);
+    let replaced = 0;
+    for (const { f, name, replace } of files) {
+      setSending(`Uploading ${name} (${done + 1} of ${files.length})…`);
       try {
-        const r = await fetch(`/api/file?server=${encodeURIComponent(status.curTn.id)}&dir=${encodeURIComponent(here)}&name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'x-tandem': '1', 'content-type': 'application/octet-stream' }, body: f });
+        const r = await fetch(`/api/file?server=${encodeURIComponent(status.curTn.id)}&dir=${encodeURIComponent(here)}&name=${encodeURIComponent(name)}${replace ? '&replace=1' : ''}`, { method: 'POST', headers: { 'x-tandem': '1', 'content-type': 'application/octet-stream' }, body: f });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'The upload failed');
         done += 1;
+        if (replace) replaced += 1;
       } catch (err) {
-        ui.toast(`${f.name}: ${err.message}`, 'bad');
+        ui.toast(`${name}: ${err.message}`, 'bad');
       }
     }
     setSending('');
-    if (done) ui.toast(`${done} file${done === 1 ? '' : 's'} uploaded. ${done === 1 ? 'It has' : 'They have'} the same owner as this folder.`);
+    if (done) ui.toast(`${done} file${done === 1 ? '' : 's'} uploaded${replaced ? `, ${replaced} of them replacing what was there` : ''}. New files have the same owner as this folder.`);
+    else if (!files.length) ui.toast('Nothing was uploaded.');
     st.reload();
   };
 
@@ -1620,6 +1716,13 @@ export function Protection() {
     await ui.act(() => tn('pool.scrub.delete', t.id), 'Schedule removed');
     scrub.reload();
   };
+  const changeRepl = async (t) => { if (await editReplication(ui, tn, t)) repl.reload(); };
+  const removeRepl = async (t) => {
+    const ok = await ui.confirm({ title: `Remove "${t.name}"?`, body: `${t.target_dataset} stops being refreshed. The copy that is already there stays, and so does the original. A snapshot schedule that feeds this task is kept too.`, action: 'Remove', danger: true });
+    if (!ok) return;
+    await ui.act(() => tn('replication.delete', t.id), 'Replication task removed');
+    repl.reload();
+  };
   const sw = (method, st) => ({ key: 'on', head: 'On', right: true, cell: (t) => <Switch label="Enabled" checked={t.enabled} onChange={(v) => toggle(method, t, v, st)} /> });
 
   return (
@@ -1654,9 +1757,16 @@ export function Protection() {
               { key: 'name', head: 'Name', cls: 'name', cell: (t) => (<>{t.name}<span className="sub">{(t.source_datasets || []).join(', ')} → {t.target_dataset}</span></>) },
               { key: 'where', head: 'To', cell: (t) => (t.transport === 'LOCAL' ? 'This TrueNAS' : 'Another system') },
               { key: 'state', head: 'Last run', cell: (t) => (<><JobState state={t.state && t.state.state} />{t.state && t.state.datetime && <span className="sub">{ago(t.state.datetime)}</span>}{t.state && t.state.error && <span className="sub" style={{ color: 'var(--bad)' }}>{t.state.error}</span>}</>) },
-              { key: 'run', head: '', right: true, cell: (t) => <Btn sm onClick={() => run('replication.run', t.id, t.name, repl)}>Run now</Btn> },
+              { key: 'run', head: '', right: true, cell: (t) => (<div className="row-actions"><Btn sm onClick={() => changeRepl(t)}>Change</Btn><Btn sm onClick={() => run('replication.run', t.id, t.name, repl)}>Run now</Btn></div>) },
               sw('replication.update', repl),
             ]}
+            onContext={(t, e) => ui.menu(e, [
+              { label: 'Run now', onClick: () => run('replication.run', t.id, t.name, repl) },
+              { label: 'Change', onClick: () => changeRepl(t) },
+              { label: t.enabled ? 'Switch off' : 'Switch on', onClick: () => toggle('replication.update', t, !t.enabled, repl) },
+              '-',
+              { label: 'Remove', danger: true, onClick: () => removeRepl(t) },
+            ])}
           />
         </Loading>
       </Section>

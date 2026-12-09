@@ -675,6 +675,7 @@ export function makeMock({ second = false } = {}) {
     'replication.query': () => repl,
     'replication.create': (d) => { const t = { id: Math.max(0, ...repl.map((x) => x.id)) + 1, name: d.name, source_datasets: d.source_datasets, target_dataset: d.target_dataset, transport: d.transport || 'SSH', enabled: true, state: { state: 'FINISHED', datetime: ms(5) } }; repl.push(t); return t; },
     'replication.update': (id, data) => Object.assign(byId(repl, id, 'Replication'), data),
+    'replication.delete': (id) => { const i = repl.findIndex((x) => x.id === id); if (i >= 0) repl.splice(i, 1); return true; },
     'replication.run': (id) => {
       const t = byId(repl, id, 'Replication');
       if (t.transport === 'SSH') {

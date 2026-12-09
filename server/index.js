@@ -14,7 +14,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.17.0';
+const VERSION = '0.18.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -247,12 +247,13 @@ async function handleFilePut(req, res, q) {
   if (!FILE_PATH.test(dir) || dir.split('/').includes('..') || !name || name === '.' || name === '..' || /[/\0]/.test(name) || name.length > 255) return send(res, 400, { error: 'Bad file or folder name' });
   if (config.demo) { req.resume(); return req.on('end', () => send(res, 200, { data: { path: `${dir}/${name}`, demo: true } })); }
   try {
-    const data = await hit.client.fileIn(dir, name, req);
-    audit(req, `truenas ${hit.spec.name}`, `upload ${dir}/${name}`, 'ok');
+    const data = await hit.client.fileIn(dir, name, req, { replace: q.get('replace') === '1' });
+    audit(req, `truenas ${hit.spec.name}`, `upload ${dir}/${name}${data.replaced ? ' (replaced the file that was there)' : ''}`, 'ok');
     send(res, 200, { data });
   } catch (e) {
     audit(req, `truenas ${hit.spec.name}`, `upload ${dir}/${name}`, 'failed: ' + e.message);
-    send(res, 502, { error: e.message || 'The upload failed' });
+    req.resume();
+    send(res, e.exists ? 409 : 502, { error: e.message || 'The upload failed' });
   }
 }
 

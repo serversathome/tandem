@@ -458,11 +458,17 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
   }
   // Put a file into a folder. It ends up owned by whoever owns that folder, so it fits in
   // with what is already there (and on datasets with access lists it inherits the folder's).
-  async function fileIn(dir, name, stream) {
+  async function fileIn(dir, name, stream, { replace = false } = {}) {
     if (!ready) await connect();
     else await ready;
     const target = `${dir.replace(/\/+$/, '')}/${name}`;
     const parent = await raw('filesystem.stat', [dir]);
+    // Never write over something that is already there unless that was asked for.
+    const old = await raw('filesystem.stat', [target]).catch(() => null);
+    if (old && old.type === 'DIRECTORY') throw Object.assign(new Error(`There is already a folder named ${name} here.`), { exists: true });
+    if (old && !replace) throw Object.assign(new Error(`${name} is already in this folder. Nothing was changed.`), { exists: true });
+    // A replaced file keeps the owner it had; a new one takes the folder's.
+    const own = old && old.uid != null ? old : parent;
     const boundary = `----tandem${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
     const head = `--${boundary}\r\nContent-Disposition: form-data; name="data"\r\n\r\n${JSON.stringify({ method: 'filesystem.put', params: [target, { mode: null }] })}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="upload"\r\nContent-Type: application/octet-stream\r\n\r\n`;
     const job = await new Promise((resolve, reject) => {
@@ -486,8 +492,8 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
       stream.pipe(req, { end: false });
     });
     await waitJob('filesystem.put', job, 6 * 3600000);
-    if (parent && parent.uid != null) await raw('filesystem.chown', [{ path: target, uid: parent.uid, gid: parent.gid, options: {} }]).then((j) => (typeof j === 'number' ? waitJob('filesystem.chown', j, 60000) : j)).catch(() => {});
-    return { path: target, uid: parent && parent.uid, gid: parent && parent.gid };
+    if (own && own.uid != null) await raw('filesystem.chown', [{ path: target, uid: own.uid, gid: own.gid, options: {} }]).then((j) => (typeof j === 'number' ? waitJob('filesystem.chown', j, 60000) : j)).catch(() => {});
+    return { path: target, uid: own && own.uid, gid: own && own.gid, replaced: !!old };
   }
 
   // ---- update a compose stack ----

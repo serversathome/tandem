@@ -99,14 +99,17 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
 - **Snapshot schedules from the dataset itself**: right-click a dataset to put it on a schedule or
   change the one it has (how often, when, how long to keep).
 - **Download and upload in the file browser**: an uploaded file takes the owner of the folder it
-  lands in, so it fits in with what is already there. `FILE_TRANSFER=false` switches both off.
+  lands in, so it fits in with what is already there. If a file of that name is already there,
+  Tandem asks first: replace it, keep both, or skip. `FILE_TRANSFER=false` switches both off.
 - **Update the images of compose stacks**: Tandem runs the stack's own compose file on the
   server to pull newer images and recreate what changed.
 - **Find anything** (Ctrl+K): machines, datasets, apps, shares and storage across every server.
 - **Start or shut down several machines at once**, across servers, from the combined list.
-- **Back up on a schedule, to another pool or another TrueNAS**: one form (what, where, how often, how long to
-  keep versions) instead of TrueNAS's three screens. Tandem links the two servers, creates the
-  snapshot schedule and the replication task, and runs the first backup.
+- **Back up on a schedule, to another pool or another TrueNAS**: one form (what, where, how
+  often, how long to keep versions) instead of TrueNAS's three screens. One TrueNAS with two
+  pools is enough. Tandem creates the snapshot schedule and the replication task (linking the
+  two servers first when there are two), and runs the first backup. Replication tasks can be
+  changed or removed afterwards.
 
 Screenshots of these are [below](#several-servers-1).
 
@@ -179,7 +182,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.17.0` | Exactly that release. Never changes |
+| `0.18.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
