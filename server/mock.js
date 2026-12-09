@@ -76,6 +76,24 @@ export function makeMock({ second = false } = {}) {
     return { service: name, name, desc, state: name === 'corosync' ? 'dead' : 'running', 'unit-state': name === 'corosync' ? 'disabled' : 'enabled', 'active-state': name === 'corosync' ? 'inactive' : 'active' };
   });
 
+  if (second) {
+    // A smaller, older box running a different mix: mostly network and utility services.
+    const shape = [
+      ['running', 2, 2, 0.04, 0.38], ['stopped', 4, 8, 0, 0], ['running', 2, 4, 0.09, 0.44], ['stopped', 1, 2, 0, 0],
+      ['running', 1, 0.5, 0.01, 0.52], ['running', 6, 12, 0.41, 0.81], ['running', 1, 0.25, 0.01, 0.6], ['stopped', 1, 0.5, 0, 0],
+    ];
+    guests.forEach((g, k) => {
+      const [status, cores, memGb, cpu, memUse] = shape[k] || shape[0];
+      Object.assign(g, { status, cores, maxmem: memGb * GB, cpuBase: cpu, memUse, onboot: status === 'running' ? 1 : 0, snapshots: k === 5 ? [{ name: 'before-modpack', description: 'Before adding the new modpack', snaptime: now() - 2 * 86400 }] : [] });
+    });
+    storages.forEach((st) => { st.maxdisk = Math.round(st.maxdisk * (st.plugintype === 'nfs' ? 0.5 : 0.48)); st.disk = Math.round(st.maxdisk * ({ local: 0.71, 'local-lvm': 0.34, 'nas-vmdisks': 0.22, 'nas-backups': 0.57 }[st.storage] || 0.4)); });
+    updates.push(
+      { Package: 'qemu-server', Title: 'Qemu Server Tools', OldVersion: '9.1.2', Version: '9.1.4' },
+      { Package: 'pve-container', Title: 'Proxmox VE Container management tool', OldVersion: '6.0.17', Version: '6.0.18' },
+      { Package: 'libpve-storage-perl', Title: 'Proxmox VE storage management library', OldVersion: '9.1.0', Version: '9.1.1' },
+      { Package: 'zfsutils-linux', Title: 'command-line tools to manage OpenZFS filesystems', OldVersion: '2.3.4-pve1', Version: '2.3.5-pve1' },
+    );
+  }
   const tasks = [];
   let pidSeq = 4000;
   function addTask(type, id, { status = 'OK', dur = 2, startAgo = 0, user = 'root@pam!tandem', log } = {}) {
@@ -110,7 +128,8 @@ export function makeMock({ second = false } = {}) {
   };
   const nodeLive = () => {
     const run = guests.filter((g) => g.status === 'running');
-    return { cpu: wobble(0.08 + run.reduce((a, g) => a + g.cpuBase * g.cores, 0) / 16, 0.03), maxcpu: 16, mem: 5 * GB + run.reduce((a, g) => a + g.maxmem * g.memUse, 0), maxmem: 64 * GB, uptime: now() - boot };
+    const threads = second ? 8 : 16;
+    return { cpu: wobble(0.08 + run.reduce((a, g) => a + g.cpuBase * g.cores, 0) / threads, 0.03), maxcpu: threads, mem: (second ? 3 : 5) * GB + run.reduce((a, g) => a + g.maxmem * g.memUse, 0), maxmem: (second ? 32 : 64) * GB, uptime: now() - boot };
   };
 
   // Smooth fake history: a slow wave plus noise, stable between calls.
@@ -139,7 +158,7 @@ export function makeMock({ second = false } = {}) {
     const key = `${method} /${seg.join('/')}`;
     const n = nodeLive();
 
-    if (key === 'GET /version') return { version: '9.3.1', release: '9.3' };
+    if (key === 'GET /version') return second ? { version: '9.2.4', release: '9.2' } : { version: '9.3.1', release: '9.3' };
     if (key === 'GET /nodes') return [{ node: NODE, status: 'online', ...n }];
     if (key === 'GET /cluster/resources') {
       const all = [
@@ -467,8 +486,38 @@ export function makeMock({ second = false } = {}) {
   const smbApi = crud(smb, 'SMB share');
   const nfsApi = crud(nfs, 'NFS share');
 
+  if (second) {
+    // A backup NAS: two mirrored pairs instead of RAIDZ, mostly empty, few shares, no cloud sync.
+    disks.splice(0, disks.length,
+      disk('sda', 'TOSHIBA MG08ACA16TE', '71Q0A0XJFVGG', 16 * TB, 'HDD', 'tank', 34),
+      disk('sdb', 'TOSHIBA MG08ACA16TE', '71Q0A0Y2FVGG', 16 * TB, 'HDD', 'tank', 35),
+      disk('sdc', 'WDC WD60EFPX-68C5ZN0', 'WD-CA2K91PL', 6 * TB, 'HDD', 'tank', 39),
+      disk('sdd', 'WDC WD60EFPX-68C5ZN0', 'WD-CA2K93TT', 6 * TB, 'HDD', 'tank', 46),
+      disk('sde', 'CT500MX500SSD1', '2214E61A77C0', 500 * GB, 'SSD', 'fast', 33),
+      disk('sdf', 'CT500MX500SSD1', '2214E61A77D9', 500 * GB, 'SSD', 'fast', 32),
+      disk('nvme0n1', 'KINGSTON SNV2S250G', '50026B7785A1', 250 * GB, 'SSD', 'boot-pool', 41));
+    const second0 = vdev('MIRROR', ['sdc', 'sdd']);
+    second0.name = 'mirror-1';
+    Object.assign(pools[0], { size: 20 * TB, allocated: 7.4 * TB, free: 12.6 * TB });
+    pools[0].topology.data = [vdev('MIRROR', ['sda', 'sdb']), second0];
+    Object.assign(pools[1], { size: 0.45 * TB, allocated: 0.09 * TB, free: 0.36 * TB });
+    pools[1].topology.data = [vdev('MIRROR', ['sde', 'sdf'])];
+    datasets.forEach((d) => { const big = d.pool === 'tank'; d.used.parsed = Math.round(d.used.parsed * (big ? 0.307 : 0.24)); d.available.parsed = Math.round((big ? 12.6 : 0.36) * TB); });
+    smb.splice(0, smb.length, { id: 1, name: 'archive', path: '/mnt/tank/documents', enabled: true, readonly: true, comment: 'Read-only copy of the main NAS' });
+    alerts.splice(0, alerts.length,
+      { uuid: 'b1', level: 'WARNING', formatted: 'Device /dev/sdd temperature is 46 degrees Celsius, above the 45 degree warning level.', datetime: ms(3 * 3600), dismissed: false },
+      { uuid: 'b2', level: 'NOTICE', formatted: 'Scrub of pool "tank" finished with 0 errors.', datetime: ms(2 * 86400), dismissed: false },
+      { uuid: 'b3', level: 'INFO', formatted: 'TrueNAS 25.10.8 is available.', datetime: ms(6 * 86400), dismissed: true });
+    apps.splice(0, apps.length,
+      { name: 'minio', state: 'RUNNING', version: '1.3.1', human_version: '2025-09-07_1.3.1', upgrade_available: false, metadata: { title: 'MinIO' } },
+      { name: 'scrutiny', state: 'RUNNING', version: '1.2.6', human_version: '0.8.1_1.2.6', upgrade_available: true, metadata: { title: 'Scrutiny' } });
+    tnVms.splice(0, tnVms.length);
+    tnVirt.splice(1, tnVirt.length);
+    crons.splice(1, crons.length);
+    cloud.splice(0, cloud.length);
+  }
   const T = {
-    'system.info': () => ({ hostname: 'truenas', version: '25.10.8', system_manufacturer: 'Supermicro', system_product: 'X11SCL-F', model: 'Intel(R) Xeon(R) E-2236 CPU @ 3.40GHz', cores: 12, physical_cores: 6, physmem: 64 * GB, ecc_memory: true, uptime_seconds: now() - boot + 4000, timezone: 'America/New_York', loadavg: [wobble(1.1, 0.4), 0.9, 0.8] }),
+    'system.info': () => ({ hostname: 'truenas', ...(second ? { version: '25.04.2.6', system_manufacturer: 'ASRock Rack', system_product: 'E3C246D4U', model: 'Intel(R) Core(TM) i3-9100 CPU @ 3.60GHz', cores: 4, physical_cores: 4, physmem: 32 * GB } : { version: '25.10.8', system_manufacturer: 'Supermicro', system_product: 'X11SCL-F', model: 'Intel(R) Xeon(R) E-2236 CPU @ 3.40GHz', cores: 12, physical_cores: 6, physmem: 64 * GB }), ecc_memory: true, uptime_seconds: now() - boot + 4000, timezone: 'America/New_York', loadavg: [wobble(1.1, 0.4), 0.9, 0.8] }),
     'tandem.realtime': () => ({ cpu: { cpu: { usage: wobble(14, 8) } }, memory: { physical_memory_total: 64 * GB, physical_memory_available: 64 * GB * wobble(0.38, 0.02), arc_size: 28 * GB } }),
     'interface.query': () => [
       { id: 'eno1', name: 'eno1', type: 'PHYSICAL', description: 'Onboard 10 GbE', mtu: null, ipv4_dhcp: false, aliases: [], bridge_members: null, lag_ports: null, state: { link_state: 'LINK_STATE_UP', active_media_subtype: '10000Mb/s Twisted Pair', mtu: 1500, aliases: [], link_address: '3c:ec:ef:12:34:56' } },
@@ -815,9 +864,11 @@ export function makeMock({ second = false } = {}) {
     tn: {
       call: async (method, params = []) => {
         if (!T[method]) throw fail(`demo: ${method} is not simulated`, 501);
+        // The second sample NAS has its own name, address and pool names (vault and ssd,
+        // where the first has tank and fast). Names are swapped on the way in and out.
+        if (second) params = JSON.parse(JSON.stringify(params).replace(/\bvault\b/g, 'tank').replace(/\bssd\b/g, 'fast'));
         let out = T[method](...params);
-        // the second sample NAS has its own name and address
-        if (second && out && typeof out === 'object') out = JSON.parse(JSON.stringify(out).replaceAll('192.168.1.20', NAS_IP).replaceAll('"truenas"', '"truenas-backup"'));
+        if (second && out && typeof out === 'object') out = JSON.parse(JSON.stringify(out).replaceAll('192.168.1.20', NAS_IP).replaceAll('"truenas"', '"truenas-backup"').replace(/\btank\b/g, 'vault').replace(/\bfast\b/g, 'ssd'));
         return delay(out === undefined ? null : out);
       },
     },

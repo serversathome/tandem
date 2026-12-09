@@ -116,7 +116,8 @@ export function AllPools() {
   // Health reports go through each server's shell and take a few seconds, so they load on their own.
   const smart = useLive(() => fromAll(servers, (s) => tnOf(s.id)('tandem.smart').then((r) => (Array.isArray(r) ? r : []))), [], 180000);
   const smartOf = (sid, name) => { const hit = smart.data && smart.data.ok.find((x) => x.s.id === sid); return hit ? hit.data.find((m) => m.name === name) : null; };
-  const go = (s, path) => { status.select('tn', s.id, true); window.location.hash = path; };
+  // Pools and disks are managed on this same page for one server, so opening one switches the view to that server.
+  const go = (s, path) => { status.select('tn', s.id); window.location.hash = path; };
   const pools = st.data ? st.data.ok.flatMap((x) => x.data.pools.map((p) => ({ ...p, server: x.s }))) : [];
   const disks = st.data ? st.data.ok.flatMap((x) => x.data.disks.map((d) => ({ ...d, server: x.s }))).sort((a, b) => a.server.name.localeCompare(b.server.name) || a.name.localeCompare(b.name, undefined, { numeric: true })) : [];
   const size = pools.reduce((a, p) => a + (p.size || 0), 0);

@@ -306,7 +306,7 @@ export function attachShell(server, { config: baseConfig, servers, dockerTarget,
           const hit = servers.pick('tn', sid);
           if (!hit || !hit.client) throw new Error('TrueNAS is not connected');
           if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(q.id || '')) throw new Error('Bad container id');
-          const enter = `S=''; [ "$(id -u)" = 0 ] || S='sudo -n'; clear; exec $S docker exec -it ${q.id} sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi'`;
+          const enter = `clear; if [ "$(id -u)" = 0 ]; then exec docker exec -it ${q.id} sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi'; else exec sudo -n docker exec -it ${q.id} sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi'; fi`;
           return truenasShell(ws, { tn: hit.client, config: { ...config, truenas: hit.spec }, run: enter, title: 'Container shell' });
         }
         if (q.target === 'docker') {

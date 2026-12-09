@@ -173,7 +173,10 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     });
   }
   const DISK_RE = /^(sd[a-z]{1,3}|nvme\d+n\d+)$/;
-  const SUDO = `S=''; [ "$(id -u)" = 0 ] || S='sudo -n';`;
+  // Run a command as root: directly when the key's user is root, through sudo otherwise.
+  // A function, not a variable holding "sudo -n": TrueNAS users get zsh, which does not
+  // split a variable into words, so the old "$S smartctl" form tried to run a program named "sudo -n".
+  const SUDO = `S() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; };`;
   let smartCache = null;
 
   function digest(name, body) {
@@ -226,7 +229,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     if (!force && smartCache && Date.now() - smartCache.t < 180000) return smartCache.data;
     const disks = (await raw('disk.query', [])).map((d) => d.name).filter((n) => DISK_RE.test(n));
     if (!disks.length) return [];
-    const cmd = `stty -echo; ${SUDO} for d in ${disks.join(' ')}; do printf '\\nTANDEM_DISK %s\\n' $d; $S smartctl -x --json=c /dev/$d 2>&1; done; printf '\\nTANDEM_END\\n'; exit\n`;
+    const cmd = `stty -echo; ${SUDO} for d in ${disks.join(' ')}; do printf '\\nTANDEM_DISK %s\\n' $d; S smartctl -x --json=c /dev/$d 2>&1; done; printf '\\nTANDEM_END\\n'; exit\n`;
     const text = await runShell(cmd, 90000);
     const from = text.indexOf('\nTANDEM_DISK');
     const parts = (from >= 0 ? text.slice(from) : '').split('\nTANDEM_END')[0].split(/\nTANDEM_DISK (\S+)\n/);
@@ -238,7 +241,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
   async function smartTest(disk, kind) {
     if (!DISK_RE.test(String(disk))) throw new Error('Bad disk name');
     const t = kind === 'long' ? 'long' : 'short';
-    const text = await runShell(`stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; $S smartctl -t ${t} /dev/${disk} 2>&1; printf '\\nTANDEM_END\\n'; exit\n`, 30000);
+    const text = await runShell(`stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; S smartctl -t ${t} /dev/${disk} 2>&1; printf '\\nTANDEM_END\\n'; exit\n`, 30000);
     const out = (text.split('\nTANDEM_OUT\n')[1] || '').split('\nTANDEM_END')[0];
     smartCache = null;
     if (!/has begun|Self-test has started|test has begun/i.test(out)) throw new Error(out.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 220) || 'The disk did not start the test');
@@ -284,7 +287,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     if (!ready) await connect();
     else await ready;
     const secs = Math.ceil(timeout / 1000);
-    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; $S curl -s --max-time ${secs} -X ${method} --unix-socket ${SOCK} -w '\\nTANDEM_CODE %{http_code}' 'http://d${path}' 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
+    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; S curl -s --max-time ${secs} -X ${method} --unix-socket ${SOCK} -w '\\nTANDEM_CODE %{http_code}' 'http://d${path}' 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
     const buf = shellOutput(await oneAtATime(() => runShell(cmd, timeout + 15000)));
     const mark = buf.lastIndexOf('\nTANDEM_CODE ');
     const code = mark >= 0 ? Number(buf.subarray(mark + 13).toString().trim()) : 0;
@@ -312,7 +315,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
   async function dockerAllStats() {
     if (!ready) await connect();
     else await ready;
-    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; for i in $($S curl -s --max-time 10 --unix-socket ${SOCK} 'http://d/containers/json' | python3 -c 'import json,sys; print(" ".join(c["Id"] for c in json.load(sys.stdin)))' 2>/dev/null); do printf '%s ' "$i"; $S curl -s --max-time 6 --unix-socket ${SOCK} "http://d/containers/$i/stats?stream=false&one-shot=true"; echo; done 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
+    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; for i in $(S curl -s --max-time 10 --unix-socket ${SOCK} 'http://d/containers/json' | python3 -c 'import json,sys; print(" ".join(c["Id"] for c in json.load(sys.stdin)))' 2>/dev/null); do printf '%s ' "$i"; S curl -s --max-time 6 --unix-socket ${SOCK} "http://d/containers/$i/stats?stream=false&one-shot=true"; echo; done 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
     const text = shellOutput(await oneAtATime(() => runShell(cmd, 90000))).toString('utf8');
     const out = {};
     for (const line of text.split('\n')) {
