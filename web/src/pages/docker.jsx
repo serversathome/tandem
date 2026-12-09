@@ -279,14 +279,23 @@ export function DockerApps({ scope = 'tn' }) {
     saveFolded(next);
   };
   const status = useContext(StatusCtx);
-  const hasDocker = !!(status.docker && status.docker.configured);
+  const wantDocker = !!(status.docker && status.docker.configured);
   const hasTn = status.truenas.configured;
+  // If Docker cannot be reached, the catalog apps are still shown, with the reason on top.
+  // After a failure it is only asked again once a minute, not every few seconds.
+  const down = React.useRef({ at: 0, why: '' });
   const list = useLive(async () => {
-    const [containers, apps] = await Promise.all([hasDocker ? docker('list') : [], hasTn ? tn('app.query').catch(() => []) : []]);
-    return { containers, apps };
+    const skip = down.current.at && Date.now() - down.current.at < 60000;
+    const [containers, apps] = await Promise.all([
+      wantDocker && !skip ? docker('list').then((c) => { down.current = { at: 0, why: '' }; return c; }, (e) => { down.current = { at: Date.now(), why: e.message }; return []; }) : [],
+      hasTn ? tn('app.query').catch(() => []) : [],
+    ]);
+    return { containers, apps, dockerError: down.current.why || null };
   }, [], 5000);
+  const dockerError = (list.data && list.data.dockerError) || null;
+  const hasDocker = wantDocker && !dockerError;
   const stat = useLive(() => (hasDocker ? docker('stats').catch(() => ({})) : Promise.resolve({})), [], 5000);
-  const info = useLive(() => (hasDocker ? docker('info').catch(() => null) : Promise.resolve(null)), [], 60000);
+  const info = useLive(() => (hasDocker ? docker('info').catch(() => null) : Promise.resolve(null)), [dockerError], 60000);
   const apps = (list.data && list.data.apps) || [];
   const appByKey = Object.fromEntries(apps.map((a) => [`ix-${a.name}`, a]));
   const all = (list.data && list.data.containers) || [];
@@ -333,7 +342,12 @@ export function DockerApps({ scope = 'tn' }) {
       title="Apps"
       lede="Everything running in Docker on this server in one place: apps from the TrueNAS catalog and containers you started yourself with Dockge, Portainer, a compose file or a single command."
     >
-      {!hasDocker && hasTn && (
+      {dockerError && (
+        <div className="banner bad">
+          <strong>Only catalog apps are shown.</strong> Tandem could not read the other containers on this server: {dockerError}
+        </div>
+      )}
+      {!wantDocker && hasTn && (
         <div className="banner">
           <strong>Only catalog apps are shown.</strong> To see and control every container on this server, run Tandem on the TrueNAS box with the Docker socket mounted (see the README).
         </div>

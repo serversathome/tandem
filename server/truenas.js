@@ -258,6 +258,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
   // list of operations (docker.js), never from the browser.
   const SOCK = '/var/run/docker.sock';
   const dockerCache = new Map(); // path -> { t, out }
+  let dockerRefused = null; // { t, why } after the server said no
   let dockerBusy = 0;
   const dockerWait = [];
   async function oneAtATime(fn) {
@@ -274,10 +275,12 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
   }
   function shellOutput(text) {
     const body = (text.split('\nTANDEM_OUT\n')[1] || '').split('\nTANDEM_END')[0];
-    if (/a password is required|not in the sudoers|may not run sudo/i.test(body)) {
-      throw new Error("TrueNAS would not let this API key's user run Docker commands. The user must be root or have passwordless sudo (Credentials, Users, edit the user, allow all sudo commands with no password).");
+    const out = Buffer.from(body.replace(/\s+/g, ''), 'base64');
+    // sudo's complaint arrives inside the encoded answer, so look for it after decoding
+    if (/a password is required|not in the sudoers|may not run sudo/i.test(out.subarray(0, 400).toString('utf8') + body.slice(0, 400))) {
+      throw new Error("the user this API key belongs to is not allowed to run Docker commands. In TrueNAS: Credentials, Users, edit that user, and tick \"Allow all sudo commands with no password\". Or use a key that belongs to root.");
     }
-    return Buffer.from(body.replace(/\s+/g, ''), 'base64');
+    return out;
   }
   async function dockerRequest(method, path, { raw: wantRaw = false, timeout = 30000 } = {}) {
     if (!/^\/[A-Za-z0-9/_.?=&%-]*$/.test(path) || !['GET', 'POST', 'DELETE'].includes(method)) throw new Error('Bad Docker request');
@@ -285,11 +288,21 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     const hit = dockerCache.get(path);
     if (ttl && hit && Date.now() - hit.t < ttl) return hit.out;
     if (!ttl) dockerCache.clear();
+    // A refusal (no sudo rights, Docker off) is remembered for a minute, so a page that
+    // keeps asking does not open a new shell on that server every few seconds.
+    if (dockerRefused && Date.now() - dockerRefused.t < 60000) throw new Error(dockerRefused.why);
     if (!ready) await connect();
     else await ready;
     const secs = Math.ceil(timeout / 1000);
     const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; S curl -s --max-time ${secs} -X ${method} --unix-socket ${SOCK} -w '\\nTANDEM_CODE %{http_code}' 'http://d${path}' 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
-    const buf = shellOutput(await oneAtATime(() => runShell(cmd, timeout + 15000)));
+    let buf;
+    try {
+      buf = shellOutput(await oneAtATime(() => runShell(cmd, timeout + 15000)));
+    } catch (e) {
+      if (/not allowed to run Docker/.test(e.message)) dockerRefused = { t: Date.now(), why: e.message };
+      throw e;
+    }
+    dockerRefused = null;
     const mark = buf.lastIndexOf('\nTANDEM_CODE ');
     const code = mark >= 0 ? Number(buf.subarray(mark + 13).toString().trim()) : 0;
     const data = mark >= 0 ? buf.subarray(0, mark) : buf;
