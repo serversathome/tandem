@@ -96,6 +96,8 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   password. The script library and host shell then open straight away.
 - **Update all Proxmox servers in one go**: pending packages are installed on each server in
   turn, keeping your configuration files. Restarting for a new kernel is your choice.
+- **Snapshot schedules from the dataset itself**: right-click a dataset to put it on a schedule or
+  change the one it has (how often, when, how long to keep).
 - **Find anything** (Ctrl+K): machines, datasets, apps, shares and storage across every server.
 - **Start or shut down several machines at once**, across servers, from the combined list.
 - **Back up to another TrueNAS on a schedule**: one form (what, where, how often, how long to
@@ -173,8 +175,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.14.3` | Exactly that release. Never changes |
-| `0.14` | The newest `0.14.x` release |
+| `0.15.0` | Exactly that release. Never changes |
+| `0.15` | The newest `0.15.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.

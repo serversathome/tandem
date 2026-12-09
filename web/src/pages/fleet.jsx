@@ -98,6 +98,19 @@ export function Fleet() {
   const TONE = { waiting: 'off', checking: 'warn', saving: 'warn', guests: 'warn', updating: 'warn', rebooting: 'warn', verifying: 'warn', done: 'good', skipped: 'off', failed: 'bad' };
   const WORD = { waiting: 'Waiting its turn', checking: 'Checking', saving: 'Saving its configuration', guests: 'Shutting down machines', updating: 'Updating', rebooting: 'Restarting', verifying: 'Checking it is healthy', done: 'Done', skipped: 'Skipped', failed: 'Failed' };
 
+  // Show the two reports for every server or for one.
+  const [only, setOnly] = useState('');
+  const Pick = ({ kind }) => {
+    const list = kind === 'pve' ? hosts : nas;
+    if (list.length < 2) return null;
+    return (
+      <select className="server-filter" value={list.some((x) => x.id === only) ? only : ''} onChange={(e) => setOnly(e.target.value)} aria-label="Show which server">
+        <option value="">All servers</option>
+        {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
+    );
+  };
+  const mine = (r) => !only || r.s.id === only || r.s.kind !== (status.servers.find((x) => x.id === only) || {}).kind;
   const week = Date.now() / 1000 - 7 * 86400;
   const bareGuests = prot.data ? prot.data.guests.flatMap((x) => (x.data || []).filter((r) => r.last < week).map((r) => ({ ...r, s: x.s }))) : [];
   const bareSets = prot.data ? prot.data.sets.flatMap((x) => (x.data || []).filter((r) => !r.snaps || !r.copy).map((r) => ({ ...r, s: x.s }))) : [];
@@ -160,10 +173,10 @@ export function Fleet() {
       </Section>
 
       {hosts.length > 0 && (
-        <Section title="Machines with no recent backup" hint="Virtual machines and containers with no backup in the last 7 days, on any backup storage of their server.">
+        <Section title="Machines with no recent backup" hint="Virtual machines and containers with no backup in the last 7 days, on any backup storage of their server." actions={<Pick kind="pve" />}>
           <Loading state={prot}>
             <Table
-              rows={bareGuests}
+              rows={bareGuests.filter(mine)}
               rowKey={(r) => `${r.s.id}/${r.g.id}`}
               onRow={(r) => go(r.s, `/pve/guest/${r.g.node}/${r.g.type}/${r.g.vmid}`)}
               empty="Every machine has a backup from the last week"
@@ -179,10 +192,10 @@ export function Fleet() {
       )}
 
       {nas.length > 0 && (
-        <Section title="Datasets with no safety net" hint="Top-level datasets that have no snapshot schedule, or no copy leaving the server (replication or cloud sync). A snapshot protects against mistakes; only a copy elsewhere protects against losing the server.">
+        <Section title="Datasets with no safety net" hint="Top-level datasets that have no snapshot schedule, or no copy leaving the server (replication or cloud sync). A snapshot protects against mistakes; only a copy elsewhere protects against losing the server." actions={<Pick kind="tn" />}>
           <Loading state={prot}>
             <Table
-              rows={bareSets}
+              rows={bareSets.filter(mine)}
               rowKey={(r) => `${r.s.id}/${r.id}`}
               onRow={(r) => go(r.s, '/tn/protection')}
               empty="Every dataset has snapshots and a copy elsewhere"

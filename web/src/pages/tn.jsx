@@ -84,6 +84,37 @@ export function smartVerdict(m) {
   return { tone: 'good', word: 'Healthy', why: 'No bad sectors and every recent self-test passed.' };
 }
 
+// Add or change the snapshot schedule of one dataset. `task` is the existing schedule, if any.
+// `choices` (dataset ids) lets the person pick the dataset when none was given.
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const HOURS = Array.from({ length: 24 }, (_, k) => [String(k), `${k % 12 === 0 ? 12 : k % 12}:00 ${k < 12 ? 'AM' : 'PM'}`]);
+export async function editSnapSchedule(ui, tn, dataset, task, choices) {
+  const sch = (task && task.schedule) || {};
+  const every = !task ? 'day' : sch.hour === '*' ? 'hour' : /^[0-7]$/.test(String(sch.dow)) ? 'week' : 'day';
+  const v = await ui.ask({
+    title: task ? `Change the snapshot schedule of ${dataset}` : dataset ? `Snapshot ${dataset} on a schedule` : 'New snapshot schedule',
+    body: 'TrueNAS takes a snapshot by itself at the times you choose and deletes old ones after the time you set. Snapshots take almost no space until things change, and let you go back to how a dataset looked.',
+    fields: [
+      ...(!dataset && choices ? [{ name: 'dataset', label: 'Dataset', type: 'select', value: choices[0], options: choices.map((c) => [c, c]) }] : []),
+      { name: 'every', label: 'How often', type: 'select', value: every, options: [['hour', 'Every hour'], ['day', 'Every day'], ['week', 'Every week']] },
+      { name: 'hour', label: 'At (for daily and weekly)', type: 'select', value: /^\d+$/.test(String(sch.hour)) ? String(Number(sch.hour)) : '0', options: HOURS },
+      { name: 'dow', label: 'On (for weekly)', type: 'select', value: /^[0-6]$/.test(String(sch.dow)) ? String(sch.dow) : '0', options: WEEKDAYS.map((d, k) => [String(k), d]) },
+      { name: 'keepValue', label: 'Keep each snapshot for', type: 'number', value: String(task ? task.lifetime_value : 2) },
+      { name: 'keepUnit', label: 'Unit', type: 'select', value: task ? task.lifetime_unit : 'WEEK', options: [['HOUR', 'hours'], ['DAY', 'days'], ['WEEK', 'weeks'], ['MONTH', 'months'], ['YEAR', 'years']] },
+      { name: 'recursive', type: 'checkbox', label: 'Include the datasets inside it', value: task ? !!task.recursive : true },
+    ],
+    action: task ? 'Save' : 'Create schedule',
+  });
+  if (!v) return false;
+  const body = {
+    recursive: !!v.recursive,
+    lifetime_value: Math.max(1, Math.min(999, Number(v.keepValue) || 2)),
+    lifetime_unit: v.keepUnit,
+    schedule: v.every === 'hour' ? { minute: '0', hour: '*', dom: '*', month: '*', dow: '*' } : { minute: '0', hour: String(v.hour), dom: '*', month: '*', dow: v.every === 'week' ? String(v.dow) : '*' },
+  };
+  return ui.act(() => (task ? tn('pool.snapshottask.update', task.id, body) : tn('pool.snapshottask.create', { ...body, dataset: dataset || v.dataset, enabled: true })), task ? 'Snapshot schedule saved' : 'Snapshot schedule created');
+}
+
 // Ask, then start a SMART self-test on one disk. Resolves true if it was started.
 async function runSmartTest(ui, name, kind) {
   const { tn, pve, docker } = snap();
@@ -780,6 +811,9 @@ export function Datasets() {
   const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
   const rows = (st.data || []).filter((d) => showInternal || !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
   const sh = useLive(() => allShares(tn), [], 30000);
+  const snapTasks = useLive(() => tn('pool.snapshottask.query').catch(() => []), [], 60000);
+  const taskOf = (id) => (snapTasks.data || []).find((t) => t.dataset === id) || null;
+  const schedule = async (d) => { if (await editSnapSchedule(ui, tn, d.id, taskOf(d.id))) snapTasks.reload(); };
   const shares = sh.data || [];
 
   // Plain folders are loaded only when their parent is opened. `counts` says how
@@ -931,6 +965,7 @@ export function Datasets() {
           r.mount && { label: 'Browse files', onClick: () => (window.location.href = filesHref(r.mount)) },
           '-',
           { label: 'Take snapshot', onClick: () => snapshot(r.d) },
+          { label: taskOf(r.d.id) ? 'Change its snapshot schedule' : 'Snapshot on a schedule', onClick: () => schedule(r.d) },
           r.d.type !== 'VOLUME' && { label: 'New dataset inside', onClick: () => create(r.d) },
           r.mount && { label: 'New folder inside', onClick: () => addFolder(r.mount) },
           others.length > 0 && { label: 'Copy to another server', onClick: () => copyAway(r.d) },
@@ -1499,6 +1534,21 @@ export function Protection() {
     await ui.act(() => tn(method, t.id, { enabled: on }), on ? 'Switched on' : 'Switched off');
     st.reload();
   };
+  const newSnap = async () => {
+    let ids = [];
+    try {
+      ids = (await tn('pool.dataset.query', [], { extra: { flat: true, properties: [] } })).filter((d) => !INTERNAL.test(d.id)).map((d) => d.id).sort();
+    } catch (e) {
+      return ui.toast(e.message, 'bad');
+    }
+    if (await editSnapSchedule(ui, tn, null, null, ids)) snap.reload();
+  };
+  const removeSnap = async (t) => {
+    const ok = await ui.confirm({ title: `Stop snapshotting ${t.dataset} on a schedule?`, body: 'No new snapshots are taken automatically. The snapshots that already exist stay until you delete them.', action: 'Remove schedule', danger: true });
+    if (!ok) return;
+    await ui.act(() => tn('pool.snapshottask.delete', t.id), 'Schedule removed');
+    snap.reload();
+  };
   // Add or change a scheduled scrub. A scrub is offered on a day and time, and only
   // actually runs if the last one was longer ago than the number of days given.
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1541,7 +1591,7 @@ export function Protection() {
 
   return (
     <Page scope="tn" eyebrow="TrueNAS" title="Data protection" lede="The automatic jobs that keep your data safe: save points, copies to other disks, and copies to the cloud. A healthy setup has all three." actions={others.length > 0 ? <Btn kind="primary" onClick={backUp}>Back up to another TrueNAS</Btn> : null}>
-      <Section title="Snapshot schedules" hint="Automatic save points of a dataset, kept for a set time.">
+      <Section title="Snapshot schedules" hint="Automatic save points of a dataset, kept for a set time." actions={<Btn onClick={newSnap}>New snapshot schedule</Btn>}>
         <Loading state={snap}>
           <Table
             rows={snap.data}
@@ -1553,7 +1603,7 @@ export function Protection() {
               { key: 'schedule', head: 'When', cell: (t) => cronWords(t.schedule) },
               { key: 'keep', head: 'Kept for', cell: (t) => `${t.lifetime_value} ${String(t.lifetime_unit).toLowerCase()}${t.lifetime_value === 1 ? '' : 's'}` },
               { key: 'state', head: 'Last run', cell: (t) => <JobState state={t.state && t.state.state} /> },
-              { key: 'run', head: '', right: true, cell: (t) => <Btn sm onClick={() => run('pool.snapshottask.run', t.id, t.dataset, snap)}>Run now</Btn> },
+              { key: 'run', head: '', right: true, cell: (t) => (<div className="row-actions"><Btn sm onClick={() => run('pool.snapshottask.run', t.id, t.dataset, snap)}>Run now</Btn><Btn sm onClick={async () => { if (await editSnapSchedule(ui, tn, t.dataset, t)) snap.reload(); }}>Change</Btn><Btn sm kind="danger" onClick={() => removeSnap(t)}>Remove</Btn></div>) },
               sw('pool.snapshottask.update', snap),
             ]}
           />
