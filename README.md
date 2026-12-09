@@ -98,6 +98,10 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   turn, keeping your configuration files. Restarting for a new kernel is your choice.
 - **Snapshot schedules from the dataset itself**: right-click a dataset to put it on a schedule or
   change the one it has (how often, when, how long to keep).
+- **Download and upload in the file browser**: an uploaded file takes the owner of the folder it
+  lands in, so it fits in with what is already there. `FILE_TRANSFER=false` switches both off.
+- **Update the images of compose stacks**: Tandem runs the stack's own compose file on the
+  server to pull newer images and recreate what changed.
 - **Find anything** (Ctrl+K): machines, datasets, apps, shares and storage across every server.
 - **Start or shut down several machines at once**, across servers, from the combined list.
 - **Back up to another TrueNAS on a schedule**: one form (what, where, how often, how long to
@@ -175,7 +179,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.16.0` | Exactly that release. Never changes |
+| `0.16.1` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
@@ -221,6 +225,7 @@ on purpose.
 | `DOCKER_ENABLED` | `false` = ignore Docker even if the socket is mounted |
 | `DEMO_MODE` | `true` = sample data only |
 | `DEMO_RESET_MINUTES` | With demo mode: start over with fresh sample data every N minutes (for a public demo) |
+| `FILE_TRANSFER` | `false` = no file download or upload in the file browser |
 | `ENABLE_SHELL` | `true` = allow terminals from the browser: TrueNAS host, any Docker container, Proxmox host and containers. Off by default; see Security |
 | `READ_ONLY` | `true` = every change is refused by the server, not just hidden |
 | `ALLOWED_HOSTS` | Hostnames Tandem may be reached by (comma separated). Needed behind a reverse proxy |
@@ -312,9 +317,9 @@ replication tasks named "Tandem backup: ...". All of it is visible, and removabl
 ## Not yet
 
 Shrinking disks, installing new apps or editing compose files,
-updating images of containers that are not catalog apps, creating TrueNAS virtual machines,
-users and groups, a full access-list editor, pool creation and disk replacement, certificates,
-file upload and download. Use the native UI for those for now.
+updating the image of a container that was not started from a compose file, creating TrueNAS virtual machines,
+users and groups, a full access-list editor, pool creation and disk replacement, certificates.
+Use the native UI for those for now.
 
 ## Building it yourself
 

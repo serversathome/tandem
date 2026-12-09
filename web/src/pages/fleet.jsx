@@ -6,6 +6,8 @@ import { ago } from '../format.js';
 import { nasDependents, pendingRestart } from '../links.js';
 import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
 import { askShell } from './servers.jsx';
+import { editSnapSchedule } from './tn.jsx';
+import { CopyDataset } from './transfer.jsx';
 
 const INTERNAL = /(^|\/)(\.system|\.ix-virt|ix-apps|ix-applications)(\/|$)/;
 const settle = (list, fn) => Promise.all(list.map((s) => fn(s).then((data) => ({ s, data }), (e) => ({ s, error: e.message }))));
@@ -111,6 +113,20 @@ export function Fleet() {
     );
   };
   const mine = (r) => !only || r.s.id === only || r.s.kind !== (status.servers.find((x) => x.id === only) || {}).kind;
+  // Fix a bare dataset straight from the report.
+  const addSnaps = async (r) => { if (await editSnapSchedule(ui, tnOf(r.s.id), r.id, null)) prot.reload(); };
+  const otherNas = (r) => nas.filter((x) => x.id !== r.s.id);
+  const addCopy = async (r) => {
+    await ui.custom((close) => <CopyDataset dataset={{ id: r.id }} from={r.s} others={otherNas(r)} close={close} backup />);
+    prot.reload();
+  };
+  const setMenu = (r) => [
+    !r.snaps && { label: 'Snapshot it on a schedule', onClick: () => addSnaps(r) },
+    !r.copy && otherNas(r).length > 0 && { label: 'Back it up to another TrueNAS on a schedule', onClick: () => addCopy(r) },
+    (!r.snaps || (!r.copy && otherNas(r).length > 0)) && '-',
+    { label: `Open Data protection on ${r.s.name}`, onClick: () => go(r.s, '/tn/protection') },
+    { label: 'Open the dataset', onClick: () => go(r.s, `/tn/snapshots/${r.id}`) },
+  ];
   const week = Date.now() / 1000 - 7 * 86400;
   const bareGuests = prot.data ? prot.data.guests.flatMap((x) => (x.data || []).filter((r) => r.last < week).map((r) => ({ ...r, s: x.s }))) : [];
   const bareSets = prot.data ? prot.data.sets.flatMap((x) => (x.data || []).filter((r) => !r.snaps || !r.copy).map((r) => ({ ...r, s: x.s }))) : [];
@@ -198,12 +214,14 @@ export function Fleet() {
               rows={bareSets.filter(mine)}
               rowKey={(r) => `${r.s.id}/${r.id}`}
               onRow={(r) => go(r.s, '/tn/protection')}
+              onContext={(r, e) => ui.menu(e, setMenu(r))}
               empty="Every dataset has snapshots and a copy elsewhere"
               cols={[
                 { key: 'id', head: 'Dataset', cls: 'name' },
                 { key: 'server', head: 'Server', sort: (r) => r.s.name, cell: (r) => <Tag s={r.s} /> },
                 { key: 'snaps', head: 'Snapshot schedule', sort: (r) => (r.snaps ? 1 : 0), cell: (r) => (r.snaps ? <Status tone="good">Yes</Status> : <Status tone="warn">None</Status>) },
                 { key: 'copy', head: 'Copy elsewhere', sort: (r) => (r.copy ? 1 : 0), cell: (r) => (r.copy ? <Status tone="good">Yes</Status> : <Status tone="bad">None</Status>) },
+                { key: 'act', head: '', right: true, cell: (r) => (<div className="row-actions">{!r.snaps && <Btn sm onClick={() => addSnaps(r)}>Add snapshots</Btn>}{!r.copy && otherNas(r).length > 0 && <Btn sm onClick={() => addCopy(r)}>Back up</Btn>}</div>) },
               ]}
             />
           </Loading>

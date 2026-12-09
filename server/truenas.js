@@ -500,7 +500,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     else await ready;
     const q = (x) => `'${x}'`;
     const dc = `docker compose -p ${q(project)} --project-directory ${q(dir)} ${files.map((f) => `-f ${q(f)}`).join(' ')}`;
-    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; { if [ ! -f ${q(files[0])} ]; then echo "TANDEM_NOFILE"; else S ${dc} pull 2>&1 && S ${dc} up -d 2>&1; echo "TANDEM_RC=$?"; fi; } | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
+    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; { if ! S test -f ${q(files[0])}; then echo "TANDEM_NOFILE"; else S ${dc} pull 2>&1 && S ${dc} up -d 2>&1; echo "TANDEM_RC=$?"; fi; } | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
     const out = shellOutput(await runShell(cmd, 20 * 60000)).toString('utf8');
     if (out.includes('TANDEM_NOFILE')) throw new Error(`The compose file ${files[0]} is not on this server at that path. If the stack is managed by an app that keeps its files inside its own container, update it from that app.`);
     const rc = /TANDEM_RC=(\d+)/.exec(out);
