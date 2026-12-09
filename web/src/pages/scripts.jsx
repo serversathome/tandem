@@ -65,7 +65,7 @@ export function Scripts() {
         <div className="dlg-body">
           <h2>Where should {it.name} go?</h2>
           <p>You have {hosts.length} Proxmox servers. Choose the one to install on.</p>
-          <div className="opt-list" style={{ marginTop: 12 }}>
+          <div className="opt-list pick-opts" style={{ marginTop: 12 }}>
             {hosts.map((h) => (
               <button key={h.id} type="button" className="opt" onClick={() => close(h)}>
                 <b>{h.name}</b>

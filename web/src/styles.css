@@ -1715,3 +1715,8 @@ table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t t
 .pick-card:hover, .pick-card:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .pick-card.pve:hover, .pick-card.pve:focus-visible { border-color: var(--pve); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pve) 22%, transparent); }
 .pick-card.tn:hover, .pick-card.tn:focus-visible { border-color: var(--tn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tn) 22%, transparent); }
+
+/* server choices fill the dialog instead of huddling on the left */
+.opt-list.pick-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.opt-list.pick-opts .opt { width: auto; padding: 16px 18px; }
+.opt-list.pick-opts .opt b { font-size: 17px; }
