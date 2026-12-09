@@ -16,10 +16,15 @@ export function makeTransfer({ servers, demo }) {
 
   // Make `from` able to reach `to` over SSH, and return the id of that saved connection on `from`.
   // Uses one key pair named "tandem" per server and one connection per destination.
+  // The connection `from` already has to `to`, if any.
+  async function linked(from, to) {
+    const have = (await from.client.call('keychaincredential.query', [[['name', '=', `tandem-${to.spec.id}`], ['type', '=', 'SSH_CREDENTIALS']]]))[0];
+    return have ? have.id : null;
+  }
   async function link(from, to) {
     const name = `tandem-${to.spec.id}`;
-    const have = (await from.client.call('keychaincredential.query', [[['name', '=', name], ['type', '=', 'SSH_CREDENTIALS']]]))[0];
-    if (have) return have.id;
+    const have = await linked(from, to);
+    if (have) return have;
     let key = (await from.client.call('keychaincredential.query', [[['name', '=', 'tandem'], ['type', '=', 'SSH_KEY_PAIR']]]))[0];
     if (!key) {
       const pair = await from.client.call('keychaincredential.generate_ssh_key_pair', []);
@@ -51,9 +56,16 @@ export function makeTransfer({ servers, demo }) {
     const clash = await dst.client.call('pool.dataset.query', [[['id', '=', target]], { extra: { properties: [] } }]);
     if (clash.length) throw new Error(`${target} already exists on ${dst.spec.name}. Choose another name.`);
     // Whichever server can reach the other does the work: sending (push) or fetching (pull).
+    // A connection that already exists, in either direction, is used as it is. Trying the
+    // other direction again would only knock on a door that is known to be shut, and some
+    // routers answer repeated failed attempts by blocking the two servers from each other.
     let mode = 'PUSH';
-    let cred;
-    try {
+    let cred = await linked(src, dst);
+    if (!cred) {
+      cred = await linked(dst, src);
+      if (cred) mode = 'PULL';
+    }
+    if (!cred) try {
       cred = await link(src, dst);
     } catch (e1) {
       try {
