@@ -1394,7 +1394,7 @@ export function Shares() {
     if (!paths.length) return ui.toast('Create a dataset first, then share it.', 'bad');
     const v = await ui.ask({
       title: 'Share a dataset with Linux machines',
-      body: 'NFS is the kind of share Linux servers and hypervisors like Proxmox use.',
+      body: 'NFS is the kind of share Linux servers and hypervisors use.',
       fields: [
         { name: 'path', label: 'Dataset to share', type: 'select', value: paths[0][0], options: paths },
         { name: 'networks', label: 'Allowed network (optional)', placeholder: '192.168.1.0/24', help: 'Leave empty to allow any machine that can reach TrueNAS.' },

@@ -1721,10 +1721,9 @@ table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t t
 .opt-list.pick-opts .opt { width: auto; padding: 16px 18px; }
 .opt-list.pick-opts .opt b { font-size: 17px; }
 
-/* ---------- which servers are shown: all, one, or a few ---------- */
-.server-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 10px 9px; }
-.server-chips button { all: unset; box-sizing: border-box; cursor: pointer; padding: 3px 9px; border-radius: 999px; font-size: 12px; line-height: 1.5; border: 1px solid var(--glass-border); color: var(--ink-2); background: transparent; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.server-chips button:hover, .server-chips button:focus-visible { border-color: var(--rule-strong, var(--ink-2)); color: var(--ink); }
-.server-chips button[aria-pressed='true'] { background: var(--ink); color: var(--paper, var(--bg, #fff)); border-color: var(--ink); font-weight: 600; }
-.u-side .server-chips { margin: 0 12px 10px; }
-:root[data-skin='unifi'] .rail .server-chips { display: none; }
+/* ---------- which servers are shown: all, one, or a few ----------
+   The same segmented control the rest of the app uses, so every theme styles it. */
+.server-seg { display: flex; margin: 2px 10px 10px; padding: 3px; border-radius: 13px; gap: 2px; }
+.server-seg button { flex: 1 1 auto; min-width: 0; text-align: center; font-size: 12px; padding: 4px 9px; border-radius: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-side .server-seg { margin: 0 12px 10px; }
+:root[data-skin='unifi'] .rail .server-seg { display: none; }

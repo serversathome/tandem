@@ -28,7 +28,7 @@ const G = [
   [['Drive’s own score'], 'Normalized value', 'The drive rates each attribute itself, usually from 100 or 200 downward. At or below the limit means the maker considers that attribute failed.'],
   // ----- sharing -----
   [['Windows and Mac shares (SMB)'], 'SMB share', 'The usual way to reach a folder from Windows, macOS and phones. It appears as a network drive.'],
-  [['Linux shares (NFS)'], 'NFS share', 'The usual way for Linux machines and hypervisors like Proxmox to mount a folder. Access is granted by network address, not by password.'],
+  [['Linux shares (NFS)'], 'NFS share', 'The usual way for Linux machines and hypervisors to mount a folder. Access is granted by network address, not by password.'],
   [['Permissions', 'May', 'Who', 'Allowed'], 'Permissions', 'Who may read, change or open what. Simple Unix permissions give one owner, one group and everyone else; an access list (ACL) can name many users and groups.'],
   [['Access'], 'Share access', 'Whether people connecting through this share may change files or only read them.'],
   // ----- protection, tasks, services -----

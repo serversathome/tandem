@@ -146,7 +146,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.9.1` | Exactly that release. Never changes |
+| `0.9.2` | Exactly that release. Never changes |
 | `0.9` | The newest `0.9.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update

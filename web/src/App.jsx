@@ -96,9 +96,9 @@ const SKINS = [
   { id: 'contrast', name: 'High contrast', note: 'Largest text, strongest outlines', pal: 'ember', l: ['#ffffff', '#ffffff', '#0037da', '#000000'], d: ['#000000', '#000000', '#ffe600', '#ffffff'] },
 ];
 const PALETTES = [
-  { id: 'health', name: 'By health level', note: 'Gauges go green, yellow, orange, red as they fill. Proxmox orange, TrueNAS blue.', dots: ['#4fd18b', '#d6dc54', '#ff9a3c', '#ff5d5d'] },
+  { id: 'health', name: 'By health level', note: 'Gauges go green, yellow, orange, red as they fill.', dots: ['#4fd18b', '#d6dc54', '#ff9a3c', '#ff5d5d'] },
   { id: 'signal', name: 'By measurement', note: 'Processor, memory, storage and network each keep one color.', dots: ['#4c9bf5', '#a08bff', '#2fd0b5', '#f472b6'] },
-  { id: 'platform', name: 'By platform', note: 'Everything Proxmox is orange, everything TrueNAS is blue.', dots: ['#ff7e3c', '#ffae83', '#38bdf8', '#8ad8fb'] },
+  { id: 'platform', name: 'By platform', note: 'Each kind of server keeps its own color.', dots: ['#ff7e3c', '#ffae83', '#38bdf8', '#8ad8fb'] },
   { id: 'ember', name: 'Theme accent only', note: 'One accent color from the theme. Truest to each theme\'s look.', dots: ['var(--accent)', 'var(--accent-2)', 'var(--muted)', 'var(--rule-strong)'] },
 ];
 const MODES = [['light', 'Light'], ['auto', 'Match my device'], ['dark', 'Dark']];
@@ -222,7 +222,7 @@ function ServerChips({ kind, status }) {
   const shown = status.shown[kind];
   const isAll = shown.length === every.length;
   return (
-    <div className="server-chips" role="group" aria-label="Servers to show">
+    <div className="seg server-seg" role="group" aria-label="Servers to show">
       <button type="button" aria-pressed={isAll} onClick={() => status.select(kind, 'all')} title="Show every server together">All</button>
       {every.map((c) => (
         <button key={c.id} type="button" aria-pressed={!isAll && shown.some((x) => x.id === c.id)} onClick={() => status.toggle(kind, c.id)} title={isAll ? `Show only ${c.name}` : `Add or remove ${c.name}`}>{c.name}</button>
