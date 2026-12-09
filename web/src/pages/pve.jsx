@@ -2,6 +2,7 @@ import React, { useContext, useState } from 'react';
 import { StatusCtx } from '../ctx.js';
 import { pve } from '../api.js';
 import { snap, useApi } from '../scope.jsx';
+import { MigrateGuest } from './transfer.jsx';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, when } from '../format.js';
 import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
@@ -168,8 +169,14 @@ async function createVm(ui, done) {
 
 /* ---------- Guests list ---------- */
 
+// Open the "move to another node" window for a virtual machine or container.
+function migrateGuest(ui, status, g, after) {
+  return ui.custom((close) => <MigrateGuest guest={g} from={status.curPve} servers={(status.servers || []).filter((x) => x.kind === 'pve')} close={close} />).then((moved) => moved && after && after());
+}
+
 export function Guests() {
   const { tn, pve, docker } = useApi();
+  const status = useContext(StatusCtx);
   const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const [q, setQ] = useState('');
@@ -229,6 +236,7 @@ export function Guests() {
             const a = powerActions(ui, g, st.reload);
             ui.menu(e, [
               { label: 'Open', onClick: () => (window.location.hash = `/pve/guest/${g.node}/${g.type}/${g.vmid}`) },
+              { label: 'Move to another node', onClick: () => migrateGuest(ui, status, g, st.reload) },
               '-',
               g.status !== 'running' && { label: 'Start', onClick: a.start },
               g.status === 'running' && { label: 'Restart', onClick: a.reboot },
@@ -401,6 +409,7 @@ export function Guest({ node, kind, vmid }) {
         g &&
         (g.status === 'running' ? (
           <>
+            <Btn onClick={() => migrateGuest(ui, status, { node, type: kind, vmid, name, status: g.status }, () => (window.location.hash = '/pve/guests'))}>Move</Btn>
             {status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `${kind === 'lxc' ? 'Shell' : 'Serial console'}: ${name}`, content: <><Term params={{ target: 'pve', kind, node, vmid }} />{kind === 'qemu' && <p className="muted small" style={{ marginTop: 8 }}>A virtual machine only answers here if it has a serial port set up. For its normal screen use "Screen in Proxmox".</p>}</> })}>{kind === 'lxc' ? 'Shell' : 'Serial console'}</Btn>}
             {status.shell ? (
               kind === 'qemu' ? <Btn kind="primary" onClick={() => ui.view({ title: `Screen: ${name}`, content: <Vnc node={node} kind="qemu" vmid={vmid} /> })}>Screen</Btn> : null
@@ -414,6 +423,7 @@ export function Guest({ node, kind, vmid }) {
         ) : (
           <>
             <Btn kind="primary" onClick={a.start}>Start</Btn>
+            <Btn onClick={() => migrateGuest(ui, status, { node, type: kind, vmid, name, status: g.status }, () => (window.location.hash = '/pve/guests'))}>Move</Btn>
             <Btn kind="danger" onClick={remove}>Delete</Btn>
           </>
         ))

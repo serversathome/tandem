@@ -1754,3 +1754,5 @@ button.tag.update-tag:hover, button.tag.update-tag:focus-visible { background: v
   :root[data-skin='xp'] .shell { inset: 0 0 30px 0; border: 0; border-radius: 0; box-shadow: none; }
 }
 :root[data-skin='macos'] .rail-foot { display: flex; }
+
+.task-tail { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--glass-soft); border: 1px solid var(--glass-border); font: 12px/1.55 var(--mono, monospace); white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }

@@ -5,6 +5,7 @@ import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, toDate } from '../format.js';
 import { Btn, EmbedCtx, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
 import { ServerScope } from '../scope.jsx';
+import { MigrateGuest } from './transfer.jsx';
 import { Ring } from '../charts.jsx';
 import { KindBadge, guestTone, guestWord } from './pve.jsx';
 import { ALERT_TONE, POOL_WORD, poolTone, scrubLine, smartVerdict } from './tn.jsx';
@@ -74,6 +75,7 @@ export function AllGuests() {
           onRow={open}
           onContext={(g, e) => ui.menu(e, [
             { label: `Open on ${g.server.name}`, onClick: () => open(g) },
+            { label: 'Move to another node', onClick: () => ui.custom((close) => <MigrateGuest guest={g} from={g.server} servers={status.servers.filter((x) => x.kind === 'pve')} close={close} />).then((ok) => ok && st.reload()) },
             '-',
             g.status !== 'running' && { label: 'Start', onClick: power(g, 'start', 'starting') },
             g.status === 'running' && { label: 'Restart', onClick: power(g, 'reboot', 'restarting') },

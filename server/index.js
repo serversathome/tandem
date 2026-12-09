@@ -223,7 +223,7 @@ async function handleTransfer(req, res) {
   }
   const what = String(body.action || '');
   if (!Object.prototype.hasOwnProperty.call(transfer, what)) return send(res, 400, { error: 'Unknown action' });
-  const label = `${what} ${body.dataset || ''} -> ${body.target || ''}`;
+  const label = what === 'guest' ? `migrate ${body.kind} ${body.vmid} -> ${body.to || body.targetNode || ''}` : `${what} ${body.dataset || ''} -> ${body.target || ''}`;
   try {
     const data = await transfer[what](body);
     audit(req, 'transfer', label, 'ok');

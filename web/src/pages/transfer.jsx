@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { tnOf, transferAction } from '../api.js';
+import { pveOf, tnOf, transferAction } from '../api.js';
 import { bytes } from '../format.js';
 import { Meter } from '../ui.jsx';
 import { Chk, F, Sel, Txt } from './VmWizard.jsx';
@@ -216,6 +216,174 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
       <div className="dlg-foot">
         <button type="button" className="btn" onClick={() => close(phase === 'done' || phase === 'kept')}>{phase === 'form' || phase === 'starting' ? 'Cancel' : 'Close'}</button>
         {(phase === 'form' || phase === 'starting') && <button type="button" className="btn primary" disabled={phase === 'starting' || !parent || !name.trim() || (move && typed.trim() !== dataset.id)} onClick={start}>{phase === 'starting' ? 'Connecting the servers…' : backup ? 'Set up the backup' : move ? 'Start moving' : 'Start copying'}</button>}
+        {phase === 'failed' && <button type="button" className="btn primary" onClick={() => setPhase('form')}>Back</button>}
+      </div>
+    </>
+  );
+}
+
+// Move a virtual machine or container to another Proxmox node: another node of
+// the same cluster, or another Proxmox server altogether.
+export function MigrateGuest({ guest, from, servers, close }) {
+  const isVm = guest.type === 'qemu';
+  const running = guest.status === 'running';
+  const name = guest.name || `ID ${guest.vmid}`;
+  const [places, setPlaces] = useState(null); // [{ key, label, server, node, remote }]
+  const [place, setPlace] = useState('');
+  const [info, setInfo] = useState(null); // { storages, bridges, vmid }
+  const [storage, setStorage] = useState('');
+  const [bridge, setBridge] = useState('');
+  const [vmid, setVmid] = useState(String(guest.vmid));
+  const [live, setLive] = useState(running);
+  const [keep, setKeep] = useState(false);
+  const [phase, setPhase] = useState('form'); // form | starting | running | done | failed
+  const [task, setTask] = useState(null);
+  const [lines, setLines] = useState([]);
+  const [error, setError] = useState('');
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  // Everywhere it could go: the other nodes of this cluster, then every other Proxmox server.
+  useEffect(() => {
+    (async () => {
+      const out = [];
+      try {
+        const mine = await pveOf(from.id).get('/nodes');
+        mine.filter((n) => n.node !== guest.node && n.status === 'online').forEach((n) => out.push({ key: `n:${n.node}`, label: `${n.node} (same cluster)`, server: from, node: n.node, remote: false }));
+      } catch {}
+      for (const s of servers.filter((x) => x.id !== from.id && !x.problem)) {
+        try {
+          const nodes = await pveOf(s.id).get('/nodes');
+          nodes.filter((n) => n.status === 'online').forEach((n) => out.push({ key: `s:${s.id}:${n.node}`, label: nodes.length > 1 ? `${s.name} · ${n.node}` : s.name, server: s, node: n.node, remote: true }));
+        } catch {}
+      }
+      if (!alive.current) return;
+      setPlaces(out);
+      setPlace(out[0] ? out[0].key : '');
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const dest = places && places.find((p) => p.key === place);
+
+  useEffect(() => {
+    if (!dest) return;
+    setInfo(null);
+    (async () => {
+      const api = pveOf(dest.server.id);
+      try {
+        const [stores, nets, res] = await Promise.all([
+          api.get(`/nodes/${dest.node}/storage`, { content: isVm ? 'images' : 'rootdir', enabled: 1 }),
+          api.get(`/nodes/${dest.node}/network`, { type: 'any_bridge' }).catch(() => []),
+          dest.remote ? api.get('/cluster/resources', { type: 'vm' }) : Promise.resolve([]),
+        ]);
+        if (!alive.current) return;
+        const taken = new Set(res.map((r) => String(r.vmid)));
+        let id = String(guest.vmid);
+        if (dest.remote && taken.has(id)) id = String(await api.get('/cluster/nextid'));
+        setInfo({ stores: stores.filter((x) => x.active !== 0), bridges: nets.map((b) => b.iface), taken });
+        setStorage((x) => (stores.some((y) => y.storage === x) ? x : stores[0] ? stores[0].storage : ''));
+        setBridge((x) => (nets.some((y) => y.iface === x) ? x : nets[0] ? nets[0].iface : ''));
+        setVmid(id);
+      } catch (e) {
+        if (alive.current) setError(e.message);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place]);
+
+  const clash = dest && dest.remote && info && info.taken.has(vmid.trim());
+  const start = async () => {
+    setPhase('starting');
+    setError('');
+    try {
+      const r = await transferAction('guest', dest.remote
+        ? { from: from.id, to: dest.server.id, node: guest.node, kind: guest.type, vmid: guest.vmid, targetNode: dest.node, targetStorage: storage, targetBridge: bridge, targetVmid: vmid.trim(), live: running && live, keep }
+        : { from: from.id, node: guest.node, kind: guest.type, vmid: guest.vmid, targetNode: dest.node, targetStorage: storage || undefined, live: running && (isVm ? live : true) });
+      if (!alive.current) return;
+      setTask(r);
+      setPhase(r.done ? 'done' : 'running');
+    } catch (e) {
+      if (!alive.current) return;
+      setError(e.message);
+      setPhase('form');
+    }
+  };
+
+  // Follow the migration task on the sending server.
+  useEffect(() => {
+    if (phase !== 'running' || !task || !task.upid) return undefined;
+    let stop = false;
+    const api = pveOf(task.server);
+    const tick = async () => {
+      try {
+        const [st, log] = await Promise.all([api.get(`/nodes/${task.node}/tasks/${encodeURIComponent(task.upid)}/status`), api.get(`/nodes/${task.node}/tasks/${encodeURIComponent(task.upid)}/log`, { limit: 2000 }).catch(() => [])]);
+        if (stop || !alive.current) return;
+        setLines(log.map((l) => l.t).filter(Boolean).slice(-8));
+        if (st.status === 'stopped') {
+          if (st.exitstatus === 'OK') return setPhase('done');
+          setError(st.exitstatus || 'Proxmox stopped the migration.');
+          return setPhase('failed');
+        }
+      } catch {}
+      if (!stop) setTimeout(tick, 2000);
+    };
+    tick();
+    return () => { stop = true; };
+  }, [phase, task]);
+
+  const kindWord = isVm ? 'virtual machine' : 'container';
+  return (
+    <>
+      <div className="dlg-body">
+        <h2>Move {name} to another Proxmox node</h2>
+        {phase === 'form' || phase === 'starting' ? (
+          places && places.length === 0 ? (
+            <div className="empty"><strong>Nowhere to move it to</strong>Add another Proxmox server under Servers, or another node to this cluster.</div>
+          ) : (
+            <>
+              <p className="muted" style={{ marginTop: 0 }}>Proxmox copies this {kindWord} and its disks to the other node and starts using it there.{dest && dest.remote ? ' Between two separate servers Proxmox still calls this experimental, so check the result before relying on it.' : ''}</p>
+              <div className="wiz-grid">
+                <F label="Move to">
+                  {places ? <Sel value={place} onChange={setPlace} options={places.map((p) => [p.key, p.label])} /> : <select disabled><option>Looking…</option></select>}
+                </F>
+                <F label="Put its disks on" help={dest && !dest.remote ? 'Leave as it is to keep the same storage name' : ''}>
+                  {info ? <Sel value={storage} onChange={setStorage} options={info.stores.map((x) => [x.storage, `${x.storage}${x.avail != null ? ` (${bytes(x.avail)} free)` : ''}`])} /> : <select disabled><option>Loading…</option></select>}
+                </F>
+                {dest && dest.remote && (
+                  <>
+                    <F label="Connect its network to" help="The network (bridge) on the other server">
+                      {info ? <Sel value={bridge} onChange={setBridge} options={info.bridges.map((b) => [b, b])} /> : <select disabled><option>Loading…</option></select>}
+                    </F>
+                    <F label="ID on the other server" help={clash ? 'That ID is already used there' : 'Usually the same ID'}>
+                      <Txt value={vmid} onChange={setVmid} />
+                    </F>
+                  </>
+                )}
+              </div>
+              {running && isVm && <Chk checked={live} onChange={setLive} label="Keep it running while it moves" help="A live migration: the machine carries on working and switches over at the end. Untick to have Proxmox refuse unless it is shut down first." />}
+              {running && !isVm && <div className="banner" style={{ marginTop: 12 }}>A running container cannot move live. It is shut down, moved, and started again on the other node, so expect a short interruption.</div>}
+              {dest && dest.remote && <Chk checked={keep} onChange={setKeep} label="Keep a copy on this server" help="Leaves the original here, stopped, instead of removing it once the move has succeeded." />}
+              {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
+            </>
+          )
+        ) : phase === 'running' ? (
+          <>
+            <p>Moving {name} to {dest.label}. You can close this window; Proxmox carries on, and the task shows under Activity.</p>
+            <pre className="task-tail">{lines.length ? lines.join('\n') : 'Starting…'}</pre>
+          </>
+        ) : phase === 'done' ? (
+          <div className="banner good"><strong>Moved.</strong> {name} is now on {dest.label}{keep ? ', and a stopped copy stays here' : ''}.</div>
+        ) : (
+          <>
+            <div className="banner bad"><strong>The move did not finish.</strong> {error}</div>
+            <pre className="task-tail">{lines.join('\n')}</pre>
+            <p className="muted">{name} is still on this server. Proxmox may have left it locked: if so, wait a moment and check Activity.</p>
+          </>
+        )}
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(phase === 'done')}>{phase === 'form' || phase === 'starting' ? 'Cancel' : 'Close'}</button>
+        {(phase === 'form' || phase === 'starting') && places && places.length > 0 && <button type="button" className="btn primary" disabled={phase === 'starting' || !dest || !info || !storage || (dest.remote && (!bridge || !/^\d+$/.test(vmid.trim()) || clash))} onClick={start}>{phase === 'starting' ? 'Starting…' : 'Move it'}</button>}
         {phase === 'failed' && <button type="button" className="btn primary" onClick={() => setPhase('form')}>Back</button>}
       </div>
     </>

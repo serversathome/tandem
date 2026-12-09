@@ -156,5 +156,46 @@ export function makeTransfer({ servers, demo }) {
     return { done: !running, job: running ? r.job : null, runOn: runner.spec.id, mode, target, snapshotTask: snapTask.id, replication: task.id, from: src.spec.name, to: dst.spec.name };
   }
 
-  return { dataset, backup };
+  // Move a virtual machine or container to another Proxmox node.
+  // Same server (a cluster): Proxmox's ordinary migration between its nodes.
+  // Another server: Proxmox's "remote migration", which the sending node performs by
+  // connecting to the other server's API. Tandem supplies that server's address, token and
+  // certificate fingerprint, since it already holds them. Proxmox marks this as experimental.
+  async function guest({ from, to, node, kind, vmid, targetNode, targetStorage, targetBridge, targetVmid, live, keep }) {
+    const word = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,60}$/;
+    if (!['qemu', 'lxc'].includes(kind) || !/^\d{1,9}$/.test(String(vmid)) || !word.test(String(node || ''))) throw new Error('That machine could not be identified.');
+    if (targetStorage && !word.test(targetStorage)) throw new Error('That storage name is not valid.');
+    if (targetBridge && !word.test(targetBridge)) throw new Error('That network name is not valid.');
+    if (targetNode && !word.test(targetNode)) throw new Error('That node name is not valid.');
+    if (demo) return { done: true, demo: true };
+    const src = servers.pick('pve', String(from || ''));
+    if (!src || !src.client || !from) throw new Error('That Proxmox server is not connected.');
+    const base = `/nodes/${node}/${kind}/${vmid}`;
+    if (!to || to === from) {
+      if (!targetNode || targetNode === node) throw new Error('Choose another node to move it to.');
+      const body = { target: targetNode };
+      if (targetStorage) body.targetstorage = targetStorage;
+      if (live) body[kind === 'qemu' ? 'online' : 'restart'] = 1;
+      const upid = await src.client.request('POST', `${base}/migrate`, body);
+      return { upid, node, server: from, how: 'cluster' };
+    }
+    const dst = servers.pick('pve', String(to));
+    if (!dst || !dst.client) throw new Error('The other Proxmox server is not connected.');
+    if (!targetStorage || !targetBridge) throw new Error('Choose where its disks and its network go on the other server.');
+    if (targetVmid != null && !/^\d{1,9}$/.test(String(targetVmid))) throw new Error('That ID is not valid.');
+    const dnode = targetNode || ((await dst.client.request('GET', '/nodes')).find((n) => n.status === 'online') || {}).node;
+    if (!dnode) throw new Error('No node of the other server is online.');
+    const certs = await dst.client.request('GET', `/nodes/${dnode}/certificates/info`);
+    const cert = certs.find((c) => c.filename === 'pveproxy-ssl.pem') || certs.find((c) => c.filename === 'pve-ssl.pem');
+    if (!cert || !cert.fingerprint) throw new Error('Could not read the other server\'s certificate.');
+    const u = new URL(dst.spec.url);
+    const endpoint = `apitoken=PVEAPIToken=${dst.spec.token},host=${u.hostname},port=${u.port || 8006},fingerprint=${cert.fingerprint}`;
+    const body = { 'target-endpoint': endpoint, 'target-storage': targetStorage, 'target-bridge': targetBridge, delete: keep ? 0 : 1 };
+    if (targetVmid != null) body['target-vmid'] = Number(targetVmid);
+    if (live) body[kind === 'qemu' ? 'online' : 'restart'] = 1;
+    const upid = await src.client.request('POST', `${base}/remote_migrate`, body);
+    return { upid, node, server: from, how: 'remote', targetNode: dnode };
+  }
+
+  return { dataset, backup, guest };
 }

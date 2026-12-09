@@ -267,6 +267,8 @@ export default function App() {
   const [err, setErr] = useState(null);
   const [hideUpdate, setHideUpdate] = useState(false);
   const [sel, setSel] = useState(() => ({ pve: localStorage.getItem('tandem-server-pve'), tn: localStorage.getItem('tandem-server-tn') }));
+  // The version this tab was loaded with. If the server reports another one later, the tab is out of date.
+  const firstVersion = React.useRef(null);
   const [last, setLast] = useState(() => ({ pve: localStorage.getItem('tandem-server-last-pve'), tn: localStorage.getItem('tandem-server-last-tn') }));
   const load = () =>
     getStatus().then(
@@ -279,13 +281,16 @@ export default function App() {
   useEffect(() => {
     load();
     // Re-check now and then so a long-open tab still learns about new versions.
-    const id = setInterval(() => !document.hidden && load(), 30 * 60 * 1000);
+    // Also how an open tab notices that Tandem itself was updated underneath it.
+    const id = setInterval(() => !document.hidden && load(), 60 * 1000);
     return () => clearInterval(id);
   }, []);
 
   if (err && !status) return <div className="main"><div className="error-box" style={{ whiteSpace: 'pre-wrap' }}>{err}</div></div>;
   if (!status) return <div className="main loading">Loading…</div>;
 
+  if (firstVersion.current == null) firstVersion.current = status.version;
+  const stale = firstVersion.current !== status.version;
   const list = status.servers || [];
   const of = (kind) => list.filter((x) => x.kind === kind);
   // "all" = the combined view. The pages that have no combined view keep showing the server last opened.
@@ -344,6 +349,7 @@ export default function App() {
     docker: { ...(status.docker || {}), configured: hasDocker },
     curPve,
     curTn,
+    stale,
     allPve: isAll('pve'),
     allTn: isAll('tn'),
     shown: { pve: shownOf('pve'), tn: shownOf('tn') },
@@ -443,6 +449,12 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
             {status.demo && (
               <div className="banner">
                 <strong>Demo mode.</strong> Everything on screen is sample data and nothing you do here touches a real server.{status.demoResetAt ? ` Try anything: the demo starts over at ${new Date(status.demoResetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}
+              </div>
+            )}
+            {status.stale && (
+              <div className="banner update">
+                <span><strong>Tandem was updated to {status.version}.</strong> This tab is still showing the old version, so new buttons and fixes are missing until you reload.</span>
+                <span className="page-actions"><button type="button" className="btn sm primary" onClick={() => window.location.reload()}>Reload now</button></span>
               </div>
             )}
             {status.update && status.update.available && !hideUpdate && (
