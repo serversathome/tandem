@@ -8,9 +8,11 @@ const ms = (secAgo) => ({ $date: Date.now() - secAgo * 1000 });
 const wobble = (base, spread) => Math.max(0.005, base + (Math.random() - 0.5) * spread);
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
-export function makeMock() {
-  const boot = now() - 19 * 86400;
-  const NODE = 'pve';
+// second: a differently named pair, so the demo can show two of each server.
+export function makeMock({ second = false } = {}) {
+  const boot = now() - (second ? 47 : 19) * 86400;
+  const NODE = second ? 'pve2' : 'pve';
+  const NAS_IP = second ? '192.168.1.30' : '192.168.1.20';
 
   /* ---------------- Proxmox ---------------- */
   const guest = (type, vmid, name, status, cores, memGb, diskGb, cpu, memUse, extra = {}) => ({
@@ -27,6 +29,10 @@ export function makeMock() {
     guest('lxc', 113, 'paperless', 'running', 2, 2, 20, 0.03, 0.47, { ostype: 'debian' }),
     guest('lxc', 114, 'test-box', 'stopped', 1, 1, 8, 0, 0, { ostype: 'ubuntu' }),
   ];
+  if (second) {
+    const names = ['opnsense', 'ubuntu-desktop', 'gitea', 'unifi', 'uptime-kuma', 'minecraft', 'vaultwarden', 'scratch'];
+    guests.forEach((g, k) => { g.name = names[k] || g.name; delete g.description; });
+  }
   const storages = [
     { storage: 'local', plugintype: 'dir', content: 'iso,vztmpl,backup', disk: 31 * GB, maxdisk: 94 * GB, shared: 0 },
     { storage: 'local-lvm', plugintype: 'lvmthin', content: 'images,rootdir', disk: 212 * GB, maxdisk: 320 * GB, shared: 0 },
@@ -146,7 +152,7 @@ export function makeMock() {
       return all;
     }
     if (key === 'GET /storage') {
-      return storages.map((s) => ({ storage: s.storage, type: s.plugintype, content: s.content, ...(s.plugintype === 'nfs' ? { server: '192.168.1.20', export: s.storage === 'nas-backups' ? '/mnt/tank/backups/proxmox' : '/mnt/fast/vm-nfs' } : {}) }));
+      return storages.map((s) => ({ storage: s.storage, type: s.plugintype, content: s.content, ...(s.plugintype === 'nfs' ? { server: NAS_IP, export: s.storage === 'nas-backups' ? '/mnt/tank/backups/proxmox' : '/mnt/fast/vm-nfs' } : {}) }));
     }
     if (key === 'GET /cluster/nextid') return Math.max(...guests.map((g) => g.vmid)) + 1;
     if (key === 'GET /cluster/tasks') return tasks.slice(0, 60).map(({ log, ...t }) => t);
@@ -809,7 +815,9 @@ export function makeMock() {
     tn: {
       call: async (method, params = []) => {
         if (!T[method]) throw fail(`demo: ${method} is not simulated`, 501);
-        const out = T[method](...params);
+        let out = T[method](...params);
+        // the second sample NAS has its own name and address
+        if (second && out && typeof out === 'object') out = JSON.parse(JSON.stringify(out).replaceAll('192.168.1.20', NAS_IP).replaceAll('"truenas"', '"truenas-backup"'));
         return delay(out === undefined ? null : out);
       },
     },

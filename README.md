@@ -43,6 +43,7 @@ More of the same idea:
   the old one), notes, protection and removal.
 - Tasks that ended with warnings say so, instead of looking like failures or successes.
 - TrueNAS release notes shown as readable text before you update, and a choice of update profile.
+- Several Proxmox and TrueNAS servers in one place, added from the web page with a guided setup. No keys in config files.
 - Right-click any row or card for a menu of what you can do with it.
 - Built-in explanations for beginners: a small ? or a dotted word explains terms like dataset, snapshot and scrub when you hover or tap. One switch hides them all.
 - Every table sorts by any column. Nothing scrolls sideways. Works on a phone.
@@ -64,32 +65,40 @@ services:
     container_name: tandem
     ports: ["3040:8080"]
     restart: unless-stopped
-    environment:
-      PROXMOX_URL: https://192.168.1.10:8006
-      PROXMOX_API_TOKEN: root@pam!tandem=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-      TRUENAS_URL: https://192.168.1.20
-      TRUENAS_API_KEY: 1-xxxxxxxxxxxxxxxxxxxxxxxx
-      TRUENAS_USERNAME: truenas_admin
-      # READ_ONLY: "true"       # look, do not touch
-      # ENABLE_SHELL: "true"    # terminals and VM screens in the browser (read Security first)
+    volumes:
+      - tandem-data:/data       # remembers the servers you add
+    # environment:
+    #   READ_ONLY: "true"       # look, do not touch
+    #   ENABLE_SHELL: "true"    # terminals and VM screens in the browser (read Security first)
+
+volumes:
+  tandem-data:
 ```
 
-Then open `http://<docker-host-ip>:3040`. Either server is optional; configure one and only
-its pages appear. Just want to look first? Set `DEMO_MODE: "true"` and nothing else.
+Then open `http://<docker-host-ip>:3040`. Tandem greets you with **Add a Proxmox server** and
+**Add a TrueNAS server**: each walks you through creating a key on that server, tests the
+connection, and saves it. There is nothing to put in the compose file.
+
+Add as many servers of each kind as you have. The Overview shows them all side by side, the
+sidebar switches between them, and the dependency view works across every pair. A Proxmox
+cluster is added once, by the address of any node.
+
+Just want to look first? Try the [live demo](https://tandem.serversatho.me), or set
+`DEMO_MODE: "true"`.
 
 A fuller example, including the Docker socket for the Apps page, is in [`compose.yaml`](compose.yaml).
 
-### Getting the keys
+### About the keys
 
-- **Proxmox**: Datacenter, Permissions, API Tokens, Add. For full control pick user
-  `root@pam` and untick "Privilege Separation". Copy the token as `user@realm!name=secret`.
+- **Proxmox**: a token for `root@pam` with "Privilege Separation" unticked gives full control.
   A token with fewer rights works too; Tandem simply cannot do (or sometimes see) what the
   token is not allowed to. Proxmox hides backups from tokens without backup rights, and Tandem
   tells you when that is the case.
-- **TrueNAS**: Credentials, Users, pick an admin user, API Keys, Add. Put that user's name in
-  `TRUENAS_USERNAME`. `TRUENAS_URL` **must be https**: TrueNAS revokes any key it sees
-  over plain http. Disk health and self-tests need that user to be root or to have
+- **TrueNAS**: the address **must be https**, because TrueNAS revokes any key it sees over
+  plain http. Disk health and self-tests need the key's user to be root or to have
   passwordless sudo.
+- **Where they are kept**: in `/data/servers.json` inside the volume, readable only by Tandem.
+  Keys are never sent back to a browser. Back up or protect that volume like a password file.
 
 ## Updating
 
@@ -104,8 +113,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.4.0` | Exactly that release. Never changes |
-| `0.4` | The newest `0.4.x` release |
+| `0.5.0` | Exactly that release. Never changes |
+| `0.5` | The newest `0.5.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.
@@ -145,9 +154,7 @@ on purpose.
 
 | Variable | Meaning |
 |---|---|
-| `PROXMOX_URL`, `PROXMOX_API_TOKEN` | Proxmox address (with `:8006`) and API token |
-| `TRUENAS_URL`, `TRUENAS_API_KEY` | TrueNAS https address and API key |
-| `TRUENAS_USERNAME` | User the key belongs to. Optional through TrueNAS 27, needed from 28 |
+| `DATA_DIR` | Where the server list is kept inside the container (default `/data`). Mount a volume there |
 | `DOCKER_HOST` | Where the Docker engine is. Empty = use `/var/run/docker.sock` if it is mounted. Also accepts `tcp://host:2375` (for a socket proxy) |
 | `DOCKER_ENABLED` | `false` = ignore Docker even if the socket is mounted |
 | `DEMO_MODE` | `true` = sample data only |
@@ -155,13 +162,12 @@ on purpose.
 | `ENABLE_SHELL` | `true` = allow terminals from the browser: TrueNAS host, any Docker container, Proxmox host and containers. Off by default; see Security |
 | `READ_ONLY` | `true` = every change is refused by the server, not just hidden |
 | `ALLOWED_HOSTS` | Hostnames Tandem may be reached by (comma separated). Needed behind a reverse proxy |
-| `PROXMOX_VERIFY_TLS`, `TRUENAS_VERIFY_TLS` | `true` = require a trusted certificate (default `false`, for self-signed) |
 | `COMMUNITY_SCRIPTS` | `false` = hide the script library and never contact GitHub or community-scripts.org for it |
 | `SCRIPT_ICONS` | `false` = no app icons in the script library (they are fetched by the server from the selfh.st icon collection) |
 | `UPDATE_CHECK` | `false` = never ask GitHub whether a newer Tandem exists (default: checks every 12 hours, sends nothing about you) |
 | `PORT` | Port inside the container (default 8080) |
 
-Every secret also accepts a `_FILE` form (`TRUENAS_API_KEY_FILE=/run/secrets/...`).
+Servers, their keys and whether to check their certificates are set in the web interface under **Servers**, not here.
 
 
 ## Security: read this
@@ -170,6 +176,9 @@ Every secret also accepts a `_FILE` form (`TRUENAS_API_KEY_FILE=/run/secrets/...
 which with root-level keys is everything. Run it only on a network you trust, never publish
 its port to the internet, and if you reach it through a reverse proxy put authentication in
 front (Authelia, Authentik, Cloudflare Access, basic auth).
+
+That includes the **Servers** page: anyone who can reach Tandem can add, change or remove
+servers, though never read a saved key back.
 
 What Tandem does do:
 - The keys stay in the server process and are never sent to the browser.

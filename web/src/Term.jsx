@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { serverOf } from './api.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -22,7 +23,8 @@ export default function Term({ params }) {
     term.loadAddon(fit);
     term.open(box.current);
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${proto}://${window.location.host}/api/shell?${new URLSearchParams(params)}`);
+    const server = params.target === 'pve' || params.target === 'tn' ? serverOf(params.target) : null;
+    const ws = new WebSocket(`${proto}://${window.location.host}/api/shell?${new URLSearchParams(server ? { ...params, server } : params)}`);
     ws.binaryType = 'arraybuffer';
     const enc = new TextEncoder();
     const sendSize = () => {

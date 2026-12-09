@@ -9,16 +9,33 @@ async function call(body) {
   return j.data;
 }
 
-// Proxmox VE REST API (paths are relative to /api2/json).
+// Which Proxmox and which TrueNAS the pages are looking at right now. The app
+// shell sets these from the sidebar; pages just call pve.get(...) and tn(...).
+const current = { pve: null, tn: null };
+export const setServer = (kind, id) => { current[kind] = id || null; };
+export const serverOf = (kind) => current[kind];
+let everyServer = [];
+export const setAllServers = (list) => { everyServer = list || []; };
+export const allServers = (kind) => everyServer.filter((x) => !kind || x.kind === kind);
+
+// Proxmox VE REST API (paths are relative to /api2/json), for one named server.
+export const pveOf = (server) => ({
+  get: (path, params) => call({ target: 'pve', server, method: 'GET', path, body: params }),
+  post: (path, body) => call({ target: 'pve', server, method: 'POST', path, body }),
+  put: (path, body) => call({ target: 'pve', server, method: 'PUT', path, body }),
+  del: (path, params) => call({ target: 'pve', server, method: 'DELETE', path, body: params }),
+});
+// ...and for whichever one is selected.
 export const pve = {
-  get: (path, params) => call({ target: 'pve', method: 'GET', path, body: params }),
-  post: (path, body) => call({ target: 'pve', method: 'POST', path, body }),
-  put: (path, body) => call({ target: 'pve', method: 'PUT', path, body }),
-  del: (path, params) => call({ target: 'pve', method: 'DELETE', path, body: params }),
+  get: (...a) => pveOf(current.pve).get(...a),
+  post: (...a) => pveOf(current.pve).post(...a),
+  put: (...a) => pveOf(current.pve).put(...a),
+  del: (...a) => pveOf(current.pve).del(...a),
 };
 
 // TrueNAS middleware method call, e.g. tn('pool.query').
-export const tn = (method, ...params) => call({ target: 'tn', method, params });
+export const tnOf = (server) => (method, ...params) => call({ target: 'tn', server, method, params });
+export const tn = (method, ...params) => tnOf(current.tn)(method, ...params);
 
 // Docker engine operation, e.g. docker('list') or docker('restart', { id }).
 export const docker = (op, args) => call({ target: 'docker', op, args });
@@ -30,4 +47,16 @@ export async function getStatus() {
   const r = await fetch('/api/status');
   if (!r.ok) throw new Error(await r.text());
   return r.json();
+}
+
+// Add, test, change or remove a server. action: 'test' | 'add' | 'update' | 'remove'.
+export async function serverAction(action, server, id) {
+  const r = await fetch('/api/servers', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-tandem': '1' },
+    body: JSON.stringify({ action, server, id }),
+  });
+  const j = await r.json().catch(() => ({ error: r.statusText || 'Request failed' }));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j.data;
 }

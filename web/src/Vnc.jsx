@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import RFB from '@novnc/novnc/core/rfb.js';
-import { pve } from './api.js';
+import { pve, serverOf } from './api.js';
 
 /* The screen of a Proxmox virtual machine, inside Tandem. The browser asks Proxmox (through
    Tandem) for a one-time screen ticket, then talks the VNC protocol over a websocket that
@@ -17,7 +17,7 @@ export default function Vnc({ node, kind = 'qemu', vmid }) {
         const t = await pve.post(`/nodes/${node}/${kind}/${vmid}/vncproxy`, { websocket: 1 });
         if (dead) return;
         const enc = encodeURIComponent;
-        const url = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/api/vnc?node=${enc(node)}&kind=${enc(kind)}&vmid=${enc(vmid)}&port=${enc(t.port)}&ticket=${enc(t.ticket)}`;
+        const url = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/api/vnc?node=${enc(node)}&kind=${enc(kind)}&vmid=${enc(vmid)}&port=${enc(t.port)}&ticket=${enc(t.ticket)}&server=${enc(serverOf('pve') || '')}`;
         const rfb = new RFB(box.current, url, { credentials: { password: t.ticket } });
         rfbRef.current = rfb;
         rfb.scaleViewport = true;

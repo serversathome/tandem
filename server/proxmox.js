@@ -50,7 +50,7 @@ export function makeProxmox({ url, token, verifyTls }) {
             if (json && json.errors) {
               msg += ': ' + Object.entries(json.errors).map(([k, v]) => `${k}: ${String(v).trim()}`).join('; ');
             }
-            if (res.statusCode === 401) msg = 'Proxmox rejected the API token (401). Check PROXMOX_API_TOKEN.';
+            if (res.statusCode === 401) msg = 'Proxmox rejected the API token (401). Check that the token was copied completely and has not expired.';
             const err = new Error(msg);
             err.status = res.statusCode;
             reject(err);

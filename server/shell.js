@@ -208,10 +208,18 @@ function demoShell(ws, what, run) {
 let openShells = 0;
 export const shellSessions = () => openShells;
 
-export function attachShell(server, { config, pve, tn, dockerTarget, hostAllowed, audit, community }) {
+export function attachShell(server, { config: baseConfig, servers, dockerTarget, hostAllowed, audit, community }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     const u = new URL(req.url, 'http://x');
+    // Which server this terminal or screen is for. The rest of this handler
+    // sees it the way it always has: one Proxmox, one TrueNAS.
+    const sid = u.searchParams.get('server') || '';
+    const pveHit = servers.pick('pve', u.searchParams.get('target') === 'tn' ? '' : sid);
+    const tnHit = servers.pick('tn', u.searchParams.get('target') === 'tn' ? sid : '');
+    const pve = pveHit && pveHit.client;
+    const tn = tnHit && tnHit.client;
+    const config = { ...baseConfig, proxmox: pveHit ? pveHit.spec : {}, truenas: tnHit ? tnHit.spec : {} };
     const refuse = (code, text) => { socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
     if (u.pathname !== '/api/shell' && u.pathname !== '/api/vnc') return refuse(404, 'Not Found');
     if (!hostAllowed(req)) return refuse(403, 'Forbidden');

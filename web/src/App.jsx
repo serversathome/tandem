@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getStatus } from './api.js';
+import { getStatus, setAllServers, setServer } from './api.js';
 import { useHashRoute } from './hooks.js';
 import { UIProvider, helpOn, setHelp, useUI } from './ui.jsx';
 import { StatusCtx } from './ctx.js';
@@ -9,6 +9,7 @@ import * as T from './pages/tn.jsx';
 import { DockerApps } from './pages/docker.jsx';
 import { Cron, Network } from './pages/tn2.jsx';
 import { Scripts } from './pages/scripts.jsx';
+import { Servers } from './pages/servers.jsx';
 import { BottomChrome, Ico, Mark, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PVE_NAV = [
@@ -68,6 +69,7 @@ function resolve(route) {
     if (b === 'system') return <T.System />;
   }
   if (a === 'docker') return <DockerApps scope="" />;
+  if (a === 'servers') return <Servers add={b === 'add' ? rest[0] : null} />;
   return (
     <div className="empty">
       <strong>Page not found</strong>
@@ -205,7 +207,7 @@ const hostOf = (url) => {
   }
 };
 
-function NavGroup({ cls, title, sub, items, route }) {
+function NavGroup({ cls, title, sub, items, route, choices, chosen, onChoose }) {
   return (
     <div className={`nav-group ${cls}`}>
       <a className={`nav-head ${items.some(([href]) => navOn(href, route)) ? 'on' : ''}`} href={`#${items[0][0]}`} title={title}>
@@ -215,6 +217,11 @@ function NavGroup({ cls, title, sub, items, route }) {
           {sub && <i>{sub}</i>}
         </span>
       </a>
+      {choices && choices.length > 1 && (
+        <select className="server-pick" value={chosen} onChange={(e) => onChoose(e.target.value)} aria-label={`Which ${title} server`} title={`Switch to another ${title} server`}>
+          {choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      )}
       <nav className="nav">
         {items.map(([href, label, icon]) => (
           <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''} title={label}>
@@ -232,15 +239,16 @@ export default function App() {
   const [status, setStatus] = useState(null);
   const [err, setErr] = useState(null);
   const [hideUpdate, setHideUpdate] = useState(false);
+  const [sel, setSel] = useState(() => ({ pve: localStorage.getItem('tandem-server-pve'), tn: localStorage.getItem('tandem-server-tn') }));
+  const load = () =>
+    getStatus().then(
+      (st) => {
+        setStatus(st);
+        if (st.update && st.update.latest && localStorage.getItem('tandem-hide-update') === st.update.latest) setHideUpdate(true);
+      },
+      (e) => setErr((old) => old || e.message)
+    );
   useEffect(() => {
-    const load = () =>
-      getStatus().then(
-        (st) => {
-          setStatus(st);
-          if (st.update && st.update.latest && localStorage.getItem('tandem-hide-update') === st.update.latest) setHideUpdate(true);
-        },
-        (e) => setErr((old) => old || e.message)
-      );
     load();
     // Re-check now and then so a long-open tab still learns about new versions.
     const id = setInterval(() => !document.hidden && load(), 30 * 60 * 1000);
@@ -250,16 +258,46 @@ export default function App() {
   if (err && !status) return <div className="main"><div className="error-box" style={{ whiteSpace: 'pre-wrap' }}>{err}</div></div>;
   if (!status) return <div className="main loading">Loading…</div>;
 
-  const hasPve = status.proxmox.configured;
-  const hasTn = status.truenas.configured;
-  const hasDocker = status.docker && status.docker.configured;
+  const list = status.servers || [];
+  const of = (kind) => list.filter((x) => x.kind === kind);
+  const chosen = (kind) => of(kind).find((x) => x.id === sel[kind]) || of(kind)[0] || null;
+  const curPve = chosen('pve');
+  const curTn = chosen('tn');
+  // Tell the API helper which servers the pages are looking at (before they render).
+  setAllServers(list);
+  setServer('pve', curPve && curPve.id);
+  setServer('tn', curTn && curTn.id);
+  const select = (kind, id) => {
+    localStorage.setItem(`tandem-server-${kind}`, id);
+    setSel((o) => (o[kind] === id ? o : { ...o, [kind]: id }));
+    setServer(kind, id);
+  };
+  // The TrueNAS that Tandem runs on (its Docker containers are the ones the socket shows).
+  const dockerOn = status.docker && status.docker.configured;
+  const dockerServer = dockerOn ? (of('tn').find((x) => x.docker) || (of('tn').length === 1 ? of('tn')[0] : null) || {}).id || null : null;
+  const hasPve = !!curPve;
+  const hasTn = !!curTn;
+  const hasDocker = !!dockerOn && (!curTn || dockerServer === curTn.id);
   const tnNav = TN_NAV;
   const blocked = (route.startsWith('/pve') && !hasPve) || (route.startsWith('/tn') && !hasTn && !((route === '/tn/docker' || route === '/tn/apps') && hasDocker));
+  // Pages read the selected pair through the same fields they always have.
+  const view = {
+    ...status,
+    proxmox: { configured: hasPve && !curPve.problem, url: curPve ? curPve.url : '', problem: curPve ? curPve.problem : null, name: curPve ? curPve.name : '' },
+    truenas: { configured: hasTn && !curTn.problem, url: curTn ? curTn.url : '', problem: curTn ? curTn.problem : null, name: curTn ? curTn.name : '' },
+    dockerRaw: status.docker,
+    docker: { ...(status.docker || {}), configured: hasDocker },
+    dockerServer,
+    curPve,
+    curTn,
+    select,
+    refresh: load,
+  };
 
   return (
-    <StatusCtx.Provider value={status}>
+    <StatusCtx.Provider value={view}>
       <UIProvider>
-        <Frame status={status} route={route} hasPve={hasPve} hasTn={hasTn} hasDocker={hasDocker} tnNav={tnNav} blocked={blocked} hideUpdate={hideUpdate} setHideUpdate={setHideUpdate} />
+        <Frame status={view} route={route} hasPve={hasPve} hasTn={hasTn} hasDocker={hasDocker} tnNav={tnNav} blocked={blocked} hideUpdate={hideUpdate} setHideUpdate={setHideUpdate} />
       </UIProvider>
     </StatusCtx.Provider>
   );
@@ -276,7 +314,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
     hasTn && { prefix: '/tn', title: 'TrueNAS', items: tnNav },
   ].filter(Boolean);
   const hit = [...PVE_NAV, ...TN_NAV].find(([href]) => navOn(href, route));
-  const title = route === '/' ? 'Overview' : hit ? hit[1] : 'Tandem';
+  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : hit ? hit[1] : 'Tandem';
   const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
   useEffect(() => {
     const m = document.querySelector('.main');
@@ -301,9 +339,13 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <span className="nav-ico"><Ico name="overview" /></span>
                 <span className="nav-lbl">Overview</span>
               </a>
+              <a href="#/servers" className={route.startsWith('/servers') ? 'on' : ''} title="Servers">
+                <span className="nav-ico"><Ico name="node" /></span>
+                <span className="nav-lbl">Servers</span>
+              </a>
             </nav>
-            {hasPve && <NavGroup cls="pve" title="Proxmox" sub={hostOf(status.proxmox.url)} items={PVE_NAV} route={route} />}
-            {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={hostOf(status.truenas.url)} items={tnNav} route={route} />}
+            {hasPve && <NavGroup cls="pve" title="Proxmox" sub={status.proxmox.name || hostOf(status.proxmox.url)} items={PVE_NAV} route={route} choices={status.servers.filter((x) => x.kind === 'pve')} chosen={status.curPve.id} onChoose={(id) => status.select('pve', id)} />}
+            {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={status.truenas.name || hostOf(status.truenas.url)} items={tnNav} route={route} choices={status.servers.filter((x) => x.kind === 'tn')} chosen={status.curTn.id} onChoose={(id) => status.select('tn', id)} />}
             {!hasTn && hasDocker && <NavGroup cls="tn" title="Docker" items={[['/docker', 'Apps']]} route={route} />}
             <div className="rail-foot">
               <ThemeButton />
@@ -318,7 +360,16 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
           </aside>
           {sideGroup && (
             <aside className="u-side" aria-label={`${sideGroup.title} pages`}>
-              <div className="u-side-head">{sideGroup.title}<i>{hostOf(sideGroup.prefix === '/pve' ? status.proxmox.url : status.truenas.url)}</i></div>
+              <div className="u-side-head">{sideGroup.title}<i>{sideGroup.prefix === '/pve' ? status.proxmox.name : status.truenas.name}</i></div>
+              {(() => {
+                const kind = sideGroup.prefix === '/pve' ? 'pve' : 'tn';
+                const all = status.servers.filter((x) => x.kind === kind);
+                return all.length > 1 ? (
+                  <select className="server-pick" value={(kind === 'pve' ? status.curPve : status.curTn).id} onChange={(e) => status.select(kind, e.target.value)} aria-label="Which server">
+                    {all.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                ) : null;
+              })()}
               {sideGroup.items.map(([href, label, icon]) => (
                 <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''}>
                   <Ico name={icon} size={16} />
@@ -349,16 +400,16 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <strong>Read-only mode.</strong> You can look at everything, but actions are switched off (READ_ONLY=true).
               </div>
             )}
-            {status.proxmox.problem && <div className="banner bad"><strong>Proxmox:</strong> {status.proxmox.problem}</div>}
+            {route.startsWith('/pve') && status.proxmox.problem && <div className="banner bad"><strong>{status.proxmox.name}:</strong> {status.proxmox.problem}</div>}
             {status.docker && status.docker.problem && <div className="banner bad"><strong>Docker:</strong> {status.docker.problem}</div>}
-            {status.truenas.problem && <div className="banner bad"><strong>TrueNAS:</strong> {status.truenas.problem}</div>}
+            {route.startsWith('/tn') && status.truenas.problem && <div className="banner bad"><strong>{status.truenas.name}:</strong> {status.truenas.problem}</div>}
             {blocked ? (
               <div className="empty">
-                <strong>This server is not connected</strong>
-                Add its URL and API key to the container's environment variables, then restart Tandem.
+                <strong>No server of this kind yet</strong>
+                <a href="#/servers">Add one under Servers.</a>
               </div>
             ) : (
-              <React.Fragment key={route}>{resolve(route)}</React.Fragment>
+              <React.Fragment key={`${route}|${status.curPve ? status.curPve.id : ''}|${status.curTn ? status.curTn.id : ''}`}>{resolve(route)}</React.Fragment>
             )}
           </main>
         </div>

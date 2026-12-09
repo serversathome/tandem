@@ -18,7 +18,10 @@ LABEL org.opencontainers.image.title="Tandem" \
       org.opencontainers.image.description="One friendly web interface for Proxmox VE and TrueNAS" \
       org.opencontainers.image.source="https://github.com/serversathome/tandem" \
       org.opencontainers.image.licenses="MIT"
-ENV NODE_ENV=production PORT=8080
+ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
+# The list of servers you add is kept here. Mount a volume on it.
+RUN mkdir -p /data && chown node:node /data
+VOLUME /data
 WORKDIR /app/server
 COPY --from=deps /deps/node_modules ./node_modules
 COPY server/ ./

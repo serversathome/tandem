@@ -4,8 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
-import { makeProxmox } from './proxmox.js';
-import { makeTrueNAS } from './truenas.js';
+import { makeServers } from './servers.js';
 import { makeMock } from './mock.js';
 import { dockerTarget, makeDocker } from './docker.js';
 import { makeVersionCheck } from './version.js';
@@ -13,53 +12,32 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
 const community = config.demo ? makeDemoCommunity() : makeCommunity({ enabled: config.communityScripts });
-const problems = { proxmox: null, truenas: null, docker: null };
-let pve = null;
-let tn = null;
+const problems = { docker: null };
 let docker = null;
 let dockerSock = null;
+let mock = null;
 
 if (config.demo) {
-  const mock = makeMock();
-  pve = mock.pve;
-  tn = mock.tn;
+  mock = makeMock();
   docker = mock.docker;
-} else {
-  if (config.proxmox.url && config.proxmox.token) {
-    try {
-      pve = makeProxmox(config.proxmox);
-    } catch (e) {
-      problems.proxmox = e.message;
+} else if (config.docker.enabled) {
+  try {
+    const target = dockerTarget(config.docker.host);
+    if (target) {
+      docker = makeDocker(target);
+      dockerSock = target;
     }
-  } else if (config.proxmox.url || config.proxmox.token) {
-    problems.proxmox = 'Set both PROXMOX_URL and PROXMOX_API_TOKEN.';
-  }
-  if (config.truenas.url && config.truenas.apiKey) {
-    try {
-      tn = makeTrueNAS(config.truenas);
-    } catch (e) {
-      problems.truenas = e.message;
-    }
-  } else if (config.truenas.url || config.truenas.apiKey) {
-    problems.truenas = 'Set both TRUENAS_URL and TRUENAS_API_KEY.';
-  }
-  if (config.docker.enabled) {
-    try {
-      const target = dockerTarget(config.docker.host);
-      if (target) {
-        docker = makeDocker(target);
-        dockerSock = target;
-      }
-    } catch (e) {
-      problems.docker = 'DOCKER_HOST is not valid: ' + e.message;
-    }
+  } catch (e) {
+    problems.docker = 'DOCKER_HOST is not valid: ' + e.message;
   }
 }
+// Every Proxmox and TrueNAS that Tandem manages. Added in the web interface.
+const servers = makeServers({ dataDir: config.dataDir, demo: config.demo, mock, mock2: config.demo ? makeMock({ second: true }) : null });
 
 // TrueNAS methods that only read. Used when READ_ONLY=true.
 const TN_READ = /(^tandem\.(?!smarttest))|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions|listdir|stat|getacl|attachments)$)|(_choices$)/;
@@ -162,7 +140,10 @@ async function handleCall(req, res) {
   }
   try {
     if (body.target === 'pve') {
-      if (!pve) return send(res, 503, { error: problems.proxmox || 'Proxmox is not configured.' });
+      const hit = servers.pick('pve', body.server);
+      if (!hit || !hit.client) return send(res, 503, { error: (hit && hit.problem) || 'That Proxmox server is not connected. Add it under Servers.' });
+      const pve = hit.client;
+      const where = `proxmox ${hit.spec.name}`;
       const method = String(body.method || 'GET').toUpperCase();
       const p = String(body.path || '');
       if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) return send(res, 400, { error: 'Bad method' });
@@ -171,15 +152,18 @@ async function handleCall(req, res) {
       if (method === 'GET') return send(res, 200, { data: await pve.request(method, p, body.body || null) });
       try {
         const data = await pve.request(method, p, body.body || null);
-        audit(req, 'proxmox', `${method} ${p}`, 'ok');
+        audit(req, where, `${method} ${p}`, 'ok');
         return send(res, 200, { data });
       } catch (e) {
-        audit(req, 'proxmox', `${method} ${p}`, 'failed: ' + e.message);
+        audit(req, where, `${method} ${p}`, 'failed: ' + e.message);
         throw e;
       }
     }
     if (body.target === 'tn') {
-      if (!tn) return send(res, 503, { error: problems.truenas || 'TrueNAS is not configured.' });
+      const hit = servers.pick('tn', body.server);
+      if (!hit || !hit.client) return send(res, 503, { error: (hit && hit.problem) || 'That TrueNAS is not connected. Add it under Servers.' });
+      const tn = hit.client;
+      const where = `truenas ${hit.spec.name}`;
       const method = String(body.method || '');
       if (!/^[a-z0-9_.]+$/i.test(method)) return send(res, 400, { error: 'Bad method' });
       if (/^auth\.|^api_key\.|^core\.resize_shell/.test(method)) return send(res, 403, { error: 'That method is not available through Tandem.' });
@@ -188,10 +172,10 @@ async function handleCall(req, res) {
       if (TN_READ.test(method)) return send(res, 200, { data: scrub(method, await tn.call(method, params)) });
       try {
         const data = await tn.call(method, params);
-        audit(req, 'truenas', method, 'ok');
+        audit(req, where, method, 'ok');
         return send(res, 200, { data });
       } catch (e) {
-        audit(req, 'truenas', method, 'failed: ' + e.message);
+        audit(req, where, method, 'failed: ' + e.message);
         throw e;
       }
     }
@@ -219,6 +203,31 @@ async function handleCall(req, res) {
     return send(res, 400, { error: 'Unknown target' });
   } catch (e) {
     return send(res, e.status && e.status >= 400 && e.status < 500 ? e.status : 502, { error: e.message || 'Request failed' });
+  }
+}
+
+// Add, test, change and remove servers. Secrets go in and never come back out.
+async function handleServers(req, res) {
+  if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
+    return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  }
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+  const action = String(body.action || '');
+  if (!['test', 'add', 'update', 'remove'].includes(action)) return send(res, 400, { error: 'Unknown action' });
+  if (config.readOnly && action !== 'test') return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  const input = body.server && typeof body.server === 'object' ? body.server : {};
+  try {
+    const data = action === 'remove' ? servers.remove(String(body.id || '')) : await servers[action](input);
+    if (action !== 'test') audit(req, 'servers', `${action} ${input.name || input.url || body.id || ''}`.trim(), 'ok');
+    return send(res, 200, { data });
+  } catch (e) {
+    if (action !== 'test') audit(req, 'servers', action, 'failed: ' + e.message);
+    return send(res, 422, { error: e.message || 'That did not work' });
   }
 }
 
@@ -273,9 +282,8 @@ const server = http.createServer((req, res) => {
       readOnly: config.readOnly,
       sessions: shellSessions(),
       shell: (config.shell || config.demo) && !config.readOnly,
-      proxmox: { configured: !!pve, problem: problems.proxmox, url: config.demo ? 'https://pve.demo:8006' : config.proxmox.url },
+      servers: servers.list(),
       docker: { configured: !!docker, problem: problems.docker },
-      truenas: { configured: !!tn, problem: problems.truenas, url: config.demo ? 'https://nas.demo' : config.truenas.url },
     });
   }
   if (pathname === '/api/icon' && req.method === 'GET') {
@@ -287,18 +295,19 @@ const server = http.createServer((req, res) => {
       .catch(() => send(res, 404, { error: 'No icon' }));
   }
   if (pathname === '/api/call' && req.method === 'POST') return handleCall(req, res);
+  if (pathname === '/api/servers' && req.method === 'POST') return handleServers(req, res);
   if (pathname.startsWith('/api/')) return send(res, 404, { error: 'Not found' });
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
   serveStatic(req, res, pathname);
 });
 
-attachShell(server, { config: { ...config, shell: config.shell || config.demo }, pve, tn, dockerTarget: dockerSock, hostAllowed, audit, community });
+attachShell(server, { config: { ...config, shell: config.shell || config.demo }, servers, dockerTarget: dockerSock, hostAllowed, audit, community });
 
 server.listen(config.port, () => {
   console.log(`Tandem ${VERSION} listening on :${config.port}${config.demo ? ' (DEMO MODE, fake data)' : ''}${config.readOnly ? ' (read-only)' : ''}${config.shell && !config.readOnly ? ' (shells ENABLED)' : ''}`);
   if (!config.demo) {
-    console.log(`  Proxmox: ${pve ? config.proxmox.url : problems.proxmox || 'not configured'}`);
-    console.log(`  TrueNAS: ${tn ? config.truenas.url : problems.truenas || 'not configured'}`);
+    const all = servers.list();
+    console.log(all.length ? `  Servers: ${all.map((x) => `${x.name} (${x.kind === 'pve' ? 'Proxmox' : 'TrueNAS'}, ${x.url})`).join(', ')}` : '  No servers yet: open Tandem in a browser to add your first one.');
     console.log(`  Docker:  ${docker ? config.docker.host || '/var/run/docker.sock' : problems.docker || 'not connected (no socket mounted)'}`);
   }
 });

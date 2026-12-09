@@ -1,14 +1,25 @@
-import { pve, tn } from './api.js';
+import { allServers, pveOf, tn as tnNow, tnOf } from './api.js';
 
 // Cross-system awareness: which Proxmox storages live on this TrueNAS, and
 // which virtual machines and containers keep their disks there. Matching is
 // by address: the TrueNAS URL's host plus every address on its interfaces.
-export async function nasDependents(truenasUrl) {
+// Looks at every Proxmox server Tandem knows. tnId names the TrueNAS to ask
+// (default: the one selected in the sidebar).
+export async function nasDependents(truenasUrl, tnId) {
+  const tn = tnId ? tnOf(tnId) : tnNow;
+  const hosts = allServers('pve');
+  const ifaces = await tn('interface.query').catch(() => []);
+  const per = await Promise.all(hosts.map((h) => dependentsOn(truenasUrl, ifaces, pveOf(h.id), hosts.length > 1 ? h.name : '').catch(() => [])));
+  return per.flat();
+}
+
+async function dependentsOn(truenasUrl, ifaces, pve, hostName) {
+
   let host = '';
   try {
     host = new URL(truenasUrl).hostname;
   } catch {}
-  const [stores, ifaces, res] = await Promise.all([pve.get('/storage'), tn('interface.query').catch(() => []), pve.get('/cluster/resources')]);
+  const [stores, res] = await Promise.all([pve.get('/storage'), pve.get('/cluster/resources')]);
   const addrs = new Set([host]);
   for (const i of ifaces || []) {
     for (const a of [...(i.aliases || []), ...((i.state && i.state.aliases) || [])]) if (a && a.address) addrs.add(a.address);
@@ -25,6 +36,7 @@ export async function nasDependents(truenasUrl) {
       }
       return {
         storage: s.storage,
+        host: hostName,
         type: s.type,
         source: s.export || s.share || s.datastore || s.target || '',
         holds: String(s.content || '').split(',').filter(Boolean),

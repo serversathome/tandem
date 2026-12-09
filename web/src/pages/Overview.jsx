@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { docker, pve, tn } from '../api.js';
+import { docker, pveOf, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct } from '../format.js';
@@ -32,7 +32,8 @@ function Attention({ items, allClear }) {
   );
 }
 
-function ProxmoxHost() {
+function ProxmoxHost({ server }) {
+  const pve = pveOf(server.id);
   const st = useLive(async () => {
     const [res, tasks] = await Promise.all([pve.get('/cluster/resources'), pve.get('/cluster/tasks').catch(() => [])]);
     const nodes = res.filter((r) => r.type === 'node');
@@ -121,7 +122,8 @@ function ProxmoxHost() {
   );
 }
 
-function TrueNASHost() {
+function TrueNASHost({ server, useDocker }) {
+  const tn = tnOf(server.id);
   const st = useLive(async () => {
     const [info, pools, alerts, rt, apps, hist] = await Promise.all([
       tn('system.info'),
@@ -132,7 +134,7 @@ function TrueNASHost() {
       tn('tandem.history').catch(() => []),
     ]);
     // With the Docker socket connected, count every running container, not only catalog apps.
-    const info2 = await docker('info').catch(() => null);
+    const info2 = useDocker ? await docker('info').catch(() => null) : null;
     return { info, pools, alerts, rt, apps, hist: hist || [], containers: info2 ? info2.running : null };
   }, [], 6000);
   const d = st.data;
@@ -207,16 +209,18 @@ function TrueNASHost() {
 
 const HOLDS = { images: 'VM disks', rootdir: 'container disks', backup: 'backups', iso: 'install images', vztmpl: 'templates', snippets: 'snippets', import: 'imports' };
 
-function Dependencies({ url }) {
-  const st = useLive(() => nasDependents(url), [url], 60000);
+function Dependencies({ nas }) {
+  const many = nas.length > 1;
+  const st = useLive(async () => (await Promise.all(nas.map((n) => nasDependents(n.url, n.id).then((rows) => rows.map((r) => ({ ...r, nas: n.name }))).catch(() => [])))).flat(), [nas.map((n) => n.id).join()], 60000);
   if (!st.data || st.data.length === 0) return null;
   return (
-    <Section title="How they depend on each other" hint="Proxmox storage that lives on this TrueNAS. If TrueNAS restarts or stops sharing, these are what feel it.">
+    <Section title="How they depend on each other" hint="Proxmox storage that lives on a TrueNAS. If that TrueNAS restarts or stops sharing, these are what feel it.">
       <Table
         rows={st.data}
-        rowKey={(d) => d.storage}
+        rowKey={(d) => `${d.nas}/${d.host}/${d.storage}`}
         cols={[
-          { key: 'storage', head: 'Proxmox storage', cls: 'name', cell: (d) => (<>{d.storage}<span className="sub">{String(d.type).toUpperCase()}{d.source ? ` · ${d.source}` : ''}</span></>) },
+          { key: 'storage', head: 'Proxmox storage', cls: 'name', cell: (d) => (<>{d.storage}<span className="sub">{d.host ? `on ${d.host} · ` : ''}{String(d.type).toUpperCase()}{d.source ? ` · ${d.source}` : ''}</span></>) },
+          ...(many ? [{ key: 'nas', head: 'Lives on' }] : []),
           { key: 'holds', head: 'Holds', cell: (d) => d.holds.map((h) => HOLDS[h] || h).join(', ') },
           { key: 'guests', head: 'Machines with disks here', cell: (d) => (d.guests.length ? d.guests.map((g) => g.name).join(', ') : <span className="muted">None</span>) },
           { key: 'impact', head: 'If TrueNAS goes down', cell: (d) => (d.guests.some((g) => g.running) ? <Status tone="warn">{d.guests.filter((g) => g.running).length} running machine{d.guests.filter((g) => g.running).length === 1 ? '' : 's'} would freeze</Status> : d.holds.includes('backup') ? <Status tone="off">Backups to it would fail</Status> : <Status tone="off">Nothing running is affected</Status>) },
@@ -228,21 +232,36 @@ function Dependencies({ url }) {
 
 export default function Overview() {
   const status = useContext(StatusCtx);
-  const none = !status.proxmox.configured && !status.truenas.configured;
+  const hosts = status.servers.filter((x) => x.kind === 'pve');
+  const nas = status.servers.filter((x) => x.kind === 'tn');
+  const none = status.servers.length === 0;
+  const dockerId = status.dockerServer;
   return (
     <Page title="Overview" lede="How your servers are doing right now, and anything that needs you.">
       {none ? (
-        <div className="empty">
-          <strong>No servers connected yet</strong>
-          Set PROXMOX_URL and PROXMOX_API_TOKEN, and TRUENAS_URL and TRUENAS_API_KEY, in the container's environment, then restart it. Or set DEMO_MODE=true to look around with sample data.
+        <div className="empty welcome">
+          <strong>Welcome to Tandem</strong>
+          Add your first Proxmox or TrueNAS server to get started. It takes about a minute, and Tandem walks you through it.
+          <div className="page-actions" style={{ justifyContent: 'center', marginTop: 14 }}>
+            <a className="btn primary" href="#/servers/add/pve">Add a Proxmox server</a>
+            <a className="btn primary" href="#/servers/add/tn">Add a TrueNAS server</a>
+          </div>
         </div>
       ) : (
         <div className="hosts">
-          {status.proxmox.configured && <ProxmoxHost />}
-          {status.truenas.configured && <TrueNASHost />}
+          {hosts.map((x) => (
+            <div className="host-wrap" key={x.id} onClickCapture={() => status.select('pve', x.id)}>
+              {x.problem ? <div className="host pve-scope"><div className="banner bad"><strong>{x.name}:</strong> {x.problem}</div></div> : <ProxmoxHost server={x} />}
+            </div>
+          ))}
+          {nas.map((x) => (
+            <div className="host-wrap" key={x.id} onClickCapture={() => status.select('tn', x.id)}>
+              {x.problem ? <div className="host tn-scope"><div className="banner bad"><strong>{x.name}:</strong> {x.problem}</div></div> : <TrueNASHost server={x} useDocker={dockerId === x.id} />}
+            </div>
+          ))}
         </div>
       )}
-      {status.proxmox.configured && status.truenas.configured && <Dependencies url={status.truenas.url} />}
+      {hosts.length > 0 && nas.length > 0 && <Dependencies nas={nas} />}
     </Page>
   );
 }

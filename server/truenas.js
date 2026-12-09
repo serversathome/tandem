@@ -37,7 +37,7 @@ const LONG_JOB_WAIT_MS = 6000;
 export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
   const base = new URL(url);
   if (base.protocol !== 'https:') {
-    throw new Error('TRUENAS_URL must start with https:// (TrueNAS revokes API keys used over plain HTTP).');
+    throw new Error('The TrueNAS address must start with https:// (TrueNAS revokes API keys used over plain HTTP).');
   }
   const wsUrl = `wss://${base.host}/api/current`;
 
@@ -80,7 +80,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
           } else {
             ok = await raw('auth.login_with_api_key', [apiKey]);
           }
-          if (!ok) throw new Error('TrueNAS rejected the API key. Check TRUENAS_API_KEY' + (username ? ' and TRUENAS_USERNAME.' : '.'));
+          if (!ok) throw new Error('TrueNAS rejected the API key. Check the key' + (username ? ' and the user name it belongs to.' : '.'));
           raw('core.subscribe', ['reporting.realtime']).catch(() => {});
           resolve();
         } catch (e) {
@@ -320,5 +320,14 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     }
   }
 
-  return { call };
+  // Drop the connection for good (the server was removed or its details changed).
+  function close() {
+    try {
+      if (sock) sock.close();
+    } catch {}
+    sock = null;
+    ready = null;
+  }
+
+  return { call, close };
 }

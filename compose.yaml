@@ -1,6 +1,6 @@
 # Tandem: one friendly web interface for Proxmox VE and TrueNAS.
-# Put your addresses and keys in a file named .env next to this one (see README), then:
 #   docker compose up -d
+# then open http://your-server-ip:3040 and add your servers there.
 services:
   tandem:
     image: ghcr.io/serversathome/tandem:latest
@@ -9,27 +9,24 @@ services:
     ports:
       - "${TANDEM_PORT:-3040}:8080"
     environment:
-      DEMO_MODE: ${DEMO_MODE:-false}
-      READ_ONLY: ${READ_ONLY:-false}
-      ENABLE_SHELL: ${ENABLE_SHELL:-false}
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
-      PROXMOX_URL: ${PROXMOX_URL:-}
-      PROXMOX_API_TOKEN: ${PROXMOX_API_TOKEN:-}
-      TRUENAS_URL: ${TRUENAS_URL:-}
-      TRUENAS_API_KEY: ${TRUENAS_API_KEY:-}
-      TRUENAS_USERNAME: ${TRUENAS_USERNAME:-}
-      DOCKER_HOST: ${DOCKER_HOST:-}
-    # Apps page: lets Tandem see and control EVERY container on this server (not only
-    # TrueNAS catalog apps). Run Tandem on the TrueNAS box and uncomment the next four
-    # lines. The socket is root-level access to the host, so read the Security section
-    # of the README first.
+      READ_ONLY: ${READ_ONLY:-false}        # true = look, do not touch
+      ENABLE_SHELL: ${ENABLE_SHELL:-false}  # true = terminals and VM screens in the browser (read Security first)
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}     # only if you reach Tandem by a name instead of an IP
+    volumes:
+      # The servers you add (addresses and API keys) are remembered here.
+      - tandem-data:/data
+      # Apps page: lets Tandem see and control EVERY container on this server (not only
+      # TrueNAS catalog apps). Run Tandem on the TrueNAS box, uncomment the next line and
+      # the "user" line below. The socket is root-level access to the host, so read the
+      # Security section of the README first.
+      # - /var/run/docker.sock:/var/run/docker.sock
     # user: "0"
-    # volumes:
-    #   - /var/run/docker.sock:/var/run/docker.sock
-    #   # or, safer, point DOCKER_HOST at a docker-socket-proxy instead
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  tandem-data:
