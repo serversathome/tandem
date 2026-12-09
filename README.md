@@ -6,7 +6,8 @@
 
 <p align="center"><a href="https://github.com/serversathome/tandem/releases"><img src="https://img.shields.io/github/v/release/serversathome/tandem" alt="Release"></a> <a href="https://github.com/serversathome/tandem/actions/workflows/publish.yml"><img src="https://github.com/serversathome/tandem/actions/workflows/publish.yml/badge.svg" alt="Build"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a></p>
 
-Give Tandem each server's address and an API key. It shows both side by side, explains things
+Add your Proxmox and TrueNAS servers in the web page, as many of each as you have. Tandem
+shows them side by side, explains things
 in plain language, and lets you do the everyday jobs without hunting through two very
 different web UIs.
 
