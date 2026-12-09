@@ -213,6 +213,8 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, o
           ui.menu(e, [
             { label: 'Details', onClick: () => ui.view({ title: name(c), content: <Details id={c.Id} /> }) },
             { label: 'Logs', onClick: () => ui.view({ title: `Logs: ${name(c)}`, content: <Logs id={c.Id} /> }) },
+            app && app.upgrade_available && canUpgrade && '-',
+            app && app.upgrade_available && canUpgrade && { label: `Update ${title} to ${app.latest_version || 'the newest version'}`, onClick: appUpgrade },
             '-',
             status.shell && c.State === 'running' && { label: 'Open a shell inside it', onClick: () => shell(c) },
             c.State !== 'running' && { label: 'Start', onClick: () => one(c, 'start', 'started') },
