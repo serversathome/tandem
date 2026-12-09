@@ -775,6 +775,7 @@ export function Datasets() {
   const status = useContext(StatusCtx);
   const others = (status.servers || []).filter((x) => x.kind === 'tn' && !x.problem && status.curTn && x.id !== status.curTn.id);
   const copyAway = (d, move) => ui.custom((close) => <CopyDataset dataset={d} from={status.curTn} others={others} close={close} move={!!move} />).then(() => st.reload());
+  const backUpTo = (d) => ui.custom((close) => <CopyDataset dataset={d} from={status.curTn} others={others} close={close} backup />);
   const [showInternal, setShowInternal] = useState(false);
   const st = useLive(() => tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used', 'available', 'compression', 'readonly', 'mountpoint'] } }), [], 20000);
   const rows = (st.data || []).filter((d) => showInternal || !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
@@ -934,6 +935,7 @@ export function Datasets() {
           r.mount && { label: 'New folder inside', onClick: () => addFolder(r.mount) },
           others.length > 0 && { label: 'Copy to another server', onClick: () => copyAway(r.d) },
           others.length > 0 && r.d.id.includes('/') && { label: 'Move to another server', onClick: () => copyAway(r.d, true) },
+          others.length > 0 && r.d.type !== 'VOLUME' && { label: 'Back up to another server on a schedule', onClick: () => backUpTo(r.d) },
           r.d.id.includes('/') && '-',
           r.d.id.includes('/') && { label: 'Delete dataset', danger: true, onClick: () => remove(r.d) },
         ]
@@ -1468,6 +1470,21 @@ export function Protection() {
   const repl = useLive(() => tn('replication.query'), [], 20000);
   const cloud = useLive(() => tn('cloudsync.query'), [], 20000);
   const scrub = useLive(() => tn('pool.scrub.query'), [], 60000);
+  const status = useContext(StatusCtx);
+  const others = (status.servers || []).filter((x) => x.kind === 'tn' && !x.problem && status.curTn && x.id !== status.curTn.id);
+  // "Back up to another TrueNAS": pick a dataset, a server and a schedule; Tandem makes the tasks.
+  const backUp = async () => {
+    let list = [];
+    try {
+      list = (await tn('pool.dataset.query', [], { extra: { flat: true, properties: ['used'] } })).filter((d) => d.type === 'FILESYSTEM' && !INTERNAL.test(d.id)).sort((a, b) => a.id.localeCompare(b.id));
+    } catch (e) {
+      return ui.toast(e.message, 'bad');
+    }
+    if (!list.length) return ui.toast('There are no datasets to back up yet.', 'bad');
+    await ui.custom((close) => <CopyDataset datasets={list} from={status.curTn} others={others} close={close} backup />);
+    snap.reload();
+    repl.reload();
+  };
 
   const run = async (method, id, label, st, ...extra) => {
     const ok = await ui.confirm({ title: `Run "${label}" now?`, body: 'It runs once, right away, in addition to its normal schedule.', action: 'Run now' });
@@ -1482,7 +1499,7 @@ export function Protection() {
   const sw = (method, st) => ({ key: 'on', head: 'On', right: true, cell: (t) => <Switch label="Enabled" checked={t.enabled} onChange={(v) => toggle(method, t, v, st)} /> });
 
   return (
-    <Page scope="tn" eyebrow="TrueNAS" title="Data protection" lede="The automatic jobs that keep your data safe: save points, copies to other disks, and copies to the cloud. A healthy setup has all three.">
+    <Page scope="tn" eyebrow="TrueNAS" title="Data protection" lede="The automatic jobs that keep your data safe: save points, copies to other disks, and copies to the cloud. A healthy setup has all three." actions={others.length > 0 ? <Btn kind="primary" onClick={backUp}>Back up to another TrueNAS</Btn> : null}>
       <Section title="Snapshot schedules" hint="Automatic save points of a dataset, kept for a set time.">
         <Loading state={snap}>
           <Table
