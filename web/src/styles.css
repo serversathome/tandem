@@ -1727,3 +1727,9 @@ table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t t
 .server-seg button { flex: 1 1 auto; min-width: 0; text-align: center; font-size: 12px; padding: 4px 9px; border-radius: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .u-side .server-seg { margin: 0 12px 10px; }
 :root[data-skin='unifi'] .rail .server-seg { display: none; }
+
+/* The chosen server(s) must be unmistakable: filled with the platform's own color. */
+.nav-group.pve .server-seg { --plat: var(--pve); }
+.nav-group.tn .server-seg { --plat: var(--tn); }
+:root .seg.server-seg button[aria-pressed='true'] { background: var(--plat, var(--accent)); color: #fff; font-weight: 700; box-shadow: 0 1px 6px color-mix(in srgb, var(--plat, var(--accent)) 45%, transparent); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25); }
+:root .seg.server-seg button[aria-pressed='false'] { opacity: 0.8; }
