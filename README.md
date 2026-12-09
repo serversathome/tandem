@@ -173,7 +173,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.14.2` | Exactly that release. Never changes |
+| `0.14.3` | Exactly that release. Never changes |
 | `0.14` | The newest `0.14.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update

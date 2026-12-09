@@ -214,17 +214,19 @@ function UpdateAll({ rows, close }) {
     <>
       <div className="dlg-body">
         <h2>{rows.length === 1 ? `Update ${rows[0].s.name}` : 'Update all TrueNAS servers'}</h2>
-        <p className="muted" style={{ marginTop: 0 }}>Tandem updates them one after another: it checks the pools, saves a copy of the configuration, installs the update, restarts the server and waits for it to come back healthy before starting the next. If one fails, the rest are left alone.</p>
-        <div className="opt-list">
+        <p className="plan-lede">Tandem updates them one after another: it checks the pools, saves a copy of the configuration, installs the update, restarts the server and waits for it to come back healthy before starting the next. If one fails, the rest are left alone.</p>
+        <div className="plan-list">
           {rows.map((r) => (
-            <label key={r.s.id} className={`opt check-opt ${on.has(r.s.id) ? 'on' : ''}`}>
+            <label key={r.s.id} className={`plan-row ${on.has(r.s.id) ? 'on' : ''}`}>
               <input type="checkbox" checked={on.has(r.s.id)} onChange={() => flip(r.s.id)} />
-              <span>
+              <span className="plan-main">
                 <b>{r.s.name}</b>
+                <span className="plan-note">{r.data.guests.length ? `${r.data.guests.length} running Proxmox machine${r.data.guests.length === 1 ? '' : 's'} keep disks here: ${r.data.guests.slice(0, 5).map((g) => g.name).join(', ')}${r.data.guests.length > 5 ? '…' : ''}` : 'No Proxmox machine depends on it.'}</span>
+              </span>
+              <span className="plan-side">
                 <span className="mono">{r.data.version} → {r.data.next}</span>
                 {major(r) && <span className="tag" style={{ color: 'var(--warn)', borderColor: 'var(--warn)' }}>Major upgrade</span>}
                 {r.s.dockerVia === 'socket' && <span className="tag">Tandem runs here · last</span>}
-                <span className="small muted" style={{ display: 'block' }}>{r.data.guests.length ? `${r.data.guests.length} running Proxmox machine${r.data.guests.length === 1 ? '' : 's'} keep disks here: ${r.data.guests.slice(0, 5).map((g) => g.name).join(', ')}${r.data.guests.length > 5 ? '…' : ''}` : 'No Proxmox machine depends on it'}</span>
               </span>
             </label>
           ))}
@@ -241,8 +243,9 @@ function UpdateAll({ rows, close }) {
         )}
         {chosen.some(major) && <div className="banner" style={{ marginTop: 12 }}><strong>This includes a major upgrade.</strong> A new major version can change how apps and virtual machines work on that server. Read its release notes first; the previous version stays available as a boot environment to go back to.</div>}
         {local && <div className="banner" style={{ marginTop: 12 }}>The server Tandem runs on is in the list. It goes last. Tandem will be unreachable while it restarts, then shows the result here.</div>}
-        <label className="field check" style={{ marginTop: 12, display: 'block' }}>
-          <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> <span>I understand that each of these {chosen.length} server{chosen.length === 1 ? '' : 's'} will restart, and everything on it will be unavailable for a few minutes.</span>
+        <label className="plan-check">
+          <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+          <span><b>I understand that each of these {chosen.length} server{chosen.length === 1 ? '' : 's'} will restart, and everything on it will be unavailable for a few minutes.</b></span>
         </label>
       </div>
       <div className="dlg-foot">
@@ -271,23 +274,26 @@ function UpdateAllPve({ rows, close, refresh }) {
     <>
       <div className="dlg-body">
         <h2>{rows.length === 1 ? `Update ${rows[0].s.name}` : 'Update all Proxmox servers'}</h2>
-        <p className="muted" style={{ marginTop: 0 }}>Tandem installs the waiting packages on each server, one after another, the same way the Upgrade button in Proxmox does. Your existing configuration files are kept and nothing is asked. If one fails, the rest are left alone.</p>
-        <div className="opt-list">
+        <p className="plan-lede">Tandem installs the waiting packages on each server, one after another, the same way the Upgrade button in Proxmox does. Your existing configuration files are kept and nothing is asked. If one fails, the rest are left alone.</p>
+        <div className="plan-list">
           {rows.map((r) => (
-            <label key={r.s.id} className={`opt check-opt ${on.has(r.s.id) ? 'on' : ''}`}>
+            <label key={r.s.id} className={`plan-row ${on.has(r.s.id) && okShell.has(r.s.id) ? 'on' : ''}`}>
               <input type="checkbox" disabled={!okShell.has(r.s.id)} checked={on.has(r.s.id) && okShell.has(r.s.id)} onChange={() => flip(r.s.id)} />
-              <span>
+              <span className="plan-main">
                 <b>{r.s.name}</b>
+                <span className="plan-note">{okShell.has(r.s.id) ? 'Its machines keep running while packages are installed.' : 'Needs shell access first: Proxmox has no other way to install updates.'}</span>
+              </span>
+              <span className="plan-side">
                 <span className="mono">{r.data.version}</span>
                 <span className="tag">{r.data.packages} package{r.data.packages === 1 ? '' : 's'}</span>
-                {!okShell.has(r.s.id) && <button type="button" className="btn sm" style={{ marginLeft: 8 }} onClick={(e) => { e.preventDefault(); setup(r); }}>Set up shell access</button>}
-                <span className="small muted" style={{ display: 'block' }}>{okShell.has(r.s.id) ? 'Its machines keep running while packages are installed.' : 'Needs shell access first: Proxmox has no other way to install updates.'}</span>
+                {!okShell.has(r.s.id) && <button type="button" className="btn sm" onClick={(e) => { e.preventDefault(); setup(r); }}>Set up shell access</button>}
               </span>
             </label>
           ))}
         </div>
-        <label className="field check" style={{ marginTop: 14, display: 'block' }}>
-          <input type="checkbox" checked={reboot} onChange={(e) => setReboot(e.target.checked)} /> <span>Restart a server afterwards if a new kernel was installed<span className="help" style={{ display: 'block' }}>A new kernel only takes effect after a restart, and a restart stops every machine on that server until it is back. Left off, Tandem tells you which servers are waiting for one.</span></span>
+        <label className="plan-check">
+          <input type="checkbox" checked={reboot} onChange={(e) => setReboot(e.target.checked)} />
+          <span><b>Restart a server afterwards if a new kernel was installed</b><span className="plan-note">A new kernel only takes effect after a restart, and a restart stops every machine on that server until it is back. Left off, Tandem tells you which servers are waiting for one.</span></span>
         </label>
       </div>
       <div className="dlg-foot">
