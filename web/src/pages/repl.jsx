@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { Tip } from '../ui.jsx';
 import { Chk, F, Sel, Txt } from './VmWizard.jsx';
+
+// a label with a "?" beside it
+const L = (text, tip) => <>{text} <Tip title={text}>{tip}</Tip></>;
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const HOURS = Array.from({ length: 24 }, (_, k) => [String(k), `${k % 12 === 0 ? 12 : k % 12}:00 ${k < 12 ? 'AM' : 'PM'}`]);
@@ -111,28 +115,28 @@ export function ReplicationEditor({ task: t, tn, close }) {
 
         <div className="panel-title">What is copied, and to where</div>
         <div className="wiz-grid">
-          <F label="Name"><Txt value={v.name} onChange={set('name')} /></F>
-          <F label="Copy to" help="The dataset the copy lives in"><Txt value={v.target} onChange={set('target')} /></F>
-          <F label="Datasets to copy" wide help="One per line"><textarea rows={Math.min(5, Math.max(2, lines(v.sources).length + 1))} value={v.sources} onChange={(e) => set('sources')(e.target.value)} /></F>
+          <F label={L('Name', "What this task is called in the lists. It does not affect what is copied.")}><Txt value={v.name} onChange={set('name')} /></F>
+          <F label={L('Copy to', "The dataset the copy is written into, as pool/dataset. With one dataset to copy, this becomes the copy itself. With several, each is placed inside it.")} help="The dataset the copy lives in"><Txt value={v.target} onChange={set('target')} /></F>
+          <F label={L('Datasets to copy', "The originals. Write each as pool/dataset, for example tank/photos.")} wide help="One per line"><textarea rows={Math.min(5, Math.max(2, lines(v.sources).length + 1))} value={v.sources} onChange={(e) => set('sources')(e.target.value)} /></F>
         </div>
-        <Chk checked={v.recursive} onChange={set('recursive')} label="Include the datasets inside them" />
+        <Chk checked={v.recursive} onChange={set('recursive')} label={L('Include the datasets inside them', "A dataset can hold other datasets. Tick this to copy those too, so the copy has the same layout. Unticked, only the top dataset is copied.")} />
         {v.recursive && (
-          <div className="wiz-grid"><F label="Except these" wide help="Datasets inside to leave out, one per line. Leave empty to copy them all."><textarea rows={2} value={v.exclude} onChange={(e) => set('exclude')(e.target.value)} /></F></div>
+          <div className="wiz-grid"><F label={L('Except these', "Child datasets to skip, for example a scratch or cache dataset that is not worth a second copy.")} wide help="Datasets inside to leave out, one per line. Leave empty to copy them all."><textarea rows={2} value={v.exclude} onChange={(e) => set('exclude')(e.target.value)} /></F></div>
         )}
         {moved && <div className="banner warn" style={{ marginTop: 10 }}>You changed what is copied or where it goes. The copy made so far stays where it is and stops being refreshed; the next run starts filling the new place from the beginning.</div>}
 
         <div className="panel-title" style={{ marginTop: 16 }}>When it runs</div>
-        <Chk checked={v.auto} onChange={set('auto')} label="Run by itself" help={push ? 'Right after each snapshot of the schedules ticked below, or at the times set here.' : 'At the times set here.'} />
+        <Chk checked={v.auto} onChange={set('auto')} label={L('Run by itself', "On: TrueNAS runs the task without you. Off: it only runs when you press Run now.")} help={push ? 'Right after each snapshot of the schedules ticked below, or at the times set here.' : 'At the times set here.'} />
         {push && (
           <div className="field">
-            <label>Snapshot schedules that feed it</label>
+            <label>{L('Snapshot schedules that feed it', "Replication copies snapshots, not live files. Each ticked schedule makes snapshots, and the task sends them as soon as they are taken. Tick the schedules that cover the datasets being copied.")}</label>
             {!snapTasks ? <div className="help">Loading…</div> : snapTasks.length === 0 ? <div className="help">This TrueNAS has no snapshot schedules.</div> : snapTasks.map((p) => (
               <Chk key={p.id} checked={v.tasks.includes(p.id)} onChange={() => toggleTask(p.id)} label={<>{p.dataset}{p.recursive ? ' and everything inside' : ''} <span className="muted">· {cronWords(p.schedule)} · kept {p.lifetime_value} {String(p.lifetime_unit || '').toLowerCase()}{p.lifetime_value === 1 ? '' : 's'}{p.enabled === false ? ' · switched off' : ''}</span></>} />
             ))}
           </div>
         )}
         <div className="wiz-grid">
-          <F label="Its own timetable" help={push ? 'Usually "None": it follows the snapshot schedules above.' : ''}>
+          <F label={L('Its own timetable', "A separate clock for this task. Only needed when no snapshot schedule is ticked, or when this TrueNAS fetches from another system.")} help={push ? 'Usually "None": it follows the snapshot schedules above.' : ''}>
             <Sel value={v.every} onChange={set('every')} options={[['none', 'None'], ['hour', 'Every hour'], ['day', 'Every day'], ['week', 'Every week']]} />
           </F>
           {(v.every === 'day' || v.every === 'week') && (
@@ -147,18 +151,18 @@ export function ReplicationEditor({ task: t, tn, close }) {
 
         <div className="panel-title" style={{ marginTop: 16 }}>What is kept on the copy</div>
         <div className="wiz-grid">
-          <F label="Keep old versions">
+          <F label={L('Keep old versions', "Each run adds a snapshot to the copy that you can go back to. This decides when old ones are deleted from the copy: together with the original's, after a time you set, or never.")}>
             <Sel value={v.keep} onChange={set('keep')} options={[['SOURCE', 'As long as the original keeps them'], ['CUSTOM', 'For a set time'], ['NONE', 'Forever (never delete them)']]} />
           </F>
           {custom && (
-            <F label="For how long">
+            <F label={L('For how long', "Snapshots on the copy older than this are deleted.")}>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input type="number" min="1" max="999" value={v.keepValue} onChange={(e) => set('keepValue')(e.target.value)} style={{ width: 90 }} />
                 <Sel value={v.keepUnit} onChange={set('keepUnit')} options={[['HOUR', 'hours'], ['DAY', 'days'], ['WEEK', 'weeks'], ['MONTH', 'months'], ['YEAR', 'years']]} />
               </div>
             </F>
           )}
-          <F label="The copy is" help="Read-only stops it being changed by accident, which would break the next run.">
+          <F label={L('The copy is', "Read-only means files on the copy cannot be changed, only read. If something changes the copy, the next run cannot continue from it and fails.")} help="Read-only stops it being changed by accident, which would break the next run.">
             <Sel value={v.readonly} onChange={set('readonly')} options={[['SET', 'Made read-only'], ['REQUIRE', 'Required to be read-only already'], ['IGNORE', 'Left as it is (can be changed)']]} />
           </F>
         </div>
@@ -168,46 +172,46 @@ export function ReplicationEditor({ task: t, tn, close }) {
           <>
             <div className="panel-title" style={{ marginTop: 16 }}>How the two sides connect</div>
             <div className="wiz-grid">
-              <F label="Direction"><Sel value={v.direction} onChange={set('direction')} options={[['PUSH', 'This TrueNAS sends (push)'], ['PULL', 'This TrueNAS fetches (pull)']]} /></F>
-              <F label="Where the other side is">
+              <F label={L('Direction', "Push: this TrueNAS sends its datasets out. Pull: this TrueNAS fetches datasets from the other system. The task is stored on, and run by, this TrueNAS either way.")}><Sel value={v.direction} onChange={set('direction')} options={[['PUSH', 'This TrueNAS sends (push)'], ['PULL', 'This TrueNAS fetches (pull)']]} /></F>
+              <F label={L('Where the other side is', "On this TrueNAS: from one pool to another in the same box. Another system: a second TrueNAS, reached over SSH.")}>
                 <Sel value={v.transport} onChange={set('transport')} options={[['LOCAL', 'On this TrueNAS'], ['SSH', 'Another system, over SSH'], ...(t.transport === 'SSH+NETCAT' ? [['SSH+NETCAT', 'Another system, SSH with netcat']] : [])]} />
               </F>
               {!local && (
-                <F label="Saved SSH connection" help="Made under Credentials, Backup credentials in TrueNAS, or by Tandem's backup wizard.">
+                <F label={L('Saved SSH connection', "The stored address and key this TrueNAS uses to log in to the other system.")} help="Made under Credentials, Backup credentials in TrueNAS, or by Tandem's backup wizard.">
                   <Sel value={v.ssh} onChange={set('ssh')} options={[['', creds ? 'Choose…' : 'Loading…'], ...(creds || []).map((c) => [String(c.id), c.name])]} />
                 </F>
               )}
               {!local && (
-                <F label="Squeeze the data on the way" help="Helps on slow links.">
+                <F label={L('Squeeze the data on the way', "Compresses the stream while it travels. Worth it on a slow internet link, a waste of processor on a fast local network.")} help="Helps on slow links.">
                   <Sel value={v.compression} onChange={set('compression')} options={[['', 'No'], ['LZ4', 'lz4 (fastest)'], ['PIGZ', 'pigz'], ['PLZIP', 'plzip (smallest)']]} />
                 </F>
               )}
-              {!local && <F label="Speed limit (MB per second)" help="Empty means no limit."><input type="number" min="1" value={v.speed} onChange={(e) => set('speed')(e.target.value)} /></F>}
+              {!local && <F label={L('Speed limit (MB per second)', "Caps how fast data is sent, so a backup does not use the whole connection.")} help="Empty means no limit."><input type="number" min="1" value={v.speed} onChange={(e) => set('speed')(e.target.value)} /></F>}
             </div>
-            {!local && <Chk checked={v.sudo} onChange={set('sudo')} label="Use sudo on the other system" help="Needed when the saved connection logs in as a user other than root." />}
+            {!local && <Chk checked={v.sudo} onChange={set('sudo')} label={L('Use sudo on the other system', "Lets a non-root login on the other system run the storage commands replication needs.")} help="Needed when the saved connection logs in as a user other than root." />}
 
             <div className="panel-title" style={{ marginTop: 16 }}>Which snapshots are sent</div>
             <div className="wiz-grid">
               {push
-                ? <F label="Also send snapshots named like" wide help="Naming patterns such as auto-%Y-%m-%d_%H-%M, one per line, on top of the ticked schedules."><textarea rows={2} value={v.also} onChange={(e) => set('also')(e.target.value)} /></F>
-                : <F label="Fetch snapshots named like" wide help="Naming patterns such as auto-%Y-%m-%d_%H-%M, one per line."><textarea rows={2} value={v.naming} onChange={(e) => set('naming')(e.target.value)} /></F>}
-              <F label="Or every snapshot whose name matches" wide help="A regular expression. Leave empty unless you know you need it; it replaces the patterns above."><Txt value={v.regex} onChange={set('regex')} /></F>
+                ? <F label={L('Also send snapshots named like', "Sends snapshots whose names follow these patterns as well, for example ones made by hand or by a schedule that is not ticked. %Y, %m, %d, %H and %M stand for year, month, day, hour and minute.")} wide help="Naming patterns such as auto-%Y-%m-%d_%H-%M, one per line, on top of the ticked schedules."><textarea rows={2} value={v.also} onChange={(e) => set('also')(e.target.value)} /></F>
+                : <F label={L('Fetch snapshots named like', "Only snapshots whose names follow these patterns are fetched. %Y, %m, %d, %H and %M stand for year, month, day, hour and minute.")} wide help="Naming patterns such as auto-%Y-%m-%d_%H-%M, one per line."><textarea rows={2} value={v.naming} onChange={(e) => set('naming')(e.target.value)} /></F>}
+              <F label={L('Or every snapshot whose name matches', "For advanced use: a regular expression tested against snapshot names. When set, the naming patterns and ticked schedules are not used to choose snapshots.")} wide help="A regular expression. Leave empty unless you know you need it; it replaces the patterns above."><Txt value={v.regex} onChange={set('regex')} /></F>
             </div>
-            <Chk checked={v.onlyMatching} onChange={set('onlyMatching')} label="Only send snapshots taken at the timetable's own times" help="Applies when the task has its own timetable." />
-            <Chk checked={v.hold} onChange={set('hold')} label="Hold on to snapshots that have not been sent yet" help="Stops the original from deleting a snapshot before it has reached the copy." />
+            <Chk checked={v.onlyMatching} onChange={set('onlyMatching')} label={L("Only send snapshots taken at the timetable's own times", "With a timetable of every day at 2:00, snapshots taken at other times are left out.")} help="Applies when the task has its own timetable." />
+            <Chk checked={v.hold} onChange={set('hold')} label={L('Hold on to snapshots that have not been sent yet', "If the copy is unreachable for a while, the original keeps its snapshots past their normal lifetime until they have been sent, so no version is skipped.")} help="Stops the original from deleting a snapshot before it has reached the copy." />
 
             <div className="panel-title" style={{ marginTop: 16 }}>How it copies</div>
-            <Chk checked={v.properties} onChange={set('properties')} label="Copy the datasets' settings too" help="Compression, quotas, record size and the like." />
-            <Chk checked={v.replicate} onChange={set('replicate')} label="Full copy of everything" help="Every snapshot, setting and child dataset, exactly. Needs both boxes above ticked and nothing left out." />
-            <Chk checked={v.scratch} onChange={set('scratch')} label="Start over if the copy no longer matches" help="If the two sides have no snapshot in common, TrueNAS deletes what is on the copy and sends everything again. Without this, the run fails instead and nothing is deleted." />
-            <Chk checked={v.largeBlock} onChange={set('largeBlock')} label="Allow large blocks" />
-            <Chk checked={v.compressed} onChange={set('compressed')} label="Send data as it is compressed on disk" />
-            <Chk checked={v.embed} onChange={set('embed')} label="Allow embedded blocks" />
+            <Chk checked={v.properties} onChange={set('properties')} label={L("Copy the datasets' settings too", "Sends each dataset's own settings along with the data, so the copy behaves like the original.")} help="Compression, quotas, record size and the like." />
+            <Chk checked={v.replicate} onChange={set('replicate')} label={L('Full copy of everything', "An exact duplicate of the dataset tree, including every snapshot and setting. Used for moving or cloning a whole pool, rarely for a routine backup.")} help="Every snapshot, setting and child dataset, exactly. Needs both boxes above ticked and nothing left out." />
+            <Chk checked={v.scratch} onChange={set('scratch')} label={L('Start over if the copy no longer matches', "Normally each run adds to the copy. If the copy and the original no longer share a snapshot, that is impossible. Ticked, TrueNAS erases the copy and sends everything again. Unticked, the run fails and waits for you.")} help="If the two sides have no snapshot in common, TrueNAS deletes what is on the copy and sends everything again. Without this, the run fails instead and nothing is deleted." />
+            <Chk checked={v.largeBlock} onChange={set('largeBlock')} label={L('Allow large blocks', "Lets blocks larger than 128 KB be sent as they are. Leave on unless the other system is very old.")} />
+            <Chk checked={v.compressed} onChange={set('compressed')} label={L('Send data as it is compressed on disk', "Data already compressed on the pool is sent in that form instead of being unpacked first. Faster and lighter. Leave on.")} />
+            <Chk checked={v.embed} onChange={set('embed')} label={L('Allow embedded blocks', "A small optimization for very small blocks. Both systems must support it. Leave as it is unless you know you need it.")} />
             <div className="wiz-grid">
-              <F label="Tries before giving up"><input type="number" min="1" max="99" value={v.retries} onChange={(e) => set('retries')(e.target.value)} /></F>
-              <F label="Detail in the log"><Sel value={v.logging} onChange={set('logging')} options={[['', 'Default'], ['DEBUG', 'Everything (debug)'], ['INFO', 'Normal'], ['WARNING', 'Warnings'], ['ERROR', 'Errors only']]} /></F>
+              <F label={L('Tries before giving up', "How many times TrueNAS retries a run that fails, for example because the network dropped.")}><input type="number" min="1" max="99" value={v.retries} onChange={(e) => set('retries')(e.target.value)} /></F>
+              <F label={L('Detail in the log', "How much this task writes to the TrueNAS replication log. More detail helps when hunting a problem.")}><Sel value={v.logging} onChange={set('logging')} options={[['', 'Default'], ['DEBUG', 'Everything (debug)'], ['INFO', 'Normal'], ['WARNING', 'Warnings'], ['ERROR', 'Errors only']]} /></F>
             </div>
-            <Chk checked={v.enabled} onChange={set('enabled')} label="Switched on" />
+            <Chk checked={v.enabled} onChange={set('enabled')} label={L('Switched on', "Off pauses the task without removing it. Nothing is copied until it is switched on again.")} />
             <p className="muted small" style={{ marginBottom: 0 }}>Not changed from here: encryption of the copy, netcat ports, per-setting overrides and time-of-day limits. Tandem leaves those exactly as they are; change them in TrueNAS.</p>
           </>
         )}

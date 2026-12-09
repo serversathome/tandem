@@ -73,6 +73,20 @@ export function Explained({ label, children }) {
   );
 }
 
+// A "?" with its own explanation, for one-off settings that are not in the glossary.
+// It follows the same "Explanations" switch as the glossary dots.
+export function Tip({ title, children }) {
+  const ui = useContext(Ctx);
+  if (!ui) return null;
+  const show = (e) => ui.tip(e.currentTarget, { title, text: children });
+  const hide = () => ui.tip(null);
+  return (
+    <button type="button" className="help-dot" aria-label={`What is this? ${title}`} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide} onClick={(e) => { e.preventDefault(); e.stopPropagation(); show(e); }}>
+      ?
+    </button>
+  );
+}
+
 export function HelpDot({ label }) {
   const t = useTip(label);
   if (!t) return null;
