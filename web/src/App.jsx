@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getStatus, setAllServers, setServer } from './api.js';
 import { useHashRoute } from './hooks.js';
-import { UIProvider, helpOn, setHelp, useUI } from './ui.jsx';
+import { Page, UIProvider, helpOn, setHelp, useUI } from './ui.jsx';
 import { StatusCtx } from './ctx.js';
 import Overview from './pages/Overview.jsx';
 import * as P from './pages/pve.jsx';
@@ -38,6 +38,8 @@ const TN_NAV = [
 ];
 // Pages that can show every server of their kind together.
 const COMBINED = ['/pve/guests', '/pve/storage', '/pve/backups', '/pve/tasks', '/tn/storage', '/tn/datasets', '/tn/files', '/tn/shares', '/tn/protection', '/tn/apps', '/tn/docker', '/tn/machines', '/tn/alerts'];
+// Sidebar pages that work on one server at a time. With "All servers" chosen they first ask which one.
+const ONE_SERVER = ['/pve/node', '/tn/cron', '/tn/network', '/tn/services', '/tn/system'];
 const navOn = (href, route) => {
   const base = href.replace(/s$/, '');
   return route === href || route.startsWith(href + '/') || (href !== '/' && route.startsWith(base + '/')) || (href === '/tn/datasets' && route.startsWith('/tn/snapshots'));
@@ -342,6 +344,12 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
     const m = document.querySelector('.main');
     if (m) m.scrollTop = 0;
   }, [route]);
+  // In "All servers" mode a one-server page shows nothing until the person says which server.
+  // The answer only lasts while they stay on that page.
+  const [pickedFor, setPickedFor] = useState(null);
+  const askKind = ONE_SERVER.includes(route) ? (route.startsWith('/pve') ? (status.allPve ? 'pve' : null) : status.allTn ? 'tn' : null) : null;
+  const mustPick = askKind && pickedFor !== route;
+  useEffect(() => { setPickedFor((p) => (p === route ? p : null)); }, [route]);
   const hasBar = ['gnome', 'macos', 'xp', 'terminal'].includes(skin);
   // UniFi layout: the icon rail picks the section, a second sidebar lists its pages by name.
   const sideGroup = skin === 'unifi' ? groups.find((g) => g.items.some(([href]) => navOn(href, route))) : null;
@@ -433,10 +441,32 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
               </div>
             ) : (
               <React.Fragment key={`${route}|${status.allPve ? 'all' : status.curPve ? status.curPve.id : ''}|${status.allTn ? 'all' : status.curTn ? status.curTn.id : ''}`}>
-                {((route.startsWith('/pve') && status.allPve) || (route.startsWith('/tn') && status.allTn)) && !COMBINED.some((h) => route === h) && (
-                  <div className="per-server-note">This page shows one server at a time: <b>{route.startsWith('/pve') ? status.proxmox.name : status.truenas.name}</b>. Pick another in the sidebar.</div>
+                {mustPick ? (
+                  <Page scope={askKind} eyebrow={`${askKind === 'pve' ? 'Proxmox' : 'TrueNAS'} · all servers`} title={title} lede="This page works on one server at a time. Which one do you want to see?">
+                    <div className="pick-grid">
+                      {status.servers.filter((x) => x.kind === askKind).map((x) => (
+                        <button key={x.id} type="button" className={`pick-card ${askKind}`} onClick={() => { status.select(askKind, x.id, true); setPickedFor(route); }}>
+                          <span className="plat-badge">{PLATFORM_ICON[askKind]}</span>
+                          <b>{x.name}</b>
+                          <span className="muted small">{hostOf(x.url)}</span>
+                          {x.problem && <span className="small" style={{ color: 'var(--bad)' }}>Not connected</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </Page>
+                ) : (
+                  <>
+                    {askKind ? (
+                      <div className="per-server-note">
+                        <span>Showing <span className={`tag kind-${askKind}`}>{askKind === 'pve' ? status.proxmox.name : status.truenas.name}</span></span>
+                        <button type="button" className="btn sm" onClick={() => setPickedFor(null)}>Choose another server</button>
+                      </div>
+                    ) : ((route.startsWith('/pve') && status.allPve) || (route.startsWith('/tn') && status.allTn)) && route !== '/pve/scripts' && !COMBINED.some((h) => route === h) && (
+                      <div className="per-server-note"><span>On <span className={`tag kind-${route.startsWith('/pve') ? 'pve' : 'tn'}`}>{route.startsWith('/pve') ? status.proxmox.name : status.truenas.name}</span></span></div>
+                    )}
+                    <ServerScope pve={status.curPve} tn={status.curTn}>{resolve(route, status.allPve, status.allTn)}</ServerScope>
+                  </>
                 )}
-                <ServerScope pve={status.curPve} tn={status.curTn}>{resolve(route, status.allPve, status.allTn)}</ServerScope>
               </React.Fragment>
             )}
           </main>

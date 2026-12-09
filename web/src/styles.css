@@ -1706,3 +1706,12 @@ table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t t
 .embed-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 14px; }
 .embed-head h2 { margin: 0; }
 .embed-head h2 .tag { font-size: 13px; padding: 5px 12px; letter-spacing: 0.04em; }
+
+/* ---------- "which server?" ---------- */
+.per-server-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin-top: 8px; align-items: stretch; }
+.pick-card { all: unset; box-sizing: border-box; display: grid; justify-items: start; gap: 6px; padding: 20px 22px; cursor: pointer; border-radius: 18px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--ink); }
+.pick-card b { font-size: 19px; }
+.pick-card:hover, .pick-card:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.pick-card.pve:hover, .pick-card.pve:focus-visible { border-color: var(--pve); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pve) 22%, transparent); }
+.pick-card.tn:hover, .pick-card.tn:focus-visible { border-color: var(--tn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tn) 22%, transparent); }
