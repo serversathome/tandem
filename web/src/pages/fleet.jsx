@@ -5,6 +5,7 @@ import { useLive } from '../hooks.js';
 import { ago } from '../format.js';
 import { nasDependents } from '../links.js';
 import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
+import { askShell } from './servers.jsx';
 
 const INTERNAL = /(^|\/)(\.system|\.ix-virt|ix-apps|ix-applications)(\/|$)/;
 const settle = (list, fn) => Promise.all(list.map((s) => fn(s).then((data) => ({ s, data }), (e) => ({ s, error: e.message }))));
@@ -78,6 +79,12 @@ export function Fleet() {
     if (!plan) return;
     if (await ui.act(() => fleetAction('start', plan), 'Update run started')) runSt.reload();
   };
+  const readyPve = (upd.data || []).filter((r) => r.s.kind === 'pve' && r.data && r.data.packages > 0);
+  const startPve = async () => {
+    const plan = await ui.custom((close) => <UpdateAllPve rows={readyPve} close={close} refresh={status.refresh} />);
+    if (!plan) return;
+    if (await ui.act(() => fleetAction('start', plan), 'Update run started')) runSt.reload();
+  };
   const dismiss = async () => { await fleetAction('dismiss').catch(() => {}); runSt.reload(); upd.reload(); };
   const TONE = { waiting: 'off', checking: 'warn', saving: 'warn', guests: 'warn', updating: 'warn', rebooting: 'warn', verifying: 'warn', done: 'good', skipped: 'off', failed: 'bad' };
   const WORD = { waiting: 'Waiting its turn', checking: 'Checking', saving: 'Saving its configuration', guests: 'Shutting down machines', updating: 'Updating', rebooting: 'Restarting', verifying: 'Checking it is healthy', done: 'Done', skipped: 'Skipped', failed: 'Failed' };
@@ -90,7 +97,7 @@ export function Fleet() {
     <Page title="Health & updates" lede="Every server in one list: what can be updated, what a restart would interrupt, and what has no backup.">
       {run && (
         <Section
-          title={run.status === 'running' ? 'Updating your TrueNAS servers' : run.status === 'done' ? 'Update run finished' : 'Update run stopped'}
+          title={run.status === 'running' ? 'Updating your servers' : run.status === 'done' ? 'Update run finished' : 'Update run stopped'}
           hint={run.status === 'running' ? 'One server at a time. You can close this page: the run carries on. If the server Tandem runs on is in the list it goes last, and Tandem will be unreachable for a few minutes while it restarts.' : run.status === 'done' ? 'Every server in the run was dealt with.' : 'A server failed, so the ones after it were not touched.'}
           actions={run.status !== 'running' ? <Btn onClick={dismiss}>Dismiss</Btn> : null}
         >
@@ -99,7 +106,7 @@ export function Fleet() {
             rowKey={(x) => x.id}
             sortable={false}
             cols={[
-              { key: 'name', head: 'Server', cell: (x) => (<><span className="tag kind-tn">{x.name}</span>{x.local ? <span className="sub">Tandem runs here: last</span> : null}</>) },
+              { key: 'name', head: 'Server', cell: (x) => (<><span className={`tag kind-${x.kind === 'pve' ? 'pve' : 'tn'}`}>{x.name}</span>{x.local ? <span className="sub">Tandem runs here: last</span> : null}</>) },
               { key: 'ver', head: 'Version', cls: 'mono', cell: (x) => (x.from ? (x.to && x.to !== x.from ? `${x.from} → ${x.to}` : x.from) : '-') },
               { key: 'state', head: 'Status', cell: (x) => <Status tone={TONE[x.state] || 'off'}>{WORD[x.state] || x.state}</Status> },
               { key: 'detail', head: 'Detail', cell: (x) => (<span style={{ whiteSpace: 'normal' }}>{x.detail}{x.note ? ` ${x.note}` : ''}</span>) },
@@ -107,7 +114,7 @@ export function Fleet() {
           />
         </Section>
       )}
-      <Section title="Updates" hint="Choose a server to update it on its own page. Restart a TrueNAS only when the machines that keep their disks on it can pause." actions={<>{ready.length > 0 && !(run && run.status === 'running') && <Btn kind="primary" onClick={startAll}>Update all TrueNAS ({ready.length})</Btn>}<Btn onClick={upd.reload}>Check again</Btn></>}>
+      <Section title="Updates" hint="Choose a server to update it on its own page. Restart a TrueNAS only when the machines that keep their disks on it can pause." actions={<>{ready.length > 0 && !(run && run.status === 'running') && <Btn kind="primary" onClick={startAll}>Update all TrueNAS ({ready.length})</Btn>}{readyPve.length > 0 && !(run && run.status === 'running') && <Btn kind="primary" onClick={startPve}>Update all Proxmox ({readyPve.length})</Btn>}<Btn onClick={upd.reload}>Check again</Btn></>}>
         <Loading state={upd}>
           <Table
             rows={upd.data || []}
@@ -221,6 +228,51 @@ function UpdateAll({ rows, close }) {
       <div className="dlg-foot">
         <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>
         <button type="button" className="btn primary" disabled={!sure || chosen.length === 0} onClick={() => close({ shutdown, servers: chosen.map((r) => ({ id: r.s.id, from: r.data.version, to: r.data.next, guests: r.data.guests })) })}>Update {chosen.length} server{chosen.length === 1 ? '' : 's'}</button>
+      </div>
+    </>
+  );
+}
+
+/* ---------- the plan for updating several Proxmox servers ---------- */
+function UpdateAllPve({ rows, close, refresh }) {
+  const ui = useUI();
+  const [okShell, setOkShell] = useState(() => new Set(rows.filter((r) => r.s.shell).map((r) => r.s.id)));
+  const [on, setOn] = useState(() => new Set(rows.filter((r) => r.s.shell).map((r) => r.s.id)));
+  const [reboot, setReboot] = useState(false);
+  const flip = (id) => setOn((old) => { const n = new Set(old); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const setup = async (r) => {
+    if (!(await askShell(ui, r.s, `Tandem installs Proxmox updates through that server's shell, so it needs shell access to ${r.s.name} first.`))) return;
+    refresh();
+    setOkShell((o) => new Set(o).add(r.s.id));
+    setOn((o) => new Set(o).add(r.s.id));
+  };
+  const chosen = rows.filter((r) => on.has(r.s.id) && okShell.has(r.s.id));
+  return (
+    <>
+      <div className="dlg-body">
+        <h2>Update all Proxmox servers</h2>
+        <p className="muted" style={{ marginTop: 0 }}>Tandem installs the waiting packages on each server, one after another, the same way the Upgrade button in Proxmox does. Your existing configuration files are kept and nothing is asked. If one fails, the rest are left alone.</p>
+        <div className="opt-list">
+          {rows.map((r) => (
+            <label key={r.s.id} className={`opt check-opt ${on.has(r.s.id) ? 'on' : ''}`}>
+              <input type="checkbox" disabled={!okShell.has(r.s.id)} checked={on.has(r.s.id) && okShell.has(r.s.id)} onChange={() => flip(r.s.id)} />
+              <span>
+                <b>{r.s.name}</b>
+                <span className="mono">{r.data.version}</span>
+                <span className="tag">{r.data.packages} package{r.data.packages === 1 ? '' : 's'}</span>
+                {!okShell.has(r.s.id) && <button type="button" className="btn sm" style={{ marginLeft: 8 }} onClick={(e) => { e.preventDefault(); setup(r); }}>Set up shell access</button>}
+                <span className="small muted" style={{ display: 'block' }}>{okShell.has(r.s.id) ? 'Its machines keep running while packages are installed.' : 'Needs shell access first: Proxmox has no other way to install updates.'}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <label className="field check" style={{ marginTop: 14, display: 'block' }}>
+          <input type="checkbox" checked={reboot} onChange={(e) => setReboot(e.target.checked)} /> <span>Restart a server afterwards if a new kernel was installed<span className="help" style={{ display: 'block' }}>A new kernel only takes effect after a restart, and a restart stops every machine on that server until it is back. Left off, Tandem tells you which servers are waiting for one.</span></span>
+        </label>
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>
+        <button type="button" className="btn primary" disabled={chosen.length === 0} onClick={() => close({ reboot, servers: chosen.map((r) => ({ id: r.s.id, from: r.data.version })) })}>Update {chosen.length} server{chosen.length === 1 ? '' : 's'}</button>
       </div>
     </>
   );

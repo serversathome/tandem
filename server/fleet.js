@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { sshExec } from './ssh.js';
 
 // "Update all": bring several TrueNAS servers up to date, one after another.
 //
@@ -149,6 +150,47 @@ export function makeFleet({ servers, dataDir, demo }) {
     return finish(s, tn, await comeBack(s, tn, lost > 2));
   }
 
+  // A Proxmox server: install pending packages over SSH with Tandem's key. Proxmox has no
+  // API for this. Existing configuration files are kept and nothing is asked. A restart is
+  // only done when asked for and a newer kernel is waiting.
+  async function onePve(s) {
+    const hit = servers.pick('pve', s.id);
+    if (!hit || !hit.client) throw fatal('Tandem is not connected to it.');
+    if (s.state === 'updating' || s.state === 'rebooting') throw fatal('Tandem restarted while this server was being updated. Check it under Host & updates.');
+    const ssh = servers.sshTarget(s.id);
+    if (!ssh) return set(s, { state: 'skipped', detail: 'Skipped: shell access is not set up for it (Servers page).' });
+    const version = async () => (await hit.client.request('GET', '/version')).version;
+    set(s, { state: 'checking', detail: 'Looking at what is waiting', from: await version() });
+    set(s, { state: 'updating', detail: 'Refreshing the package list' });
+    log(s, 'apt dist-upgrade');
+    let last = '';
+    const cmd = 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q 2>&1 | tail -3; apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade 2>&1; echo "TANDEM_RC=$?"; echo "TANDEM_KERNEL=$(uname -r) $(ls /boot/vmlinuz-* 2>/dev/null | sort -V | tail -1 | sed s,/boot/vmlinuz-,,)"';
+    const r = await sshExec(ssh, cmd, { timeout: 45 * 60000, onData: (t) => {
+      const line = t.split(/[\r\n]+/).map((x) => x.trim()).filter((x) => x && !x.startsWith('TANDEM_')).pop();
+      if (line && line !== last) { last = line; set(s, { detail: line.slice(0, 160) }); }
+    } });
+    const rc = /TANDEM_RC=(\d+)/.exec(r.out);
+    if (!rc || rc[1] !== '0') throw fatal(`The upgrade stopped with an error. Last lines: ${r.out.split('\n').filter((x) => x.trim() && !x.startsWith('TANDEM_')).slice(-3).join(' | ').slice(0, 400)}`);
+    const count = (/(\d+) upgraded, (\d+) newly installed/.exec(r.out) || [])[0] || 'nothing to upgrade';
+    const k = /TANDEM_KERNEL=(\S+) (\S+)/.exec(r.out);
+    const newKernel = k && k[1] !== k[2] ? k[2] : null;
+    if (newKernel && run.reboot) {
+      const before = (await hit.client.request('GET', `/nodes/${ssh.node}/status`).catch(() => ({}))).uptime || 0;
+      set(s, { state: 'rebooting', detail: `Restarting to use kernel ${newKernel}` });
+      await sshExec(ssh, 'systemctl reboot', { timeout: 20000 }).catch(() => {});
+      const until = Date.now() + 30 * 60000;
+      for (;;) {
+        await sleep(10000);
+        const up = (await hit.client.request('GET', `/nodes/${ssh.node}/status`).catch(() => null));
+        if (up && up.uptime && (up.uptime < before || before === 0) && up.uptime < 1500) break;
+        if (Date.now() > until) throw fatal('It did not come back within 30 minutes. Check the server itself.');
+      }
+    }
+    const now = await version();
+    set(s, { state: 'done', to: now, detail: `${count}. Now on ${now}.${newKernel && !run.reboot ? ` Restart it to use the new kernel ${newKernel}.` : ''}` });
+    log(s, `done: ${count}`);
+  }
+
   async function work() {
     if (working || !run || run.status !== 'running') return;
     working = true;
@@ -156,7 +198,7 @@ export function makeFleet({ servers, dataDir, demo }) {
       for (const s of run.steps) {
         if (['done', 'skipped', 'failed'].includes(s.state)) continue;
         try {
-          await one(s);
+          await (s.kind === 'pve' ? onePve(s) : one(s));
         } catch (e) {
           set(s, { state: 'failed', detail: e.message || 'Something went wrong' });
           log(s, `failed: ${e.message}`);
@@ -197,18 +239,18 @@ export function makeFleet({ servers, dataDir, demo }) {
       if (!demo) try { fs.unlinkSync(file); } catch {}
       return null;
     },
-    start({ servers: picked, shutdown }) {
+    start({ servers: picked, shutdown, reboot }) {
       if (run && run.status === 'running') throw new Error('An update run is already going.');
       const list = (Array.isArray(picked) ? picked : []).map((p) => {
-        const hit = servers.pick('tn', String(p.id || ''));
+        const hit = servers.pick('tn', String(p.id || '')) || servers.pick('pve', String(p.id || ''));
         if (!hit || !p.id) throw new Error('One of those servers is not connected.');
         const g = (Array.isArray(p.guests) ? p.guests : []).filter((x) => x && /^\d+$/.test(String(x.vmid)) && ['qemu', 'lxc'].includes(x.type) && /^[A-Za-z0-9-]+$/.test(String(x.node || '')) && x.server);
-        return { id: hit.spec.id, name: hit.spec.name, local: servers.dockerVia(hit.spec.id) === 'socket', state: 'waiting', detail: '', from: p.from || null, to: p.to || null, guests: g.map((x) => ({ server: String(x.server), node: x.node, type: x.type, vmid: Number(x.vmid), name: String(x.name || x.vmid).slice(0, 80) })) };
+        return { id: hit.spec.id, name: hit.spec.name, kind: hit.spec.kind, local: servers.dockerVia(hit.spec.id) === 'socket', state: 'waiting', detail: '', from: p.from || null, to: p.to || null, guests: g.map((x) => ({ server: String(x.server), node: x.node, type: x.type, vmid: Number(x.vmid), name: String(x.name || x.vmid).slice(0, 80) })) };
       });
       if (!list.length) throw new Error('Choose at least one server.');
       // the server Tandem runs on goes last
       list.sort((a, b) => (a.local ? 1 : 0) - (b.local ? 1 : 0));
-      run = { id: Date.now(), startedAt: Date.now(), status: 'running', shutdown: !!shutdown, steps: list };
+      run = { id: Date.now(), startedAt: Date.now(), status: 'running', shutdown: !!shutdown, reboot: !!reboot, steps: list };
       save();
       (demo ? pretend() : work()).catch(() => {});
       return run;

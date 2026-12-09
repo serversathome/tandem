@@ -91,6 +91,11 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   the pools, saves a copy of the configuration, installs the update, restarts the server and
   waits for it to come back healthy. You choose whether dependent Proxmox machines are shut
   down first or left to pause. The server Tandem runs on goes last, and a failure stops the run.
+- **No more signing in to the Proxmox shell**: type a server's root password once (when adding
+  it, or when a screen needs it) and Tandem adds its own key to that server, then forgets the
+  password. The script library and host shell then open straight away.
+- **Update all Proxmox servers in one go**: pending packages are installed on each server in
+  turn, keeping your configuration files. Restarting for a new kernel is your choice.
 - **Find anything** (Ctrl+K): machines, datasets, apps, shares and storage across every server.
 - **Start or shut down several machines at once**, across servers, from the combined list.
 - **Back up to another TrueNAS on a schedule**: one form (what, where, how often, how long to
@@ -168,8 +173,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.13.0` | Exactly that release. Never changes |
-| `0.13` | The newest `0.13.x` release |
+| `0.14.0` | Exactly that release. Never changes |
+| `0.14` | The newest `0.14.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.
@@ -278,7 +283,8 @@ logs are shown as they are, so treat anyone who can open Tandem as someone who c
 
 Everything is in the data folder (`./tandem-data` in the example):
 
-- `servers.json`: your servers' addresses and API keys.
+- `servers.json`: your servers' addresses and API keys, and for Proxmox servers with shell
+  access, Tandem's SSH key for that server (root on it).
 - `config-copies/`: a daily copy of each TrueNAS's configuration (newest 14), if you leave
   that option ticked for the server. These files contain that server's secrets. Tandem never
   serves them to a browser; collect them from the folder when you need one.
@@ -303,8 +309,7 @@ replication tasks named "Tandem backup: ...". All of it is visible, and removabl
 
 ## Not yet
 
-Shrinking disks, installing Proxmox updates without its own upgrade console (Proxmox has no
-API for it), installing new apps or editing compose files,
+Shrinking disks, installing new apps or editing compose files,
 updating images of containers that are not catalog apps, creating TrueNAS virtual machines,
 users and groups, a full access-list editor, pool creation and disk replacement, certificates,
 file upload and download. Use the native UI for those for now.
