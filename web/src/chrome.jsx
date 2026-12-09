@@ -104,7 +104,7 @@ export function WindowBar({ skin, title, section, route }) {
       <div className="winbar gnome-bar">
         <span />
         <b>{title}</b>
-        <span className="g-ctl"><i className="min" /><i className="max" /><i className="close" /></span>
+        <span />
       </div>
     );
   }

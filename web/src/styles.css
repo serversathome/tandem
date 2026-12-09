@@ -1751,7 +1751,9 @@ button.tag.update-tag:hover, button.tag.update-tag:focus-visible { background: v
 :root[data-skin='gnome'] .winhead { top: 0; }
 @media (min-width: 861px) {
   :root[data-skin='macos'] .shell { top: 22px; }
-  :root[data-skin='xp'] .shell { inset: 0 0 30px 0; border: 0; border-radius: 0; box-shadow: none; }
+  /* one row that takes the whole height: there is no title bar row above it any more */
+  :root[data-skin='xp'] .shell { inset: 0 0 30px 0; width: auto; max-width: none; border: 0; border-radius: 0; box-shadow: none; grid-template-rows: minmax(0, 1fr); }
+  :root[data-skin='xp'] .rail, :root[data-skin='xp'] .main { grid-row: 1; height: 100%; min-height: 0; }
 }
 :root[data-skin='macos'] .rail-foot { display: flex; }
 
