@@ -1,4 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { explain } from './glossary.js';
+
+// Explanations for beginners can be switched off (Theme menu). Remembered per browser.
+export const helpOn = () => document.documentElement.dataset.help !== 'off';
+export function setHelp(on) {
+  if (on) delete document.documentElement.dataset.help;
+  else document.documentElement.dataset.help = 'off';
+  localStorage.setItem('tandem-help', on ? 'on' : 'off');
+}
+if (typeof localStorage !== 'undefined' && localStorage.getItem('tandem-help') === 'off') document.documentElement.dataset.help = 'off';
+
 
 /* ---------- Layout pieces ---------- */
 
@@ -9,7 +21,7 @@ export function Page({ scope, eyebrow, title, lede, actions, crumb, children }) 
         <div>
           {crumb && <div className="crumb">{crumb}</div>}
           {eyebrow && <div className={`eyebrow ${scope || ''}`}>{eyebrow}</div>}
-          <h1>{title}</h1>
+          <h1>{title}<HelpDot label={title} /></h1>
           {lede && <p className="lede">{lede}</p>}
         </div>
         {actions && <div className="page-actions">{actions}</div>}
@@ -19,11 +31,53 @@ export function Page({ scope, eyebrow, title, lede, actions, crumb, children }) 
   );
 }
 
+// ---- explanations for beginners ----
+// A word with a dotted underline, or a small "?" dot: hover, focus or tap it
+// for a short explanation from the glossary. Nothing is drawn when the
+// glossary has no entry for the label or explanations are switched off.
+function useTip(label) {
+  const ui = useContext(Ctx);
+  const entry = explain(label);
+  if (!entry || !ui) return null;
+  const show = (e) => helpOn() && ui.tip(e.currentTarget, entry);
+  const hide = () => ui.tip(null);
+  return { onMouseEnter: show, onFocus: show, onMouseLeave: hide, onBlur: hide, show, hide };
+}
+
+export function Explained({ label, children }) {
+  const t = useTip(label);
+  if (!t) return children;
+  return (
+    <span className="explained" onMouseEnter={t.onMouseEnter} onMouseLeave={t.onMouseLeave} onFocus={t.onFocus} onBlur={t.onBlur} onTouchStart={t.show}>
+      {children}
+    </span>
+  );
+}
+
+export function HelpDot({ label }) {
+  const t = useTip(label);
+  if (!t) return null;
+  return (
+    <button
+      type="button"
+      className="help-dot"
+      aria-label={`What is this? ${typeof label === 'string' ? label : ''}`}
+      onMouseEnter={t.onMouseEnter}
+      onMouseLeave={t.onMouseLeave}
+      onFocus={t.onFocus}
+      onBlur={t.onBlur}
+      onClick={(e) => { e.stopPropagation(); t.show(e); }}
+    >
+      ?
+    </button>
+  );
+}
+
 export function Section({ title, hint, actions, children }) {
   return (
     <section className="section">
       <div className="section-head">
-        <h2>{title}</h2>
+        <h2>{title}<HelpDot label={title} /></h2>
         {actions && <div className="page-actions">{actions}</div>}
       </div>
       {hint && <p className="hint">{hint}</p>}
@@ -110,10 +164,10 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, o
                 <th key={c.key} className={c.right ? 'r' : ''} style={c.width ? { width: c.width } : undefined} aria-sort={on ? (order.dir === 1 ? 'ascending' : 'descending') : undefined}>
                   {canSort(c) ? (
                     <button type="button" className={`th-sort ${on ? 'on' : ''}`} onClick={() => cycle(c.key)} title={`Sort by ${typeof c.head === 'string' ? c.head.toLowerCase() : 'this column'}`}>
-                      {c.head}
+                      <Explained label={c.help || c.head}>{c.head}</Explained>
                       <span className="arrow" aria-hidden="true">{on ? (order.dir === 1 ? '▲' : '▼') : '↕'}</span>
                     </button>
-                  ) : c.head}
+                  ) : <Explained label={c.help || c.head}>{c.head}</Explained>}
                 </th>
               );
             })}
@@ -178,7 +232,7 @@ export function Facts({ items }) {
         .filter((x) => x && x[1] != null && x[1] !== '')
         .map(([k, v]) => (
           <div key={k}>
-            <dt>{k}</dt>
+            <dt><Explained label={k}>{k}</Explained></dt>
             <dd>{v}</dd>
           </div>
         ))}
@@ -494,6 +548,36 @@ export function UIProvider({ children }) {
   const [dialog, setDialog] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [menu, setMenu] = useState(null);
+  const [tip, setTip] = useState(null);
+  const showTip = useCallback((el, entry) => {
+    if (!el || !entry) return setTip(null);
+    const r = el.getBoundingClientRect();
+    const w = Math.min(300, window.innerWidth - 16);
+    let x = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8));
+    let y = r.bottom + 8;
+    const above = y + 130 > window.innerHeight;
+    if (above) y = r.top - 8;
+    // inside a dialog the tip must live in the dialog, which sits above the page
+    const host = el.closest('dialog[open]');
+    if (host) {
+      const hr = host.getBoundingClientRect();
+      x = x - hr.left + host.scrollLeft;
+      y = y - hr.top + host.scrollTop;
+    }
+    setTip({ x, y, w, above, entry, host });
+  }, []);
+  useEffect(() => {
+    if (!tip) return undefined;
+    const close = () => setTip(null);
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('hashchange', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('hashchange', close);
+    };
+  }, [tip]);
   useEffect(() => {
     if (!menu) return undefined;
     const close = () => setMenu(null);
@@ -609,6 +693,7 @@ export function UIProvider({ children }) {
     custom: (render) => open('custom', render),
     toast,
     act,
+    tip: showTip,
     // Right-click menu. items: [{ label, onClick, danger, disabled }] or '-' for a divider.
     menu: (e, items) => {
       const list = items.filter(Boolean);
@@ -648,6 +733,13 @@ export function UIProvider({ children }) {
             )
           )}
         </div>
+      )}
+      {tip && createPortal(
+        <div className={`tip ${tip.above ? 'above' : ''}`} role="tooltip" style={{ left: tip.x, top: tip.y, width: tip.w, position: tip.host ? 'absolute' : 'fixed' }}>
+          <b>{tip.entry.title}</b>
+          {tip.entry.text}
+        </div>,
+        tip.host || document.body
       )}
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (

@@ -1,0 +1,88 @@
+// Plain-language explanations for the words a newcomer is most likely to trip
+// over. One place, so a term is explained the same way wherever it appears.
+//
+// Each entry: the labels it answers to (exactly as they appear on screen,
+// compared without case), a title, and one or two short sentences.
+// Better wording is very welcome: edit this file and nothing else.
+
+const G = [
+  // ----- storage -----
+  [['Pool', 'Pools & disks', 'Storage pool'], 'Pool', 'A group of disks that work together as one big space. A pool can usually lose a disk without losing data, depending on how it was built.'],
+  [['Dataset', 'Datasets & snapshots'], 'Dataset', 'A folder with superpowers. Each dataset can have its own snapshots, space limit, compression and permissions, which a plain folder cannot.'],
+  [['Folder'], 'Folder', 'An ordinary directory inside a dataset. It follows the settings of the dataset it lives in and cannot be snapshotted on its own.'],
+  [['Snapshot', 'Snapshots', 'Taken'], 'Snapshot', 'A frozen picture of a dataset or machine at one moment. It takes almost no space at first, and you can go back to it or pull single files out of it later.'],
+  [['Snapshot schedules', 'Schedules'], 'Snapshot schedule', 'Takes snapshots automatically, for example every night, and throws away old ones after the time you choose.'],
+  [['Kept for', 'Keeps'], 'Retention', 'How long old copies are kept before they are deleted automatically to free space.'],
+  [['Scheduled error checks (scrubs)', 'Scrub'], 'Scrub', 'TrueNAS reads every block in the pool and compares it with its checksum, repairing silent damage from a good copy. Normal to run every week or two.'],
+  [['Replication'], 'Replication', 'Copies snapshots of a dataset to another pool or another TrueNAS, so a second copy exists if the first is lost.'],
+  [['Cloud sync'], 'Cloud sync', 'Copies a folder to or from a cloud provider such as Google Drive or Backblaze. This is usually your off-site copy.'],
+  [['Compression'], 'Compression', 'Data is squeezed as it is written and unpacked as it is read. It saves space, costs almost no speed, and is safe to leave on.'],
+  [['Duplicate removal'], 'Deduplication', 'Stores identical blocks only once. It needs a lot of memory and is rarely worth switching on at home.'],
+  [['Space limit'], 'Quota', 'The most space this dataset may use. Without a limit it can grow until the pool is full.'],
+  [['Encrypted'], 'Encryption', 'The data on disk is scrambled and needs a key to read. Keep the key safe: without it the data is gone for good.'],
+  [['Upper/lower case'], 'Case sensitivity', 'Whether "Photo.jpg" and "photo.jpg" count as the same file. Windows shares expect them to be the same.'],
+  [['Space it holds', 'Holds'], 'Space held by a snapshot', 'Space that would be freed if this snapshot were deleted. It grows as the live data changes away from the snapshot.'],
+  [['Health'], 'Disk health', 'A verdict from the report every drive keeps about itself (SMART): bad sectors, errors and self-test results. "Watch" means not failing, but worth checking your backups.'],
+  [['Last self-test', 'Self-test history'], 'Self-test', 'A check the drive runs on itself. A short test takes about two minutes; a long test reads the whole surface and can take many hours.'],
+  [['Serial', 'Serial number'], 'Serial number', 'Printed on the drive label. It is the reliable way to find the right physical disk, because names like sda can change after a restart.'],
+  [['Drive’s own score'], 'Normalized value', 'The drive rates each attribute itself, usually from 100 or 200 downward. At or below the limit means the maker considers that attribute failed.'],
+  // ----- sharing -----
+  [['Windows and Mac shares (SMB)'], 'SMB share', 'The usual way to reach a folder from Windows, macOS and phones. It appears as a network drive.'],
+  [['Linux shares (NFS)'], 'NFS share', 'The usual way for Linux machines and hypervisors like Proxmox to mount a folder. Access is granted by network address, not by password.'],
+  [['Permissions', 'May', 'Who', 'Allowed'], 'Permissions', 'Who may read, change or open what. Simple Unix permissions give one owner, one group and everyone else; an access list (ACL) can name many users and groups.'],
+  [['Access'], 'Share access', 'Whether people connecting through this share may change files or only read them.'],
+  // ----- protection, tasks, services -----
+  [['Data protection'], 'Data protection', 'Everything that keeps a second copy of your data: snapshots, replication, cloud sync and error checks.'],
+  [['Scheduled tasks', 'Runs at most every', 'Checks whether one is due'], 'Scheduled task', 'A command or job that TrueNAS runs by itself at set times (a cron job).'],
+  [['Services', 'Service'], 'Service', 'A background feature of TrueNAS, such as file sharing or remote login. A service that is off does nothing and listens on no port.'],
+  [['Starts with TrueNAS', 'Start with TrueNAS'], 'Start automatically', 'Whether this starts by itself whenever TrueNAS boots.'],
+  [['Update profile'], 'Update profile', 'How early you get new TrueNAS versions. General is the tested, steady choice; Early Adopter gets releases sooner, with more risk.'],
+  [['Alerts'], 'Alerts', 'Things TrueNAS wants you to know about, from routine notices to real problems. Dismissing one only hides it.'],
+  // ----- apps -----
+  [['Apps'], 'Apps', 'Software running on TrueNAS in containers. Tandem shows both kinds together: apps from the TrueNAS catalog, and any other Docker containers and compose stacks.'],
+  [['Catalog apps', 'App'], 'Catalog app', 'An app installed from the TrueNAS app catalog. TrueNAS manages its settings and updates.'],
+  [['Compose file'], 'Compose file', 'A text file describing one or more Docker containers that belong together (a stack): their images, ports, folders and settings.'],
+  [['Image'], 'Image', 'The packaged software a container runs. Updating an app means pulling a newer image and recreating the container from it.'],
+  [['Inside the container'], 'Mount', 'A folder on the server made visible inside the container at this path. Data written there survives when the container is replaced.'],
+  [['Restarts by Docker', 'When it stops'], 'Restart policy', 'What Docker does when the container stops: leave it, or start it again by itself.'],
+  // ----- network -----
+  [['Gateway'], 'Gateway', 'The address of your router: where traffic goes when it is headed outside your own network.'],
+  [['Name lookup (DNS)'], 'DNS', 'The servers that turn names like example.com into addresses. If these are wrong, updates and apps fail even though the network is up.'],
+  [['MTU'], 'MTU', 'The largest packet the network card sends. 1500 is standard; change it only if your whole network is set up for larger frames.'],
+  [['Hardware address'], 'MAC address', 'The fixed identifier of a network card. Routers use it to always hand out the same address to a device.'],
+  [['IPv4 address', 'Address', 'Addresses'], 'IP address', 'The number other devices use to reach this one on your network, for example 192.168.1.20.'],
+  [['Gets its address'], 'DHCP or static', 'Automatic (DHCP) means your router picks the address and it may change. Fixed (static) means it always stays the same, which servers usually want.'],
+  [['Extra routes'], 'Static route', 'A rule saying "to reach that network, go through this address". Only needed in unusual setups.'],
+  [['Firewall'], 'Firewall', 'Whether Proxmox filters traffic to this network card using its firewall rules.'],
+  [['Connected to'], 'Bridge', 'A virtual network switch on the host. Machines connected to the same bridge are on the same network as the host\'s physical port.'],
+  // ----- proxmox -----
+  [['Virtual machines & containers'], 'VMs and containers', 'A virtual machine is a whole pretend computer with its own operating system. A container (LXC) shares the host\'s Linux kernel, so it is lighter and starts faster but can only run Linux.'],
+  [['Unprivileged container'], 'Unprivileged container', 'The container\'s administrator is an ordinary user on the host, so a break-out does much less harm. Leave this on unless something truly needs otherwise.'],
+  [['QEMU guest agent'], 'Guest agent', 'A small helper installed inside a virtual machine. It lets Proxmox shut it down cleanly, see its addresses and take consistent backups.'],
+  [['Start at boot', 'Starts with the host'], 'Start at boot', 'Whether this machine starts by itself when the Proxmox host boots.'],
+  [['Start and shutdown order', 'Boot order'], 'Order', 'The sequence in which things happen: which machines start first when the host boots, or which disk a machine tries to boot from first.'],
+  [['Processor type'], 'Processor type', 'Which processor the machine believes it has. "host" is fastest; a generic type lets the machine move between different hosts.'],
+  [['Machine type'], 'Machine type', 'The virtual motherboard. q35 is the modern choice; i440fx is older and the most compatible.'],
+  [['Disk controller'], 'Disk controller', 'How virtual disks are attached. VirtIO SCSI is fastest; Windows needs its drivers loaded during install.'],
+  [['Firmware'], 'Firmware (BIOS or UEFI)', 'How the machine starts up. UEFI is what modern systems and Windows 11 expect; SeaBIOS is the older style.'],
+  [['Protection'], 'Protection', 'A safety catch. A protected machine or backup cannot be deleted until protection is switched off.'],
+  [['Features'], 'Container features', 'Extra abilities for a container, such as nesting (needed to run Docker inside it).'],
+  [['Console mode'], 'Console mode', 'What you see when you open the container\'s console: a login prompt (tty), a direct shell, or the raw console.'],
+  [['Tags'], 'Tags', 'Labels you choose, for grouping and finding machines. They change nothing about how a machine runs.'],
+  [['Backups', 'Recent backup runs'], 'Backup', 'A complete copy of a machine stored somewhere else, so it can be restored even if the machine or its disk is lost. A snapshot alone is not a backup.'],
+  [['Proxmox storage', 'Stored on', 'Storage'], 'Storage', 'A place Proxmox can keep things: machine disks, backups, installer images and templates. Each storage allows only some of those.'],
+  [['Waiting time (pressure)'], 'Pressure', 'How much of the time programs had to wait for processor, memory or disk. Near zero is healthy; sustained high numbers mean the host is overloaded.'],
+  [['Load'], 'Load', 'Roughly how many programs want the processor at once. Up to the number of threads is fine; well above it means things are queueing.'],
+  [['How they depend on each other', 'If TrueNAS goes down', 'Machines with disks here'], 'Dependencies', 'Proxmox machines whose disks live on a TrueNAS share stop working while TrueNAS is down or restarting. Plan restarts with that in mind.'],
+  [['Error-correcting memory'], 'ECC memory', 'Memory that detects and fixes its own bit errors. Good for a storage server, not required.'],
+  [['Kernel'], 'Kernel', 'The core of the operating system. A newly installed kernel only takes effect after a restart.'],
+];
+
+const INDEX = new Map();
+G.forEach(([labels, title, text]) => labels.forEach((l) => INDEX.set(l.toLowerCase(), { title, text })));
+
+// The explanation for a label as shown on screen, or null if there is none.
+export function explain(label) {
+  if (typeof label !== 'string') return null;
+  return INDEX.get(label.trim().toLowerCase()) || null;
+}

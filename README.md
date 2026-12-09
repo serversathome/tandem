@@ -44,6 +44,7 @@ More of the same idea:
 - Tasks that ended with warnings say so, instead of looking like failures or successes.
 - TrueNAS release notes shown as readable text before you update, and a choice of update profile.
 - Right-click any row or card for a menu of what you can do with it.
+- Built-in explanations for beginners: a small ? or a dotted word explains terms like dataset, snapshot and scrub when you hover or tap. One switch hides them all.
 - Every table sorts by any column. Nothing scrolls sideways. Works on a phone.
 - `READ_ONLY=true` turns the whole thing into a safe status page, enforced by the server.
 
@@ -103,8 +104,8 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.3.0` | Exactly that release. Never changes |
-| `0.3` | The newest `0.3.x` release |
+| `0.4.0` | Exactly that release. Never changes |
+| `0.4` | The newest `0.4.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
 on purpose.

@@ -1669,3 +1669,14 @@ table.t tr.row-bad td { background: color-mix(in srgb, var(--bad) 13%, transpare
 table.t tr.row-warn td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
 table.t tr.row-bad td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
 table.t tr.row-key td:first-child, table.t tr.row-warn td:first-child, table.t tr.row-bad td:first-child { padding-left: 12px; }
+
+/* ---------- explanations for beginners ---------- */
+.help-dot { all: unset; box-sizing: border-box; display: inline-grid; place-items: center; width: 17px; height: 17px; margin-left: 8px; border-radius: 50%; border: 1px solid var(--glass-border); color: var(--muted); font: 700 11px/1 var(--sans, inherit); cursor: help; vertical-align: middle; position: relative; top: -2px; letter-spacing: 0; text-transform: none; }
+.help-dot:hover, .help-dot:focus-visible { color: var(--accent); border-color: var(--accent); }
+.explained { text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); text-underline-offset: 3px; cursor: help; }
+:root[data-help='off'] .help-dot { display: none; }
+:root[data-help='off'] .explained { text-decoration: none; cursor: inherit; }
+.tip { z-index: 90; box-sizing: border-box; padding: 11px 13px; border-radius: 12px; background: var(--glass-strong); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28); color: var(--ink); font-size: 13px; line-height: 1.5; font-weight: 400; text-transform: none; letter-spacing: 0; text-align: left; white-space: normal; pointer-events: none; }
+.tip.above { transform: translateY(-100%); }
+.tip b { display: block; margin-bottom: 3px; font-size: 13px; }
+:root:where([data-skin]:not([data-skin='glass'])) .tip { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--panel, var(--glass-strong)); }

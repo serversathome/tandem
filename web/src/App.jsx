@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getStatus } from './api.js';
 import { useHashRoute } from './hooks.js';
-import { UIProvider, useUI } from './ui.jsx';
+import { UIProvider, helpOn, setHelp, useUI } from './ui.jsx';
 import { StatusCtx } from './ctx.js';
 import Overview from './pages/Overview.jsx';
 import * as P from './pages/pve.jsx';
@@ -99,6 +99,7 @@ function ThemePanel() {
   const [skin, setSkinState] = useState(() => localStorage.getItem('tandem-skin') || 'glass');
   const [pal, setPal] = useState(() => localStorage.getItem('tandem-palette') || 'health');
   const [mode, setMode] = useState(() => localStorage.getItem('tandem-theme') || 'auto');
+  const [help, setHelpState] = useState(helpOn);
   const isDark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const applyPal = (id) => {
     setPal(id);
@@ -156,6 +157,14 @@ function ThemePanel() {
             </button>
           ))}
         </div>
+      </div>
+      <div className="theme-section">
+        <div className="panel-title">Explanations</div>
+        <div className="seg" role="group" aria-label="Explanations for beginners">
+          <button type="button" aria-pressed={help} onClick={() => { setHelp(true); setHelpState(true); }}>Show</button>
+          <button type="button" aria-pressed={!help} onClick={() => { setHelp(false); setHelpState(false); }}>Hide</button>
+        </div>
+        <p className="muted small" style={{ margin: '8px 0 0' }}>Small ? marks and dotted words explain a term when you hover or tap them. Hide them once you know your way around.</p>
       </div>
       <div className="theme-section">
         <div className="panel-title">Colors for gauges and graphs</div>
