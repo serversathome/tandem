@@ -15,7 +15,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.26.2';
+const VERSION = '0.26.3';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -484,8 +484,13 @@ if (config.demo && config.demoResetMinutes > 0) {
   }, config.demoResetMinutes * 60000).unref();
 }
 
+// Requests that change something and have not answered yet. Reported in /api/status so that
+// whoever restarts Tandem can wait for them instead of cutting one off halfway.
+let working = 0;
+
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
+  if (req.method === 'POST' && pathname.startsWith('/api/')) { working += 1; res.on('close', () => { working -= 1; }); }
   if (pathname === '/api/health') return send(res, 200, { ok: true });
   if (!hostAllowed(req)) {
     return send(
@@ -506,6 +511,8 @@ const server = http.createServer((req, res) => {
       readOnly: config.readOnly,
       fileTransfer: config.fileTransfer,
       sessions: shellSessions(),
+      // actions still in progress (minus this very request when it is a POST), and an update run under way
+      busy: Math.max(0, working - (req.method === 'POST' ? 1 : 0)) + (fleet.status() && fleet.status().status === 'running' ? 1 : 0),
       shell: (config.shell || config.demo) && !config.readOnly,
       servers: servers.list(),
       docker: { configured: !!docker, problem: problems.docker },

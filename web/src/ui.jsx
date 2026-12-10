@@ -724,7 +724,9 @@ export function UIProvider({ children }) {
         if (okMsg) toast(okMsg);
         return true;
       } catch (e) {
-        toast(e.message || 'Something went wrong', 'bad');
+        // the browser could not reach Tandem at all (it was restarting, or the network dropped)
+        const lost = e instanceof TypeError || /NetworkError|Failed to fetch|Load failed/i.test(String(e && e.message));
+        toast(lost ? 'Tandem did not answer, so the result is unknown. Tandem may have been restarting. Whatever you started may still have gone through: look at the page again in a moment before trying again.' : e.message || 'Something went wrong', 'bad');
         return false;
       }
     },
