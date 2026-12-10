@@ -181,6 +181,17 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     if (demo) throw new Error('This is the demo: its sample servers cannot be changed. Install Tandem to add your own.');
   };
 
+  // Every node of a cluster answers for the whole cluster, so a second entry for the same
+  // cluster would only show every machine twice.
+  async function notTwice(s, found, exceptId) {
+    if (s.kind !== 'pve' || !found.cluster) return;
+    for (const x of list.filter((y) => y.kind === 'pve' && y.id !== exceptId)) {
+      const c = (clients.get(x.id) || {}).client;
+      const cl = c && (await c.request('GET', '/cluster/status').catch(() => [])).find((y) => y.type === 'cluster');
+      if (cl && (cl['cluster-id'] || cl.name) === found.cluster.id) throw new Error(`This is another node of the cluster "${found.cluster.name}", which Tandem already reaches through "${x.name}". One entry covers every node of a cluster, so there is nothing to add.`);
+    }
+  }
+
   return {
     list: () => list.map(pub),
     // The Docker client for a TrueNAS (or for the machine Tandem runs on when no server is named).
@@ -291,18 +302,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       fs.mkdirSync(copyDir(s), { recursive: true, mode: 0o700 });
       const name = `${new Date().toISOString().slice(0, 10)}-${String(tag || 'manual').replace(/[^a-z0-9-]/gi, '')}.tar`;
       fs.writeFileSync(path.join(copyDir(s), name), buf, { mode: 0o600 });
-      // Every node of a cluster answers for the whole cluster, so a second entry for the same
-  // cluster would only show every machine twice.
-  async function notTwice(s, found, exceptId) {
-    if (s.kind !== 'pve' || !found.cluster) return;
-    for (const x of list.filter((y) => y.kind === 'pve' && y.id !== exceptId)) {
-      const c = (clients.get(x.id) || {}).client;
-      const cl = c && (await c.request('GET', '/cluster/status').catch(() => [])).find((y) => y.type === 'cluster');
-      if (cl && (cl['cluster-id'] || cl.name) === found.cluster.id) throw new Error(`This is another node of the cluster "${found.cluster.name}", which Tandem already reaches through "${x.name}". One entry covers every node of a cluster, so there is nothing to add.`);
-    }
-  }
-
-  return { file: name };
+      return { file: name };
     },
     // The server of this kind with this id, or the first of that kind when no id is given.
     pick(kind, id) {
