@@ -1843,3 +1843,10 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 
 /* a job's progress bar: one calm color all the way to 100% */
 .meter.progress .meter-bar i, .pve-scope .meter.progress .meter-bar i, .tn-scope .meter.progress .meter-bar i { background: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* columns that give way first when the window is not wide */
+@media (max-width: 1560px) { table.t th.hide-below-1560, table.t td.hide-below-1560 { display: none; } }
+@media (max-width: 1400px) { table.t th.hide-below-1400, table.t td.hide-below-1400 { display: none; } }
+@media (max-width: 1340px) { table.t th.hide-below-1340, table.t td.hide-below-1340 { display: none; } }
+@media (max-width: 1220px) { table.t th.hide-below-1220, table.t td.hide-below-1220 { display: none; } }
+@media (max-width: 1080px) { table.t td[class*='hide-below-'] { display: block; } }

@@ -121,8 +121,9 @@ export function AllGuests() {
             { key: 'server', head: 'Server', sort: (g) => g.server.name, cell: (g) => <ServerTag s={g.server} kind="pve" /> },
             { key: 'status', head: 'Status', sort: (g) => guestWord(g), cell: (g) => <Status tone={guestTone(g)}>{guestWord(g)}</Status> },
             { key: 'cpu', head: 'Processor', width: 130, sort: (g) => (g.status === 'running' ? g.cpu || 0 : null), cell: (g) => (g.status === 'running' ? <Meter compact metric="cpu" value={(g.cpu || 0) * 100} text={`${((g.cpu || 0) * 100).toFixed(0)}%`} /> : '-') },
-            { key: 'mem', head: 'Memory', width: 170, sort: (g) => (g.status === 'running' ? g.mem || 0 : null), cell: (g) => (g.status === 'running' ? <Meter compact metric="mem" value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} /> : '-') },
-            { key: 'up', head: 'Running for', cls: 'num', sort: (g) => (g.status === 'running' ? g.uptime || 0 : null), cell: (g) => (g.status === 'running' ? duration(g.uptime) : '-') },
+            { key: 'mem', head: 'Memory', width: 140, sort: (g) => (g.status === 'running' ? g.mem || 0 : null), cell: (g) => (g.status === 'running' ? <Meter compact metric="mem" value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} /> : '-') },
+            { key: 'disk', head: 'Disk', width: 140, cls: 'hide-below-1340', hideBelow: 1340, sort: (g) => (g.type === 'lxc' && g.status === 'running' && g.maxdisk ? g.disk / g.maxdisk : null), cell: (g) => (g.type === 'lxc' && g.status === 'running' && g.maxdisk ? <Meter compact metric="disk" value={pct(g.disk, g.maxdisk)} text={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} /> : g.maxdisk ? <span className="muted num" title={g.type === 'qemu' ? 'Proxmox knows how big a virtual machine\'s disk is, but not how full it is inside.' : 'Its size. How full it is shows while it runs.'}>{bytes(g.maxdisk)}</span> : '-') },
+            { key: 'up', head: 'Running for', cls: 'num hide-below-1560', hideBelow: 1560, sort: (g) => (g.status === 'running' ? g.uptime || 0 : null), cell: (g) => (g.status === 'running' ? duration(g.uptime) : '-') },
             {
               key: 'act', head: '', right: true,
               cell: (g) => (
