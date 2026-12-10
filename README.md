@@ -58,6 +58,24 @@ Tandem is not limited to one Proxmox and one TrueNAS. Add every server you have 
 **Servers** page: each one gets a guided form that explains where to create its key, tests
 the connection, and saves it. A Proxmox cluster is added once, by the address of any node.
 
+### Proxmox clusters
+
+Add a cluster the same way as a single server: the address of any one node, and one API
+token (tokens are cluster-wide). Tandem then shows every node and every machine on them, and
+refuses a second node of the same cluster so nothing is listed twice.
+
+- **It stays reachable when a node is down.** Tandem remembers the other nodes' addresses.
+  If the one you typed stops answering it carries on through another node, says so under
+  Health & updates, and goes back when the usual address returns.
+- **Update all** updates each node in turn, one at a time, so the rest keep the cluster going.
+- **Shell access set up once covers every node**, because Proxmox shares root's keys across
+  the cluster.
+- **Health & updates** warns when a node is offline or the cluster has lost quorum (too few
+  nodes online for Proxmox to accept changes).
+- **Moving machines between nodes**: a running virtual machine can go to any storage. A
+  stopped one can only go ZFS to ZFS or non-ZFS to non-ZFS, and a container cannot arrive on
+  ZFS from another kind. Tandem only offers storage that works and says why.
+
 - **Overview**: a card for every server, side by side, and one dependency table showing which
   Proxmox machines keep their disks on which TrueNAS.
 - **Choose what you look at**: with two or more servers of a kind, the sidebar shows a chip for
