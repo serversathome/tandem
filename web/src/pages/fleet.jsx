@@ -54,8 +54,10 @@ export function Fleet() {
     for (const s of status.servers.filter((x) => x.problem)) out.push({ s, tone: 'bad', text: `Tandem cannot reach it: ${String(x_problem(s)).slice(0, 140)}`, path: '/servers' });
     const p = await settle(hosts, async (s) => {
       const api = pveOf(s.id);
-      const [res, nodes, tasks] = await Promise.all([api.get('/cluster/resources'), api.get('/nodes'), api.get('/cluster/tasks').catch(() => [])]);
+      const [res, nodes, tasks, cstat] = await Promise.all([api.get('/cluster/resources'), api.get('/nodes'), api.get('/cluster/tasks').catch(() => []), api.get('/cluster/status').catch(() => [])]);
       const list = [];
+      const cl = cstat.find((x) => x.type === 'cluster');
+      if (cl && !cl.quorate) list.push({ tone: 'bad', text: `Cluster ${cl.name} has too few nodes online to agree (no quorum), so Proxmox refuses changes and will not start machines until more are back`, path: '/pve/node' });
       nodes.filter((n) => n.status !== 'online').forEach((n) => list.push({ tone: 'bad', text: `Host ${n.node} is offline`, path: '/pve/node' }));
       const seen = new Set();
       res.filter((r) => r.type === 'storage' && r.status !== 'available').forEach((x) => { if (seen.has(x.storage)) return; seen.add(x.storage); list.push({ tone: 'bad', text: `Storage ${x.storage} is unavailable${String(x.content || '').split(',').includes('backup') ? ', so backups to it cannot run' : ''}`, path: '/pve/storage' }); });

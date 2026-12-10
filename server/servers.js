@@ -62,7 +62,9 @@ async function probe(s) {
     if (s.kind === 'pve') {
       const v = await c.request('GET', '/version');
       const nodes = await c.request('GET', '/nodes').catch(() => []);
-      return { version: v && v.version, detail: nodes.length > 1 ? `Cluster of ${nodes.length} nodes` : nodes[0] ? `Node ${nodes[0].node}` : '' };
+      // every node of a cluster answers for the whole cluster, so one entry is enough
+      const cl = (await c.request('GET', '/cluster/status').catch(() => [])).find((x) => x.type === 'cluster');
+      return { version: v && v.version, cluster: cl ? { id: cl['cluster-id'] || cl.name, name: cl.name } : null, detail: cl ? `Cluster ${cl.name}, ${nodes.length} node${nodes.length === 1 ? '' : 's'}` : nodes.length > 1 ? `Cluster of ${nodes.length} nodes` : nodes[0] ? `Node ${nodes[0].node}` : '' };
     }
     if (s.kind === 'pbs') {
       const v = await c.request('GET', '/version');
@@ -196,6 +198,14 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       if (!s || !s.ssh || !s.ssh.key) return null;
       return { host: new URL(s.url).hostname, port: s.ssh.port || 22, privateKey: s.ssh.key, hostHash: s.ssh.hostHash, node: s.ssh.node };
     },
+    // Another node of the same cluster. Proxmox shares root's authorized keys between nodes,
+    // so the same key opens it. Its host key is remembered the first time and checked after.
+    sshNode(id, node, ip) {
+      const s = list.find((x) => x.id === id && x.kind === 'pve');
+      if (!s || !s.ssh || !s.ssh.key) return null;
+      const known = (s.ssh.nodes || {})[node];
+      return { host: ip, port: s.ssh.port || 22, privateKey: s.ssh.key, node, hostHash: known || undefined, onHostHash: known ? undefined : (h) => { s.ssh.nodes = { ...(s.ssh.nodes || {}), [node]: h }; save(); } };
+    },
     // Use the root password once to add Tandem's key to the host. The password is not kept.
     async enableShell(id, password, port) {
       guard();
@@ -300,6 +310,13 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       const s = validate(input, null);
       if (list.some((x) => x.kind === s.kind && x.url === s.url)) throw new Error('That server has already been added.');
       const found = await probe(s);
+      if (s.kind === 'pve' && found.cluster) {
+        for (const x of list.filter((y) => y.kind === 'pve')) {
+          const c = (clients.get(x.id) || {}).client;
+          const cl = c && (await c.request('GET', '/cluster/status').catch(() => [])).find((y) => y.type === 'cluster');
+          if (cl && (cl['cluster-id'] || cl.name) === found.cluster.id) throw new Error(`This is another node of the cluster "${found.cluster.name}", which Tandem already reaches through "${x.name}". One entry covers every node of a cluster, so there is nothing to add.`);
+        }
+      }
       s.id = crypto.randomBytes(5).toString('hex');
       if (s.docker) list.forEach((x) => { x.docker = false; });
       list.push(s);

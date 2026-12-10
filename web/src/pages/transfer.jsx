@@ -287,23 +287,28 @@ export function MigrateGuest({ guest, from, servers, close }) {
   }, []);
   const dest = places && places.find((p) => p.key === place);
 
-  // A container's disks cannot go between ZFS and other kinds of storage when it changes
-  // server (Proxmox has no way to convert them on the way). So find out what they are on now.
+  // Disks cannot go between ZFS and other kinds of storage (Proxmox has no way to convert
+  // them on the way), with one exception: a virtual machine that keeps running while it
+  // moves, whose disks are mirrored instead of copied. So find out what they are on now.
   const [onZfs, setOnZfs] = useState(null);
   useEffect(() => {
-    if (isVm) return;
     (async () => {
       try {
         const api = pveOf(from.id);
-        const [cfg, stores] = await Promise.all([api.get(`/nodes/${guest.node}/lxc/${guest.vmid}/config`), api.get(`/nodes/${guest.node}/storage`)]);
-        const used = Object.entries(cfg).filter(([k]) => /^(rootfs|mp\d+)$/.test(k)).map(([, v]) => String(v).split(':')[0]);
+        const [cfg, stores] = await Promise.all([api.get(`/nodes/${guest.node}/${guest.type}/${guest.vmid}/config`), api.get(`/nodes/${guest.node}/storage`)]);
+        const used = Object.entries(cfg).filter(([k, v]) => (isVm ? /^(scsi|virtio|sata|ide|efidisk|tpmstate)\d+$/.test(k) && !/media=cdrom/.test(String(v)) && String(v).includes(':') : /^(rootfs|mp\d+)$/.test(k))).map(([, v]) => String(v).split(':')[0]);
         const kinds = used.map((n) => (stores.find((x) => x.storage === n) || {}).type);
         if (alive.current) setOnZfs(kinds.some((t) => t === 'zfspool'));
       } catch {}
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const fits = (st) => isVm || !dest || !dest.remote || onZfs == null || (st.type === 'zfspool') === onZfs;
+  const converts = isVm && running && live; // mirrored while running, so any storage will do
+  // Tested on a real cluster. A stopped virtual machine, and a container changing server,
+  // can only go ZFS to ZFS or non-ZFS to non-ZFS. A container moving inside one cluster can
+  // leave ZFS for another kind, but cannot arrive on ZFS from another kind.
+  const rule = isVm ? (converts ? 'any' : 'same') : dest && dest.remote ? 'same' : 'into-zfs';
+  const fits = (st) => !dest || onZfs == null || rule === 'any' || (rule === 'same' ? (st.type === 'zfspool') === onZfs : onZfs || st.type !== 'zfspool');
 
   useEffect(() => {
     if (!dest) return;
@@ -332,7 +337,7 @@ export function MigrateGuest({ guest, from, servers, close }) {
   }, [place]);
 
   const usable = info ? info.stores.filter(fits) : [];
-  useEffect(() => { if (info && !usable.some((x) => x.storage === storage)) setStorage(usable[0] ? usable[0].storage : ''); }, [info, onZfs]);
+  useEffect(() => { if (info && !usable.some((x) => x.storage === storage)) setStorage(usable[0] ? usable[0].storage : ''); }, [info, onZfs, converts]);
   const clash = dest && dest.remote && info && info.taken.has(vmid.trim());
   const start = async () => {
     setPhase('starting');
@@ -404,9 +409,11 @@ export function MigrateGuest({ guest, from, servers, close }) {
               </div>
               {info && usable.length < info.stores.length && (
                 <div className="banner" style={{ marginTop: 12 }}>
-                  {usable.length === 0 ? <strong>None of the storage on that server can take this container. </strong> : null}
-                  A container's disks are on {onZfs ? 'ZFS' : 'non-ZFS'} storage here, and Proxmox can only move them to the same kind on another server, so {onZfs ? 'only ZFS storage is offered' : 'ZFS storage is not offered'}.
-                  {usable.length === 0 ? ` To get around it, first move its disk here to ${onZfs ? 'a folder (directory) storage' : 'ZFS storage'} with Hardware, Move, then try again.` : ''}
+                  {usable.length === 0 ? <strong>None of the storage there can take this {kindWord} as it is. </strong> : null}
+                  Its disks are on {onZfs ? 'ZFS' : 'non-ZFS'} storage here, and Proxmox cannot copy them to {onZfs ? 'another kind' : 'ZFS'}, so {onZfs ? 'only ZFS storage is offered' : 'ZFS storage is not offered'}.
+                  {isVm
+                    ? running ? ' Tick "Keep it running while it moves" and any storage can be used.' : ' A virtual machine that is running can go to any storage: start it first, then move it.'
+                    : usable.length === 0 ? ` To get around it, first move its disk here to ${onZfs ? 'a folder (directory) storage' : 'ZFS storage'} with Hardware, Move, then try again.` : ''}
                 </div>
               )}
               {running && isVm && <Chk checked={live} onChange={setLive} label="Keep it running while it moves" help="A live migration: the machine carries on working and switches over at the end. Untick to have Proxmox refuse unless it is shut down first." />}

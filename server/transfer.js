@@ -196,8 +196,11 @@ export function makeTransfer({ servers, demo }) {
     if (!to || to === from) {
       if (!targetNode || targetNode === node) throw new Error('Choose another node to move it to.');
       const body = { target: targetNode };
-      if (targetStorage) body.targetstorage = targetStorage;
+      // the two kinds spell this differently
+      if (targetStorage) body[kind === 'qemu' ? 'targetstorage' : 'target-storage'] = targetStorage;
       if (live) body[kind === 'qemu' ? 'online' : 'restart'] = 1;
+      // without this Proxmox refuses a running machine whose disks are on the node itself
+      if (live && kind === 'qemu') body['with-local-disks'] = 1;
       const upid = await src.client.request('POST', `${base}/migrate`, body);
       return { upid, node, server: from, how: 'cluster' };
     }

@@ -51,7 +51,7 @@ export function makeProxmox({ url, token, verifyTls, auth, product = 'Proxmox' }
             if (json && json.errors) {
               msg += ': ' + Object.entries(json.errors).map(([k, v]) => `${k}: ${String(v).trim()}`).join('; ');
             }
-            if (res.statusCode === 401) msg = `${product} rejected the API token (401). Check that the token was copied completely and has not expired.`;
+            if (res.statusCode === 401) msg = `${product} rejected the API token (401). Check that the token was copied completely and has not expired. A server that has just joined a cluster loses its own tokens and uses the cluster's from then on.`;
             if (res.statusCode === 403) msg = `${product} says this token may not see that (403). Give the token the permission described in Tandem's setup steps.`;
             const err = new Error(msg);
             err.status = res.statusCode;

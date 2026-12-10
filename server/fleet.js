@@ -163,13 +163,43 @@ export function makeFleet({ servers, dataDir, demo }) {
     // the backup server restarts its own web service while it is upgraded: give it a moment
     const version = async () => { for (let k = 0; ; k += 1) { try { const v = await hit.client.request('GET', '/version'); return pbs && v.release ? `${v.version}.${v.release}` : v.version; } catch (e) { if (k >= 12) throw e; await sleep(5000); } } };
     set(s, { state: 'checking', detail: 'Looking at what is waiting', from: await version() });
-    set(s, { state: 'updating', detail: 'Refreshing the package list' });
-    log(s, 'apt dist-upgrade');
+    // A cluster is several machines behind one entry: each node is updated in turn, one at a
+    // time, so the others keep the cluster going. Tandem's key works on all of them because
+    // Proxmox shares root's authorized keys across the cluster.
+    const nodes = pbs ? [] : (await hit.client.request('GET', '/cluster/status').catch(() => [])).filter((x) => x.type === 'node').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    if (nodes.length < 2) {
+      const r = await pveNode(s, hit, ssh, pbs, '');
+      const now = await version();
+      set(s, { state: 'done', to: now, detail: `${r.count}. Now on ${now}.${r.waiting ? ` Restart it to use the new kernel ${r.waiting}.` : ''}` });
+      return log(s, `done: ${r.count}`);
+    }
+    const notes = [];
+    for (const n of nodes) {
+      if (!n.online) { notes.push(`${n.name}: offline, skipped`); continue; }
+      const target = n.name === ssh.node ? ssh : servers.sshNode(s.id, n.name, n.ip);
+      let r;
+      try {
+        r = await pveNode(s, hit, target, false, n.name);
+      } catch (e) {
+        throw fatal(`${n.name}: ${e.message}${notes.length ? ` (before that: ${notes.join('; ')})` : ''}`);
+      }
+      notes.push(`${n.name}: ${r.count}${r.waiting ? `, restart it to use kernel ${r.waiting}` : ''}`);
+      log(s, `${n.name} done: ${r.count}`);
+    }
+    const now = await version();
+    set(s, { state: 'done', to: now, detail: `${notes.join('; ')}.` });
+  }
+
+  // One Proxmox machine (a standalone server, or one node of a cluster).
+  async function pveNode(s, hit, ssh, pbs, label) {
+    const say = (t) => (label ? `${label}: ${t}` : t);
+    set(s, { state: 'updating', detail: say('Refreshing the package list') });
+    log(s, say('apt dist-upgrade'));
     let last = '';
     const cmd = 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q 2>&1 | tail -3; apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade 2>&1; echo "TANDEM_RC=$?"; echo "TANDEM_KERNEL=$(uname -r) $(ls /boot/vmlinuz-* 2>/dev/null | sort -V | tail -1 | sed s,/boot/vmlinuz-,,)"';
     const r = await sshExec(ssh, cmd, { timeout: 45 * 60000, onData: (t) => {
       const line = t.split(/[\r\n]+/).map((x) => x.trim()).filter((x) => x && !x.startsWith('TANDEM_')).pop();
-      if (line && line !== last) { last = line; set(s, { detail: line.slice(0, 160) }); }
+      if (line && line !== last) { last = line; set(s, { detail: say(line).slice(0, 160) }); }
     } });
     const rc = /TANDEM_RC=(\d+)/.exec(r.out);
     if (!rc || rc[1] !== '0') throw fatal(`The upgrade stopped with an error. Last lines: ${r.out.split('\n').filter((x) => x.trim() && !x.startsWith('TANDEM_')).slice(-3).join(' | ').slice(0, 400)}`);
@@ -178,7 +208,7 @@ export function makeFleet({ servers, dataDir, demo }) {
     const newKernel = k && k[1] !== k[2] ? k[2] : null;
     if (newKernel && run.reboot && !pbs) {
       const before = (await hit.client.request('GET', `/nodes/${ssh.node}/status`).catch(() => ({}))).uptime || 0;
-      set(s, { state: 'rebooting', detail: `Restarting to use kernel ${newKernel}` });
+      set(s, { state: 'rebooting', detail: say(`Restarting to use kernel ${newKernel}`) });
       await sshExec(ssh, 'systemctl reboot', { timeout: 20000 }).catch(() => {});
       const until = Date.now() + 30 * 60000;
       for (;;) {
@@ -187,10 +217,9 @@ export function makeFleet({ servers, dataDir, demo }) {
         if (up && up.uptime && (up.uptime < before || before === 0) && up.uptime < 1500) break;
         if (Date.now() > until) throw fatal('It did not come back within 30 minutes. Check the server itself.');
       }
+      return { count, waiting: null };
     }
-    const now = await version();
-    set(s, { state: 'done', to: now, detail: `${count}. Now on ${now}.${newKernel && !run.reboot && !pbs ? ` Restart it to use the new kernel ${newKernel}.` : ''}` });
-    log(s, `done: ${count}`);
+    return { count, waiting: newKernel && !pbs ? newKernel : null };
   }
 
   async function work() {
