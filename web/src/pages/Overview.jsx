@@ -261,7 +261,7 @@ function BackupHost({ server }) {
     const trouble = pbsTrouble(d);
     const attention = [
       ...trouble.map((t) => ({ tone: t.tone, text: t.text, href: `#${t.path || '/pbs/overview'}` })),
-      ...(cut && !trouble.some((t) => /did not finish/.test(t.text)) ? [{ tone: 'warn', text: `${cut} housekeeping job${cut === 1 ? '' : 's'} did not finish properly last time`, href: '#/pbs/jobs' }] : []),
+      ...(cut && !trouble.some((t) => /cut short|failed in the last/.test(t.text)) ? [{ tone: 'warn', text: `${cut} housekeeping job${cut === 1 ? '' : 's'} did not finish properly last time`, href: '#/pbs/jobs' }] : []),
       ...(d.updates && d.updates.length ? [{ tone: 'off', text: `${d.updates.length} update${d.updates.length === 1 ? '' : 's'} waiting`, href: '#/fleet' }] : []),
     ];
     const bad = trouble.some((t) => t.tone === 'bad');
@@ -278,7 +278,7 @@ function BackupHost({ server }) {
         </div>
         <div className="rings">
           {d.node && d.node.cpu != null && <a className="plain jump" href="#/pbs/overview" title="Open the backup server"><Ring label="Processor" size={112} value={d.node.cpu * 100} sub={d.node.cpuinfo ? `${d.node.cpuinfo.cpus} threads` : ''} /></a>}
-          <a className="plain jump" href="#/pbs/backups" title="See every machine's backups"><Ring label="Checked" metric="mem" tone="scope" better size={112} value={pct(good, snaps)} sub={`${good} of ${snaps} readable`} hint={`${good} of ${snaps} backups have been read back and are intact`} /></a>
+          <a className="plain jump" href="#/pbs/backups" title="See every machine's backups"><Ring label="Checked" metric="mem" better size={112} value={pct(good, snaps)} sub={`${good} of ${snaps} readable`} hint={`${good} of ${snaps} backups have been read back and are intact`} /></a>
           <a className="plain jump" href="#/pbs/overview" title="Open the backup server"><Ring label="Storage" size={112} value={pct(used, total)} sub={`${bytes(used)} / ${bytes(total)}`} /></a>
         </div>
         {hist && hist.enough && (

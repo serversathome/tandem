@@ -125,7 +125,7 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
 - **Health & updates lists what needs attention** on every server: storage that is unavailable,
   failed backups and tasks, unhealthy pools and TrueNAS warnings.
 - **Download a TrueNAS configuration file** from its System & updates page.
-- **A search bar across the top** (Ctrl+K): machines, datasets, apps, shares, scheduled tasks and storage on
+- **A search bar across the top** (Ctrl+K): machines, datasets, apps, shares, backups, scheduled tasks and storage on
   every server, narrowed down as you type.
 - **Honest memory figures for TrueNAS**: what apps and the system really hold, the ZFS cache
   (given back on demand) and what is free are shown as three separate parts.
@@ -207,7 +207,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.27.0` | Exactly that release. Never changes |
+| `0.27.1` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update

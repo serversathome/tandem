@@ -8,7 +8,7 @@ import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
 import { askShell } from './servers.jsx';
 import { editSnapSchedule } from './tn.jsx';
 import { CopyDataset } from './transfer.jsx';
-import { loadPbs, pbsTrouble } from './pbs.jsx';
+import { loadPbs, pbsTrouble, scheduleWords } from './pbs.jsx';
 
 const INTERNAL = /(^|\/)(\.system|\.ix-virt|ix-apps|ix-applications)(\/|$)/;
 const settle = (list, fn) => Promise.all(list.map((s) => fn(s).then((data) => ({ s, data }), (e) => ({ s, error: e.message }))));
@@ -426,6 +426,27 @@ export function TopSearch() {
             const res = await pveOf(s.id).get('/cluster/resources');
             res.filter((r) => r.type === 'qemu' || r.type === 'lxc').forEach((g) => out.push({ s, kind: g.type === 'qemu' ? 'Virtual machine' : 'Container', name: g.name || `ID ${g.vmid}`, sub: `ID ${g.vmid} · ${g.status}`, path: `/pve/guest/${g.node}/${g.type}/${g.vmid}` }));
             res.filter((r) => r.type === 'storage').forEach((x) => out.push({ s, kind: 'Storage', name: x.storage, sub: `on ${x.node}`, path: `/pve/storage/${x.node}/${x.storage}` }));
+          } else if (s.kind === 'pbs') {
+            const api = pbsOf(s.id);
+            const stores = await api.get('/admin/datastore').catch(() => []);
+            const [prune, verify, sync] = await Promise.all([api.get('/admin/prune').catch(() => []), api.get('/admin/verify').catch(() => []), api.get('/admin/sync').catch(() => [])]);
+            for (const st of stores) {
+              out.push({ s, kind: 'Datastore', name: st.store, sub: st.comment || '', path: '/pbs/overview' });
+              // the machine's name is only on its backups (as their note), so read those and group them
+              const snaps = await api.get(`/admin/datastore/${encodeURIComponent(st.store)}/snapshots`).catch(() => []);
+              const groups = new Map();
+              for (const b of snaps) {
+                const k = `${b['backup-type']}/${b['backup-id']}`;
+                const g = groups.get(k) || { n: 0, t: 0, name: '' };
+                g.n += 1;
+                if (b['backup-time'] >= g.t) { g.t = b['backup-time']; if (b.comment) g.name = b.comment; }
+                groups.set(k, g);
+              }
+              for (const [k, g] of groups) out.push({ s, kind: 'Backups of', name: g.name || `${k.startsWith('vm') ? 'Virtual machine' : k.startsWith('ct') ? 'Container' : 'Host'} ${k.split('/')[1]}`, sub: `${k} · ${g.n} backup${g.n === 1 ? '' : 's'} in ${st.store}`, path: '/pbs/backups' });
+            }
+            prune.forEach((j) => out.push({ s, kind: 'Backup job', name: `Removing old backups (prune) in ${j.store}`, sub: scheduleWords(j.schedule), path: '/pbs/jobs' }));
+            verify.forEach((j) => out.push({ s, kind: 'Backup job', name: `Verification of ${j.store}`, sub: scheduleWords(j.schedule), path: '/pbs/jobs' }));
+            sync.forEach((j) => out.push({ s, kind: 'Backup job', name: `Copy of ${j.store} to another backup server`, sub: scheduleWords(j.schedule), path: '/pbs/jobs' }));
           } else if (s.kind === 'tn') {
             const tn = tnOf(s.id);
             const [ds, apps, smb, nfs] = await Promise.all([tn('pool.dataset.query', [], { extra: { flat: true, properties: [] } }).catch(() => []), tn('app.query').catch(() => []), tn('sharing.smb.query').catch(() => []), tn('sharing.nfs.query').catch(() => [])]);
@@ -457,7 +478,7 @@ export function TopSearch() {
     return items.filter((i) => { const hay = `${i.name} ${i.sub} ${i.kind} ${i.s.name}`.toLowerCase(); return words.every((w) => hay.includes(w)); }).slice(0, 30);
   }, [q, items]);
   useEffect(() => { setAt(0); }, [q]);
-  const go = (i) => { if (i.s.kind !== 'pbs') status.select(i.s.kind, i.s.id); window.location.hash = i.path; setOpen(false); setQ(''); if (box.current) box.current.blur(); };
+  const go = (i) => { status.select(i.s.kind, i.s.id, i.s.kind === 'pbs'); window.location.hash = i.path; setOpen(false); setQ(''); if (box.current) box.current.blur(); };
   const onKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setAt((k) => Math.min(k + 1, Math.max(0, hits.length - 1))); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((k) => Math.max(k - 1, 0)); }
@@ -469,7 +490,7 @@ export function TopSearch() {
     <div className="top-search" ref={wrap}>
       <input
         ref={box} className="search find-box" type="search" value={q} role="combobox" aria-expanded={!!show} aria-controls="find-drop" aria-label="Find anything on any server"
-        placeholder="Find a machine, dataset, app, share, scheduled task or storage on any server"
+        placeholder="Find a machine, dataset, app, share, backup, scheduled task or storage on any server"
         onFocus={() => { setOpen(true); load(); }} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onKeyDown={onKey}
       />
       {!q && <kbd className="kbd find-key">Ctrl K</kbd>}

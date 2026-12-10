@@ -19,17 +19,18 @@ export const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 
 /* ---------- Ring gauge ---------- */
 // extra: a second, softer part drawn after the main one (ZFS cache on top of memory in use).
 // The color and the warning level follow the main part only.
-// better: a figure where more is good news (backups checked), so a high value is not shown as a warning.
+// better: a figure where more is good news (backups checked): green when high, amber in the middle, red when low.
 export function Ring({ value, label, text, sub, size = 132, tone, metric, extra, hint, legend, better }) {
   const id = useId().replace(/:/g, '');
   const v = Math.max(0, Math.min(100, value || 0));
   const stroke = Math.round(size * 0.1);
   const r = (size - stroke) / 2 - 4;
   const c = 2 * Math.PI * r;
-  const auto = tone || (v >= 92 ? 'bad' : v >= 80 ? 'warn' : 'scope');
+  // better: the scale runs the other way. Full is good, empty is bad.
+  const auto = better ? (v < 40 ? 'bad' : v < 75 ? 'warn' : 'scope') : tone || (v >= 92 ? 'bad' : v >= 80 ? 'warn' : 'scope');
   const both = Math.max(v, Math.min(100, v + Math.max(0, extra || 0)));
   return (
-    <div className={`ring ring-${auto} ring-${metricOf(label, metric)} ${better ? (v >= 90 ? 'lvl-low' : 'lvl-mid') : levelOf(v)}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label} title={hint || `${label}: ${text != null ? text : Math.round(v) + '%'}${typeof sub === 'string' && sub ? ` (${sub})` : ''}`}>
+    <div className={`ring ring-${auto} ring-${metricOf(label, metric)} ${better ? 'lvl-low' : levelOf(v)}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label} title={hint || `${label}: ${text != null ? text : Math.round(v) + '%'}${typeof sub === 'string' && sub ? ` (${sub})` : ''}`}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <defs>
           <linearGradient id={`g${id}`} x1="0" y1="0" x2="1" y2="1">

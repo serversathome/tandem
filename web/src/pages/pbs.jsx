@@ -115,9 +115,15 @@ export function pbsTrouble(d) {
     if (!s.error && !d.verify.some((j) => j.store === s.store)) out.push({ tone: 'warn', text: `Backups in ${s.store} are never verified: no verification job is set up`, path: '/pbs/jobs' });
   }
   const recent = d.problems.filter((t) => t.endtime && t.endtime > dayAgo);
+  // A run that something interrupted (a restart, a shutdown) is not the same as one that
+  // found a fault: the first tries again by itself and is only worth a note.
+  const cutShort = (t) => /abort|shutdown|interrupt/i.test(String(t.status));
   const byKind = {};
-  for (const t of recent) byKind[t.worker_type] = (byKind[t.worker_type] || 0) + 1;
-  for (const [k, n] of Object.entries(byKind)) out.push({ tone: k === 'backup' || /verif/.test(k) ? 'bad' : 'warn', text: `${pbsJobName(k)}: ${n === 1 ? 'a run' : `${n} runs`} did not finish properly in the last 24 hours`, path: '/pbs/tasks' });
+  for (const t of recent) { const g = (byKind[t.worker_type] = byKind[t.worker_type] || { failed: 0, cut: 0 }); if (cutShort(t)) g.cut += 1; else g.failed += 1; }
+  for (const [k, g] of Object.entries(byKind)) {
+    if (g.failed) out.push({ tone: k === 'backup' || /verif/.test(k) ? 'bad' : 'warn', text: `${pbsJobName(k)}: ${g.failed === 1 ? 'a run' : `${g.failed} runs`} failed in the last 24 hours`, path: '/pbs/tasks' });
+    if (g.cut) out.push({ tone: 'warn', text: `${pbsJobName(k)}: ${g.cut === 1 ? 'a run was' : `${g.cut} runs were`} cut short in the last 24 hours (by a restart or shutdown) and will run again at the next scheduled time`, path: '/pbs/jobs' });
+  }
   return out;
 }
 
