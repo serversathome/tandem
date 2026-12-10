@@ -291,7 +291,18 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       fs.mkdirSync(copyDir(s), { recursive: true, mode: 0o700 });
       const name = `${new Date().toISOString().slice(0, 10)}-${String(tag || 'manual').replace(/[^a-z0-9-]/gi, '')}.tar`;
       fs.writeFileSync(path.join(copyDir(s), name), buf, { mode: 0o600 });
-      return { file: name };
+      // Every node of a cluster answers for the whole cluster, so a second entry for the same
+  // cluster would only show every machine twice.
+  async function notTwice(s, found, exceptId) {
+    if (s.kind !== 'pve' || !found.cluster) return;
+    for (const x of list.filter((y) => y.kind === 'pve' && y.id !== exceptId)) {
+      const c = (clients.get(x.id) || {}).client;
+      const cl = c && (await c.request('GET', '/cluster/status').catch(() => [])).find((y) => y.type === 'cluster');
+      if (cl && (cl['cluster-id'] || cl.name) === found.cluster.id) throw new Error(`This is another node of the cluster "${found.cluster.name}", which Tandem already reaches through "${x.name}". One entry covers every node of a cluster, so there is nothing to add.`);
+    }
+  }
+
+  return { file: name };
     },
     // The server of this kind with this id, or the first of that kind when no id is given.
     pick(kind, id) {
@@ -303,20 +314,17 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     async test(input) {
       guard();
       const old = input.id ? list.find((x) => x.id === input.id) : null;
-      return probe(validate(input, old));
+      const s = validate(input, old);
+      const found = await probe(s);
+      await notTwice(s, found, old ? old.id : null);
+      return found;
     },
     async add(input) {
       guard();
       const s = validate(input, null);
       if (list.some((x) => x.kind === s.kind && x.url === s.url)) throw new Error('That server has already been added.');
       const found = await probe(s);
-      if (s.kind === 'pve' && found.cluster) {
-        for (const x of list.filter((y) => y.kind === 'pve')) {
-          const c = (clients.get(x.id) || {}).client;
-          const cl = c && (await c.request('GET', '/cluster/status').catch(() => [])).find((y) => y.type === 'cluster');
-          if (cl && (cl['cluster-id'] || cl.name) === found.cluster.id) throw new Error(`This is another node of the cluster "${found.cluster.name}", which Tandem already reaches through "${x.name}". One entry covers every node of a cluster, so there is nothing to add.`);
-        }
-      }
+      await notTwice(s, found, null);
       s.id = crypto.randomBytes(5).toString('hex');
       if (s.docker) list.forEach((x) => { x.docker = false; });
       list.push(s);

@@ -86,7 +86,7 @@ function ServerForm({ kind, old, hasDocker, close }) {
         <section className="form-step">
           <div className="form-step-head">{!old && <span className="form-step-n">2</span>}{old ? 'Connection' : 'Enter it here'}</div>
           <div className="wiz-grid">
-            <F label="Address" help={kind === 'pve' ? 'For example https://192.168.1.10:8006' : kind === 'pbs' ? 'For example https://192.168.1.30:8007' : 'Must start with https, for example https://192.168.1.20'}>
+            <F label="Address" help={kind === 'pve' ? 'For example https://192.168.1.10:8006. For a cluster, type the address of any one node: Tandem then shows every node, so add it once only.' : kind === 'pbs' ? 'For example https://192.168.1.30:8007' : 'Must start with https, for example https://192.168.1.20'}>
               <Txt value={v.url} onChange={set('url')} placeholder={kind === 'pve' ? 'https://192.168.1.10:8006' : kind === 'pbs' ? 'https://192.168.1.30:8007' : 'https://192.168.1.20'} autoFocus={!old} />
             </F>
             <F label="Name" help="What Tandem calls it. Empty uses the address.">
