@@ -1885,7 +1885,7 @@ export function Machines() {
     const rows = [];
     for (const v of vms || []) {
       const state = (v.status && v.status.state) || 'STOPPED';
-      rows.push({ raw: v, key: `vm-${v.id}`, src: 'vm', id: v.id, type: 'qemu', name: v.name, note: v.description, running: state === 'RUNNING', state, cpus: (v.vcpus || 1) * (v.cores || 1) * (v.threads || 1), mem: v.memory ? v.memory * 1024 * 1024 : null, autostart: v.autostart });
+      rows.push({ stat: `vm:${v.id}`, raw: v, key: `vm-${v.id}`, src: 'vm', id: v.id, type: 'qemu', name: v.name, note: v.description, running: state === 'RUNNING', state, cpus: (v.vcpus || 1) * (v.cores || 1) * (v.threads || 1), mem: v.memory ? v.memory * 1024 * 1024 : null, autostart: v.autostart });
     }
     for (const v of virt || []) {
       const addr = (v.aliases || []).filter((a) => a.type === 'INET').map((a) => a.address).join(', ');
@@ -1893,12 +1893,24 @@ export function Machines() {
     }
     for (const v of cts || []) {
       const state = (v.status && v.status.state) || v.status || 'STOPPED';
-      rows.push({ key: `ct-${v.id}`, src: 'container', id: v.id, type: 'lxc', name: v.name, note: v.description, running: state === 'RUNNING', state, cpus: v.vcpus || v.cpu || null, mem: v.memory ? (v.memory < 1e7 ? v.memory * 1024 * 1024 : v.memory) : null, autostart: v.autostart });
+      rows.push({ stat: `uuid:${v.uuid}`, dataset: v.dataset, key: `ct-${v.id}`, src: 'container', id: v.id, type: 'lxc', name: v.name, note: v.description, running: state === 'RUNNING', state, cpus: v.vcpus || v.cpu || null, mem: v.memory ? (v.memory < 1e7 ? v.memory * 1024 * 1024 : v.memory) : null, autostart: v.autostart });
     }
     rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    return { rows, supported: { vm: vms !== null, virt: virt !== null, container: cts !== null } };
+    // What each one is using right now, and how much disk a container's own dataset holds.
+    const live = rows.some((r) => r.running && r.stat) ? await tn('tandem.machines').catch(() => null) : null;
+    const sets = rows.filter((r) => r.dataset).map((r) => r.dataset);
+    const used = sets.length ? await tn('pool.dataset.query', [['id', 'in', sets]], { extra: { properties: ['used'] } }).catch(() => []) : [];
+    for (const r of rows) {
+      const u = live && live.ok && r.stat ? live.items[r.stat] : null;
+      if (u) { r.cpuNow = u.cpu; r.memNow = u.mem; if (!r.addr && u.ip && u.ip.length) r.addr = u.ip.join(', '); }
+      const d = r.dataset && used.find((x) => x.id === r.dataset);
+      if (d && d.used) r.disk = d.used.parsed;
+    }
+    return { rows, hostCpus: live && live.ok ? live.cpus : null, liveProblem: live && !live.ok ? live.reason : null, supported: { vm: vms !== null, virt: virt !== null, container: cts !== null } };
   }, [], 6000);
   const all = (st.data && st.data.rows) || [];
+  const hostCpus = st.data && st.data.hostCpus;
+  const liveProblem = st.data && st.data.liveProblem;
   const rows = all.filter((r) => kind === 'all' || r.type === kind);
 
   const power = async (r, op) => {
@@ -1983,7 +1995,7 @@ export function Machines() {
           <div className="toolbar">
             <div className="seg" role="group" aria-label="Kind">
               {[
-                ['all', `Both kinds ${all.length}`],
+                ['all', `All ${all.length}`],
                 ['qemu', `Virtual machines ${all.filter((r) => r.type === 'qemu').length}`],
                 ['lxc', `LXC containers ${all.filter((r) => r.type === 'lxc').length}`],
               ].map(([id, label]) => (
@@ -2006,8 +2018,9 @@ export function Machines() {
             { key: 'kind', head: 'Kind', width: 96, cell: (r) => <KindBadge type={r.type} /> },
             { key: 'name', head: 'Name', cls: 'name', cell: (r) => (<>{r.name}{r.note && <span className="sub">{r.note}</span>}</>) },
             { key: 'state', head: 'Status', cell: (r) => <Status tone={r.running ? 'good' : r.state === 'STOPPED' ? 'off' : 'warn'}>{r.running ? 'Running' : r.state === 'STOPPED' ? 'Stopped' : String(r.state || '').charAt(0) + String(r.state || '').slice(1).toLowerCase()}</Status> },
-            { key: 'cpu', head: 'Processor', cls: 'num', cell: (r) => (r.cpus ? `${r.cpus} core${String(r.cpus) === '1' ? '' : 's'}` : <span className="muted" title="No limit set: it can use all of them">all</span>) },
-            { key: 'mem', head: 'Memory', cls: 'num', sort: (r) => r.mem || null, cell: (r) => (r.mem ? bytes(r.mem) : <span className="muted" title="No limit set">no limit</span>) },
+            { key: 'cpu', head: 'Processor', width: 150, sort: (r) => (r.cpuNow != null ? r.cpuNow : null), cell: (r) => (r.running && r.cpuNow != null ? <Meter compact metric="cpu" value={r.cpus && hostCpus ? Math.min(100, (r.cpuNow * hostCpus) / r.cpus) : r.cpuNow} text={`${(r.cpus && hostCpus ? Math.min(100, (r.cpuNow * hostCpus) / r.cpus) : r.cpuNow).toFixed(0)}% of ${r.cpus || hostCpus || 'all'}`} /> : r.cpus ? <span className="num">{r.cpus} core{String(r.cpus) === '1' ? '' : 's'}</span> : <span className="muted" title="No limit set: it can use all of them">all</span>) },
+            { key: 'mem', head: 'Memory', width: 150, sort: (r) => r.memNow || r.mem || null, cell: (r) => (r.running && r.memNow ? (r.mem ? <Meter compact metric="mem" value={pct(r.memNow, r.mem)} text={`${bytes(r.memNow)} / ${bytes(r.mem)}`} /> : <span className="num" title="What it holds right now, including files it keeps cached. No limit is set.">{bytes(r.memNow)}</span>) : r.mem ? <span className="num">{bytes(r.mem)}</span> : <span className="muted" title="No limit set">no limit</span>) },
+            { key: 'disk', head: 'Disk', cls: 'num', sort: (r) => r.disk || null, cell: (r) => (r.disk ? <span title="What its own dataset holds. Folders shared into it from elsewhere are not counted.">{bytes(r.disk)}</span> : <span className="muted">-</span>) },
             { key: 'addr', head: 'Address', cls: 'mono nowrap', cell: (r) => r.addr || <span className="muted">-</span> },
             { key: 'auto', head: 'Starts with TrueNAS', wrapHead: true, center: true, cls: 'c', cell: (r) => (r.autostart ? 'Yes' : 'No') },
             {
@@ -2029,6 +2042,7 @@ export function Machines() {
             },
           ]}
         />
+        {liveProblem && all.some((r) => r.running) && <p className="muted small" style={{ margin: '10px 2px 0' }}>Live processor and memory use are not shown: {liveProblem}</p>}
       </Loading>
     </Page>
   );

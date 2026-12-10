@@ -744,7 +744,8 @@ export function UIProvider({ children }) {
     tip: showTip,
     // Right-click menu. items: [{ label, onClick, danger, disabled }] or '-' for a divider.
     menu: (e, items) => {
-      const list = items.filter(Boolean);
+      // drop what is switched off, then any divider left at an end or next to another one
+      const list = items.filter(Boolean).filter((it, k, arr) => it !== '-' || (k > 0 && arr[k - 1] !== '-')).filter((it, k, arr) => it !== '-' || k < arr.length - 1);
       if (!list.length) return;
       e.preventDefault();
       e.stopPropagation();

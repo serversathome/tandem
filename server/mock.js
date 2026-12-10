@@ -695,6 +695,8 @@ export function makeMock({ second = false } = {}) {
       return { tandem_job_running: true };
     },
     'vm.query': () => tnVms,
+    // what each sample machine is "using" right now
+    'tandem.machines': () => ({ ok: true, cpus: 12, items: Object.fromEntries(tnVms.filter((v) => (v.status && v.status.state) === 'RUNNING').map((v, k) => [`vm:${v.id}`, { cpu: wobble(1.5 + k, 1), mem: (v.memory || 2048) * 1024 * 1024 * wobble(0.6, 0.05), ip: [] }])) }),
     'vm.start': (id) => void (byId(tnVms, id, 'VM').status = { state: 'RUNNING' }),
     'vm.stop': (id) => void (byId(tnVms, id, 'VM').status = { state: 'STOPPED' }),
     'vm.restart': (id) => void (byId(tnVms, id, 'VM').status = { state: 'RUNNING' }),

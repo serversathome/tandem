@@ -345,7 +345,51 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     return out;
   }
 
+  // What each virtual machine and container is using right now. TrueNAS's API has no
+  // such figure, but the kernel keeps one per machine (its control group), and a container's
+  // address can be read from inside its network. Both need root, so this goes through the
+  // shell like the Docker and disk-health reads. Processor use is worked out from two readings.
+  let machinesCache = null; // { t, out }
+  const machinePrev = new Map(); // scope -> { usec, t }
+  async function machineStats() {
+    if (machinesCache && Date.now() - machinesCache.t < 8000) return machinesCache.out;
+    if (!ready) await connect();
+    else await ready;
+    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; { echo "N $(nproc)"; cd /sys/fs/cgroup/machine.slice 2>/dev/null && for s in machine-*.scope; do [ -d "$s" ] || continue; u=$(S awk '/^usage_usec/{print $2}' "$s/cpu.stat" 2>/dev/null); m=$(S cat "$s/memory.current" 2>/dev/null); a=$(S awk '/^anon /{print $2}' "$s/memory.stat" 2>/dev/null); p=$(S head -1 "$s/libvirt/init.scope/cgroup.procs" 2>/dev/null); ip=""; [ -n "$p" ] && ip=$(S nsenter -t "$p" -n ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | head -3 | tr '\\n' ','); echo "M $s|$u|$m|$a|$ip"; done; } 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
+    let text;
+    try {
+      text = shellOutput(await oneAtATime(() => runShell(cmd, 30000))).toString('utf8');
+    } catch (e) {
+      const out = { ok: false, reason: /not allowed to run/.test(e.message) ? 'The user this API key belongs to may not run commands as root, so Tandem cannot read what each machine is using. In TrueNAS: Credentials, Users, edit that user, and tick "Allow all sudo commands with no password".' : e.message, items: {} };
+      machinesCache = { t: Date.now() + 52000, out }; // do not keep knocking on a shut door
+      return out;
+    }
+    const now = Date.now();
+    let cpus = 1;
+    const items = {};
+    for (const line of text.split('\n')) {
+      if (line.startsWith('N ')) { cpus = Math.max(1, Number(line.slice(2)) || 1); continue; }
+      if (!line.startsWith('M ')) continue;
+      const [scope, usec, mem, anon, ip] = line.slice(2).split('|');
+      // "machine-lxc\x2d5764\x2d<uuid>.scope" or "machine-qemu\x2d3\x2d<id>_<name>.scope"
+      const name = scope.replace(/\\x2d/g, '-').replace(/\.scope$/, '');
+      const lxc = /^machine-lxc-\d+-([0-9a-f-]{36})$/.exec(name);
+      const vm = /^machine-qemu-\d+-(\d+)_/.exec(name);
+      const key = lxc ? `uuid:${lxc[1]}` : vm ? `vm:${vm[1]}` : null;
+      if (!key) continue;
+      const u = Number(usec) || 0;
+      const prev = machinePrev.get(scope);
+      machinePrev.set(scope, { usec: u, t: now });
+      const cpu = prev && now > prev.t && u >= prev.usec ? Math.min(100, ((u - prev.usec) / ((now - prev.t) * 1000 * cpus)) * 100) : null;
+      items[key] = { cpu, mem: Number(mem) || null, anon: Number(anon) || null, ip: String(ip || '').split(',').filter(Boolean).map((x) => x.split('/')[0]) };
+    }
+    const out = { ok: true, cpus, items };
+    machinesCache = { t: now, out };
+    return out;
+  }
+
   async function call(method, params = []) {
+    if (method === 'tandem.machines') return machineStats();
     if (method === 'tandem.realtime' || method === 'tandem.history') {
       if (!ready) await connect();
       else await ready;
