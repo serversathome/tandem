@@ -1859,3 +1859,8 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 .nav-group.pbs { --g: var(--accent); --g-ink: #fff; }
 .nav-group.pbs .plat-badge { color: var(--accent); }
 .nav-group.pbs a.on { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* one backup server's part of a page, with room before the next one */
+.pbs-block { margin-bottom: 44px; }
+.pbs-block + .pbs-block { padding-top: 26px; border-top: 1px solid var(--rule); }
+.pbs-block .section:last-child { margin-bottom: 0; }

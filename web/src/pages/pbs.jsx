@@ -145,7 +145,7 @@ function PerServer({ server, children }) {
   const st = useLive(() => loadPbs(server.id), [server.id], 60000);
   const d = st.data;
   return (
-    <div className="server-scope" style={{ marginBottom: 34 }}>
+    <div className="server-scope pbs-block">
       <div className="stacked-tag"><span className="tag kind-pbs">{server.name}</span>{d && <span className="muted" style={{ marginLeft: 12 }}>Proxmox Backup Server {d.version.version}{d.node && d.node.uptime ? ` · up ${duration(d.node.uptime)}` : ''}{d.updates && d.updates.length ? ` · ${d.updates.length} update${d.updates.length === 1 ? '' : 's'} waiting` : ''}</span>}</div>
       <Loading state={st}>{d && (d.blind ? <Blind /> : children(d, st.reload, pbsOf(server.id)))}</Loading>
     </div>
@@ -153,9 +153,11 @@ function PerServer({ server, children }) {
 }
 function PbsPage({ title, lede, help, children }) {
   const status = useContext(StatusCtx);
-  const list = status.servers.filter((x) => x.kind === 'pbs');
+  // the ones picked in the sidebar: all of them, one, or a few
+  const every = status.servers.filter((x) => x.kind === 'pbs');
+  const list = (status.shown && status.shown.pbs) || every;
   return (
-    <Page eyebrow="Proxmox Backup Server" title={title} help={help} lede={lede}>
+    <Page eyebrow={`Proxmox Backup Server${every.length > 1 ? ` · ${list.length === every.length ? 'All servers' : list.length === 1 ? list[0].name : `${list.length} of ${every.length} servers`}` : ''}`} title={title} help={help} lede={lede}>
       {list.length === 0 ? <div className="banner">No backup server has been added yet. Add one under Servers.</div> : list.map((s) => (s.problem ? <div className="banner bad" key={s.id}><strong>{s.name}:</strong> {s.problem}</div> : <PerServer key={s.id} server={s}>{children}</PerServer>))}
     </Page>
   );
@@ -300,7 +302,7 @@ export function PbsJobs() {
                 ]}
               />
             </Section>
-            {!d.sync.length && <p className="muted" style={{ marginTop: -6 }}>No copy is sent to a second backup server. Sync jobs are set up in the backup server's own page; once one exists it shows here.</p>}
+            {!d.sync.length && <p className="muted" style={{ margin: '14px 2px 0' }}>No copy is sent to a second backup server. Sync jobs are set up in the backup server's own page; once one exists it shows here.</p>}
           </>
         );
       }}
@@ -340,25 +342,44 @@ function MachineBackups({ api, store, group, can, canVerify, changed }) {
     }
     mark(b, null);
   };
-  // Reading a backup back takes from seconds to many minutes. Stay on it for as long as this window is open.
+  // Reading a backup back takes from seconds to many minutes. Follow it for as long as this
+  // window is open; the backup server carries on by itself when the window is closed.
+  const follow = async (b, upid) => {
+    mark(b, 'verify');
+    let end = null;
+    while (alive.current && typeof upid === 'string') {
+      await new Promise((r) => setTimeout(r, 2500));
+      const st = await api.get(`/nodes/localhost/tasks/${encodeURIComponent(upid)}/status`).catch(() => null);
+      if (st && st.status === 'stopped') { end = st.exitstatus || 'OK'; break; }
+    }
+    await load();
+    if (alive.current && end) setNote(end === 'OK' ? { ok: true, text: `The backup of ${when(b['backup-time'])} was read back completely and is intact.` } : { ok: false, text: `Checking the backup of ${when(b['backup-time'])} did not succeed: ${end}. Its log is under Activity.` });
+    mark(b, null);
+  };
   const verify = async (b) => {
     mark(b, 'verify');
     setNote(null);
     try {
-      const upid = await api.post(`/admin/datastore/${encodeURIComponent(store)}/verify`, ref(b));
-      let end = null;
-      while (alive.current && typeof upid === 'string') {
-        await new Promise((r) => setTimeout(r, 2500));
-        const st = await api.get(`/nodes/localhost/tasks/${encodeURIComponent(upid)}/status`).catch(() => null);
-        if (st && st.status === 'stopped') { end = st.exitstatus || 'OK'; break; }
-      }
-      await load();
-      if (alive.current && end) setNote(end === 'OK' ? { ok: true, text: `The backup of ${when(b['backup-time'])} was read back completely and is intact.` } : { ok: false, text: `Checking the backup of ${when(b['backup-time'])} did not succeed: ${end}. Its log is under Activity.` });
+      await follow(b, await api.post(`/admin/datastore/${encodeURIComponent(store)}/verify`, ref(b)));
     } catch (e) {
       if (alive.current) setNote({ ok: false, text: e.message });
+      mark(b, null);
     }
-    mark(b, null);
   };
+  // Opened while a check started earlier is still running: pick it up again.
+  useEffect(() => {
+    (async () => {
+      const running = await api.get('/nodes/localhost/tasks', { running: 1, limit: 100 }).catch(() => []);
+      for (const t of running) {
+        if (!/^verify/.test(String(t.worker_type)) || t.endtime) continue;
+        const m = /(ct|vm|host)\/([^/]+)\/([0-9A-Fa-f]{8})$/.exec(String(t.worker_id || '').replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))));
+        if (!m || m[1] !== group.type || m[2] !== String(group.id)) continue;
+        const b = group.snaps.find((x) => x['backup-time'] === parseInt(m[3], 16));
+        if (b && alive.current) follow(b, t.upid);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <>
       {note && <div className={`banner ${note.ok ? 'good' : 'bad'}`} style={{ marginBottom: 12 }}>{note.text}</div>}

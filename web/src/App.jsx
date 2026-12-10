@@ -45,7 +45,7 @@ const TN_NAV = [
   ['/tn/system', 'System & updates', 'system'],
 ];
 // Pages that can show every server of their kind together.
-const COMBINED = ['/pve/guests', '/pve/storage', '/pve/backups', '/pve/tasks', '/tn/storage', '/tn/datasets', '/tn/files', '/tn/shares', '/tn/protection', '/tn/apps', '/tn/docker', '/tn/machines', '/tn/cron', '/tn/alerts'];
+const COMBINED = ['/pve/guests', '/pve/storage', '/pve/backups', '/pve/tasks', '/tn/storage', '/tn/datasets', '/tn/files', '/tn/shares', '/tn/protection', '/tn/apps', '/tn/docker', '/tn/machines', '/tn/cron', '/tn/alerts', '/pbs/overview', '/pbs/backups', '/pbs/jobs', '/pbs/tasks'];
 // Sidebar pages that work on one server at a time. With "All servers" chosen they first ask which one.
 const ONE_SERVER = ['/pve/node', '/tn/network', '/tn/services', '/tn/system'];
 const navOn = (href, route) => {
@@ -278,10 +278,10 @@ export default function App() {
   const [status, setStatus] = useState(null);
   const [err, setErr] = useState(null);
   const [hideUpdate, setHideUpdate] = useState(false);
-  const [sel, setSel] = useState(() => ({ pve: localStorage.getItem('tandem-server-pve'), tn: localStorage.getItem('tandem-server-tn') }));
+  const [sel, setSel] = useState(() => ({ pve: localStorage.getItem('tandem-server-pve'), tn: localStorage.getItem('tandem-server-tn'), pbs: localStorage.getItem('tandem-server-pbs') }));
   // The version this tab was loaded with. If the server reports another one later, the tab is out of date.
   const firstVersion = React.useRef(null);
-  const [last, setLast] = useState(() => ({ pve: localStorage.getItem('tandem-server-last-pve'), tn: localStorage.getItem('tandem-server-last-tn') }));
+  const [last, setLast] = useState(() => ({ pve: localStorage.getItem('tandem-server-last-pve'), tn: localStorage.getItem('tandem-server-last-tn'), pbs: localStorage.getItem('tandem-server-last-pbs') }));
   const load = () =>
     getStatus().then(
       (st) => {
@@ -364,7 +364,8 @@ export default function App() {
     stale,
     allPve: isAll('pve'),
     allTn: isAll('tn'),
-    shown: { pve: shownOf('pve'), tn: shownOf('tn') },
+    allPbs: isAll('pbs'),
+    shown: { pve: shownOf('pve'), tn: shownOf('tn'), pbs: shownOf('pbs') },
     toggle,
     select,
     refresh: load,
@@ -439,7 +440,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
             </nav>
             {hasPve && <NavGroup cls="pve" title="Proxmox" sub={subOf('pve')} items={PVE_NAV} route={route} status={status} all={status.allPve} />}
             {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={subOf('tn')} items={tnNav} route={route} status={status} all={status.allTn} />}
-            {status.servers.some((x) => x.kind === 'pbs') && <NavGroup cls="pbs" title="Backup server" sub={status.servers.filter((x) => x.kind === 'pbs').map((x) => x.name).join(', ')} items={PBS_NAV} route={route === '/pbs' ? '/pbs/overview' : route} />}
+            {status.servers.some((x) => x.kind === 'pbs') && <NavGroup cls="pbs" title="Backup server" sub={subOf('pbs')} items={PBS_NAV} route={route === '/pbs' ? '/pbs/overview' : route} status={status} all={status.allPbs} />}
             {!hasTn && hasDocker && <NavGroup cls="tn" title="Docker" items={[['/docker', 'Apps']]} route={route} />}
             <div className="rail-foot">
               <ThemeButton />

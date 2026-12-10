@@ -92,8 +92,10 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       { id: 'demo-nas', kind: 'tn', name: 'truenas', url: 'https://nas.demo', docker: true },
       { id: 'demo-nas2', kind: 'tn', name: 'truenas-backup', url: 'https://nas2.demo' },
       { id: 'demo-pbs', kind: 'pbs', name: 'pbs', url: 'https://pbs.demo:8007' },
+      { id: 'demo-pbs2', kind: 'pbs', name: 'pbs-offsite', url: 'https://pbs2.demo:8007' },
     ];
     clients.set('demo-pbs', { client: mock.pbs });
+    clients.set('demo-pbs2', { client: mock2.pbs });
     clients.set('demo-pve', { client: mock.pve });
     clients.set('demo-nas', { client: mock.tn });
     clients.set('demo-pve2', { client: mock2.pve });
