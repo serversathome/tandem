@@ -238,7 +238,7 @@ export function attachShell(server, { config: baseConfig, servers, dockerTarget,
     const tnHit = servers.pick('tn', u.searchParams.get('target') === 'tn' ? sid : '');
     const pve = pveHit && pveHit.client;
     const tn = tnHit && tnHit.client;
-    const config = { ...baseConfig, proxmox: pveHit ? pveHit.spec : {}, truenas: tnHit ? tnHit.spec : {} };
+    const config = { ...baseConfig, proxmox: pveHit ? { ...pveHit.spec, url: pveHit.client && pveHit.client.liveUrl ? pveHit.client.liveUrl() : pveHit.spec.url } : {}, truenas: tnHit ? tnHit.spec : {} };
     const refuse = (code, text) => { socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
     if (u.pathname !== '/api/shell' && u.pathname !== '/api/vnc') return refuse(404, 'Not Found');
     if (!hostAllowed(req)) return refuse(403, 'Forbidden');

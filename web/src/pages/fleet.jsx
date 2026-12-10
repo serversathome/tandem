@@ -52,6 +52,7 @@ export function Fleet() {
   const trouble = useLive(async () => {
     const out = [];
     for (const s of status.servers.filter((x) => x.problem)) out.push({ s, tone: 'bad', text: `Tandem cannot reach it: ${String(x_problem(s)).slice(0, 140)}`, path: '/servers' });
+    for (const s of status.servers.filter((x) => x.via)) out.push({ s, tone: 'warn', text: `Its usual address ${s.url} is not answering, so Tandem is reaching the cluster through another node (${s.via})`, path: '/pve/node' });
     const p = await settle(hosts, async (s) => {
       const api = pveOf(s.id);
       const [res, nodes, tasks, cstat] = await Promise.all([api.get('/cluster/resources'), api.get('/nodes'), api.get('/cluster/tasks').catch(() => []), api.get('/cluster/status').catch(() => [])]);

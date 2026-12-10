@@ -34,6 +34,7 @@ function validate(input, old) {
   if (kind === 'pve') {
     s.token = clean(input.token, 300) || (old && old.token) || '';
     if (old && old.ssh) s.ssh = old.ssh;
+    if (old && old.peers && old.url === url) s.peers = old.peers; // the cluster's other nodes, for when this address is down
     if (!/^[^@\s]+@[^!\s]+![^=\s]+=\S+$/.test(s.token)) throw new Error('The Proxmox API token should look like root@pam!tandem=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (user, an exclamation mark, the token name, an equals sign, then the secret).');
   } else if (kind === 'pbs') {
     if (old && old.ssh) s.ssh = old.ssh;
@@ -52,7 +53,7 @@ function validate(input, old) {
 
 function build(s) {
   if (s.kind === 'pbs') return makeProxmox({ url: s.url, auth: 'PBSAPIToken=' + s.token, verifyTls: s.verifyTls, product: 'The backup server' });
-  return s.kind === 'pve' ? makeProxmox({ url: s.url, token: s.token, verifyTls: s.verifyTls }) : makeTrueNAS({ url: s.url, apiKey: s.apiKey, username: s.username, verifyTls: s.verifyTls });
+  return s.kind === 'pve' ? makeProxmox({ url: s.url, token: s.token, verifyTls: s.verifyTls, peers: s.peers }) : makeTrueNAS({ url: s.url, apiKey: s.apiKey, username: s.username, verifyTls: s.verifyTls });
 }
 
 // Connect once and ask the server who it is. Throws a readable reason on failure.
@@ -117,10 +118,26 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       const client = build(s);
       // Every TrueNAS can show its Docker containers: through its shell, unless it is the one Tandem runs on.
       clients.set(s.id, { client, docker: s.kind === 'tn' ? makeDocker(null, client.docker) : null });
+      if (s.kind === 'pve' && !demo) learnPeers(s.id).catch(() => {});
     } catch (e) {
       clients.set(s.id, { problem: e.message });
     }
   }
+  // Remember the addresses of a cluster's other nodes, so the cluster stays reachable when
+  // the node whose address was typed is switched off.
+  async function learnPeers(id) {
+    const s = list.find((x) => x.id === id && x.kind === 'pve');
+    const c = s && (clients.get(id) || {}).client;
+    if (!c || !c.setPeers) return;
+    const nodes = (await c.request('GET', '/cluster/status')).filter((x) => x.type === 'node' && x.ip);
+    if (nodes.length < 2) return; // not a cluster (or it could not say): keep whatever is known
+    const own = new URL(s.url).hostname;
+    const peers = nodes.map((x) => String(x.ip)).filter((ip) => ip !== own).sort();
+    c.setPeers(peers);
+    if (JSON.stringify(peers) !== JSON.stringify(s.peers || [])) { s.peers = peers; save(); }
+  }
+  if (!demo) setInterval(() => list.filter((x) => x.kind === 'pve').forEach((x) => learnPeers(x.id).catch(() => {})), 10 * 60000).unref();
+
   function shut(id) {
     const c = clients.get(id);
     if (c && c.client && c.client.close) c.client.close();
@@ -176,7 +193,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     setInterval(() => copyConfigs().catch(() => {}), 3600000).unref();
   }
 
-  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), shell: s.kind === 'pve' || s.kind === 'pbs' ? !!(s.ssh && s.ssh.key) : undefined, configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
+  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, via: ((c) => (c && c.fellBack && c.fellBack() ? c.liveUrl() : null))((clients.get(s.id) || {}).client), verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), shell: s.kind === 'pve' || s.kind === 'pbs' ? !!(s.ssh && s.ssh.key) : undefined, configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
   const guard = () => {
     if (demo) throw new Error('This is the demo: its sample servers cannot be changed. Install Tandem to add your own.');
   };
