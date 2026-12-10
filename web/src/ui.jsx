@@ -453,21 +453,32 @@ function Modal({ wide, onClose, children }) {
   );
 }
 
+// checks: [{ name, label, help, value }] adds tick boxes; the dialog then resolves with
+// { name: true|false, ... } instead of plain true.
 function ConfirmDialog({ spec, done }) {
   const [typed, setTyped] = useState('');
+  const [ticks, setTicks] = useState(() => Object.fromEntries((spec.checks || []).map((c) => [c.name, !!c.value])));
   const ok = !spec.typed || typed.trim() === spec.typed;
   return (
     <Modal onClose={() => done(false)}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (ok) done(true);
+          if (ok) done(spec.checks ? ticks : true);
         }}
       >
         <div className="dlg-body">
           <h2>{spec.title}</h2>
           {spec.body && <p>{spec.body}</p>}
-          {spec.warning && <div className="danger-note">{spec.warning}</div>}
+          {(spec.checks || []).map((c) => (
+            <div className="field check" key={c.name}>
+              <label>
+                <input type="checkbox" checked={!!ticks[c.name]} onChange={(e) => setTicks((t) => ({ ...t, [c.name]: e.target.checked }))} />
+                <span>{c.label}{c.help && <span className="help" style={{ display: 'block' }}>{c.help}</span>}</span>
+              </label>
+            </div>
+          ))}
+          {spec.warning && <div className="danger-note" style={spec.checks ? { marginTop: 14 } : undefined}>{spec.warning}</div>}
           {spec.typed && (
             <div className="field">
               <label htmlFor="confirm-typed">

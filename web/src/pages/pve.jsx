@@ -406,7 +406,11 @@ export function Guest({ node, kind, vmid }) {
   const remove = async () => {
     const ok = await ui.confirm({
       title: `Delete ${name}?`,
-      body: `This permanently deletes the ${KIND[kind].toLowerCase()} and all of its disks. Backups of it are kept.`,
+      body: `This permanently deletes the ${KIND[kind].toLowerCase()} and every disk attached to it. Backups of it are kept.`,
+      checks: [
+        { name: 'purge', value: true, label: 'Remove it from backup jobs and other schedules', help: 'Takes it out of scheduled backup jobs, replication and high-availability settings, so they do not fail looking for it later.' },
+        { name: 'unreferenced', value: false, label: 'Also delete leftover disks that belong to it', help: `Looks on every storage for disks made for ID ${vmid} that are no longer attached (detached or unused ones), and deletes those too.` },
+      ],
       warning: 'There is no undo. If you are not sure, take a backup first.',
       typed: String(vmid),
       action: 'Delete forever',
@@ -414,7 +418,7 @@ export function Guest({ node, kind, vmid }) {
     });
     if (!ok) return;
     const done = await ui.act(async () => {
-      const upid = await pve.del(base, { purge: 1 });
+      const upid = await pve.del(base, { purge: ok.purge ? 1 : 0, 'destroy-unreferenced-disks': ok.unreferenced ? 1 : 0 });
       await waitTask(node, upid);
     }, `${name} deleted`);
     if (done) window.location.hash = '/pve/guests';
