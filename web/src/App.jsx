@@ -454,7 +454,6 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
             </aside>
           )}
           <main className="main">
-            {status.servers.length > 0 && <TopSearch />}
             {status.demo && (
               <div className="banner">
                 <strong>Demo mode.</strong> Everything on screen is sample data and nothing you do here touches a real server.{status.demoResetAt ? ` Try anything: the demo starts over at ${new Date(status.demoResetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}
@@ -482,6 +481,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <strong>Read-only mode.</strong> You can look at everything, but actions are switched off (READ_ONLY=true).
               </div>
             )}
+            {status.servers.length > 0 && <TopSearch />}
             {route.startsWith('/pve') && status.proxmox.problem && <div className="banner bad"><strong>{status.proxmox.name}:</strong> {status.proxmox.problem}</div>}
             {status.docker && status.docker.problem && <div className="banner bad"><strong>Docker:</strong> {status.docker.problem}</div>}
             {route.startsWith('/tn') && status.truenas.problem && <div className="banner bad"><strong>{status.truenas.name}:</strong> {status.truenas.problem}</div>}
