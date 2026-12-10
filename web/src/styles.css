@@ -1854,3 +1854,8 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 /* Proxmox Backup Server */
 .tag.kind-pbs { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 .stacked-tag { margin: 0 0 12px; }
+
+/* the Backup server group in the sidebar */
+.nav-group.pbs { --g: var(--accent); --g-ink: #fff; }
+.nav-group.pbs .plat-badge { color: var(--accent); }
+.nav-group.pbs a.on { box-shadow: inset 3px 0 0 var(--accent); }

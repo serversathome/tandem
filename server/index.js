@@ -15,7 +15,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.23.2';
+const VERSION = '0.24.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -133,6 +133,16 @@ function scrub(method, data) {
   return Array.isArray(data) ? data.map(safe) : safe(data);
 }
 
+const PBS_WRITES = [
+  ['POST', /^\/admin\/(verify|prune|sync)\/[^/]+\/run$/],
+  ['POST', /^\/admin\/datastore\/[^/]+\/(gc|verify)$/],
+  ['PUT', /^\/admin\/datastore\/[^/]+\/(protected|notes)$/],
+  ['POST', /^\/config\/(verify|prune)$/],
+  ['PUT', /^\/config\/(verify|prune)\/[^/]+$/],
+  ['DELETE', /^\/config\/(verify|prune)\/[^/]+$/],
+  ['PUT', /^\/config\/datastore\/[^/]+$/],
+];
+
 async function handleCall(req, res) {
   if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
     return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
@@ -145,13 +155,26 @@ async function handleCall(req, res) {
   }
   try {
     if (body.target === 'pbs') {
-      // Proxmox Backup Server: Tandem only reads from it.
+      // Proxmox Backup Server. Reading is open; changes are limited to a short list:
+      // start a job, change or add a job's schedule and retention, protect or annotate a
+      // backup, verify one. Nothing here can delete a backup or a datastore.
       const hit = servers.pick('pbs', body.server);
       if (!hit || !hit.client || !body.server) return send(res, 503, { error: (hit && hit.problem) || 'That backup server is not connected. Add it under Servers.' });
       const p = String(body.path || '');
-      if (String(body.method || 'GET').toUpperCase() !== 'GET') return send(res, 403, { error: 'Tandem only reads from a backup server.' });
+      const method = String(body.method || 'GET').toUpperCase();
       if (!p.startsWith('/') || /[?#\s]/.test(p) || p.split('/').includes('..')) return send(res, 400, { error: 'Bad path' });
-      return send(res, 200, { data: await hit.client.request('GET', p, body.body && typeof body.body === 'object' ? body.body : undefined) });
+      const args = body.body && typeof body.body === 'object' ? body.body : undefined;
+      if (method !== 'GET') {
+        if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+        const allowed = PBS_WRITES.some(([m, re]) => m === method && re.test(p));
+        if (!allowed) return send(res, 403, { error: 'Tandem does not make that change on a backup server.' });
+        // a datastore's settings: only its clean-up schedule
+        if (/^\/config\/datastore\//.test(p) && Object.keys(args || {}).some((k) => k !== 'gc-schedule' && k !== 'delete')) return send(res, 403, { error: 'Tandem only changes a datastore\'s clean-up schedule.' });
+        const data = await hit.client.request(method, p, args);
+        audit(req, `pbs ${hit.spec.name}`, `${method} ${p}`, 'ok');
+        return send(res, 200, { data });
+      }
+      return send(res, 200, { data: await hit.client.request('GET', p, args) });
     }
     if (body.target === 'pve') {
       const hit = servers.pick('pve', body.server);

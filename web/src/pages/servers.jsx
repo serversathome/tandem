@@ -17,8 +17,8 @@ const STEPS = {
   pbs: [
     <>Open your backup server's web page and go to <b>Configuration</b>, then <b>Access Control</b>.</>,
     <>On the <b>API Token</b> tab click <b>Add</b>. User: <b>root@pam</b>. Token name: <b>tandem</b>. Click <b>Add</b> and copy the <b>Secret</b>: it is shown once.</>,
-    <>On the <b>Permissions</b> tab click <b>Add</b>, then <b>API Token Permission</b>. Path: <b>/</b>. API Token: <b>root@pam!tandem</b>. Role: <b>Audit</b>. Leave <b>Propagate</b> ticked.</>,
-    <>Audit means look but not touch: Tandem only reads from a backup server.</>,
+    <>On the <b>Permissions</b> tab click <b>Add</b>, then <b>API Token Permission</b>. Path: <b>/</b>. API Token: <b>root@pam!tandem</b>. Role: <b>Datastore Admin</b>. Leave <b>Propagate</b> ticked.</>,
+    <>That role lets Tandem start and re-time the housekeeping jobs and protect a backup. Tandem never deletes a backup. (The role <b>Audit</b> also works, for looking only.)</>,
   ],
   tn: [
     <>Open your TrueNAS web page and click the <b>user icon</b> at the top right.</>,
@@ -232,7 +232,7 @@ export function Servers({ add }) {
         <>
           <Btn kind="primary" disabled={locked} onClick={() => open('pve')}>Add Proxmox</Btn>
           <Btn kind="primary" disabled={locked} onClick={() => open('tn')}>Add TrueNAS</Btn>
-          <Btn disabled={locked} onClick={() => open('pbs')} title="Optional: Proxmox Backup Server, to see whether your backups are verified and cleaned up">Add backup server</Btn>
+          <Btn disabled={locked} onClick={() => open('pbs')} title="Optional: Proxmox Backup Server, to see and manage whether your backups are verified and cleaned up">Add backup server</Btn>
         </>
       }
     >
@@ -248,7 +248,7 @@ export function Servers({ add }) {
             { key: 'name', head: 'Name', cls: 'name', cell: (s) => (<>{s.name}{s.docker && <span className="sub">Tandem runs here (Docker apps shown)</span>}{s.kind === 'tn' && s.configCopies && <span className="sub" style={s.configCopyProblem ? { color: 'var(--bad)' } : undefined}>{s.configCopyProblem ? `Configuration copy failed: ${s.configCopyProblem}` : s.configCopy ? `Configuration copied ${s.configCopy.file.replace('.tar', '')} (${s.configCopy.count} kept)` : 'First configuration copy is on its way'}</span>}</>) },
             { key: 'kind', head: 'Kind', sort: (s) => s.kind, cell: (s) => <span className={`tag kind-${s.kind}`}>{KIND[s.kind]}</span> },
             { key: 'url', head: 'Address', cls: 'mono' },
-            { key: 'shell', head: 'Shell access', sort: (s) => (s.shell ? 1 : 0), cell: (s) => (s.kind === 'pbs' ? <span className="muted">Not needed (read only)</span> : s.kind !== 'pve' ? <span className="muted">Uses its API key</span> : s.shell ? <Status tone="good">Ready</Status> : <Btn sm disabled={locked} onClick={() => shellOn(s)}>Set up</Btn>) },
+            { key: 'shell', head: 'Shell access', sort: (s) => (s.shell ? 1 : 0), cell: (s) => (s.kind === 'pbs' ? <span className="muted">Not needed</span> : s.kind !== 'pve' ? <span className="muted">Uses its API key</span> : s.shell ? <Status tone="good">Ready</Status> : <Btn sm disabled={locked} onClick={() => shellOn(s)}>Set up</Btn>) },
             { key: 'state', head: 'Status', sort: (s) => (s.problem ? 0 : 1), cell: (s) => (s.problem ? <Status tone="bad"><span style={{ whiteSpace: 'normal' }}>{s.problem}</span></Status> : <Status tone="good">Set up</Status>) },
             {
               key: 'act', head: '', right: true,

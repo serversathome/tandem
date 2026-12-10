@@ -73,7 +73,7 @@ export function Fleet() {
       if (serious.length > 3) list.push({ tone: 'warn', text: `and ${serious.length - 3} more warnings`, path: '/tn/alerts' });
       return list;
     });
-    const b = await settle(status.servers.filter((x) => x.kind === 'pbs' && !x.problem), async (s) => pbsTrouble(await loadPbs(s.id)).map((x) => ({ ...x, path: '/pbs' })));
+    const b = await settle(status.servers.filter((x) => x.kind === 'pbs' && !x.problem), async (s) => pbsTrouble(await loadPbs(s.id)).map((x) => ({ path: '/pbs/overview', ...x })));
     for (const r of [...p, ...t, ...b]) for (const it of r.data || []) out.push({ s: r.s, ...it });
     return out.sort((a, b) => (a.tone === 'bad' ? 0 : 1) - (b.tone === 'bad' ? 0 : 1));
   }, [], 30000);

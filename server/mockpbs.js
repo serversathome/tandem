@@ -40,9 +40,63 @@ export function makeMockPbs() {
     '/nodes/localhost/apt/update': () => [{ Package: 'proxmox-backup-server', Version: '4.2.1-1', OldVersion: '4.2.0-1' }, { Package: 'libssl3t64', Version: '3.5.5', OldVersion: '3.5.4' }],
     '/nodes/localhost/tasks': (q) => (q && Number(q.errors) ? tasks.filter((t) => t.status !== 'OK') : tasks),
   };
+  const verifyJobs = routes['/admin/verify']();
+  const pruneJobs = routes['/admin/prune']();
+  routes['/admin/verify'] = () => verifyJobs;
+  routes['/admin/prune'] = () => pruneJobs;
+  routes['/config/verify'] = () => verifyJobs;
+  routes['/config/prune'] = () => pruneJobs;
+  routes['/access/permissions'] = () => ({ '/': { 'Datastore.Audit': true, 'Datastore.Modify': true, 'Datastore.Verify': true, 'Datastore.Prune': true }, '/datastore': { 'Datastore.Audit': true, 'Datastore.Modify': true, 'Datastore.Verify': true, 'Datastore.Prune': true } });
+  routes['/nodes/localhost/time'] = () => ({ timezone: 'America/New_York', time: now(), localtime: now() - 18000 });
+  const ran = (type, id, status = 'OK') => {
+    const t = { upid: upid(type, id + ':' + Math.random().toString(16).slice(2, 8)), worker_type: type, worker_id: id, user: 'root@pam!tandem', starttime: now(), endtime: now() + 4, status, node: 'localhost' };
+    tasks.unshift(t);
+    return t.upid;
+  };
+  const apply = (job, body) => {
+    for (const k of [].concat((body && body.delete) || [])) delete job[k];
+    for (const [k, v] of Object.entries(body || {})) if (k !== 'delete' && k !== 'id') job[k] = v;
+    job['next-run'] = now() + 3600 * 12;
+  };
+  const write = (method, path, body) => {
+    let m;
+    if ((m = /^\/admin\/(verify|prune|sync)\/([^/]+)\/run$/.exec(path))) {
+      const job = (m[1] === 'verify' ? verifyJobs : pruneJobs).find((j) => j.id === decodeURIComponent(m[2]));
+      if (job) { job['last-run-state'] = 'OK'; job['last-run-endtime'] = now(); }
+      if (m[1] === 'verify') snaps.forEach((s) => { if (!s.verification) s.verification = { state: 'ok', upid: 'UPID:pbs:demo' }; });
+      return ran(m[1] === 'verify' ? 'verificationjob' : 'prunejob', `${store}:${decodeURIComponent(m[2])}`);
+    }
+    if (/^\/admin\/datastore\/[^/]+\/gc$/.test(path)) { gc['last-run-state'] = 'OK'; gc['last-run-endtime'] = now(); gc['pending-bytes'] = 0; return ran('garbage_collection', store); }
+    if (/^\/admin\/datastore\/[^/]+\/verify$/.test(path)) {
+      const hit = snaps.find((s) => s['backup-type'] === body['backup-type'] && s['backup-id'] === String(body['backup-id']) && s['backup-time'] === Number(body['backup-time']));
+      if (hit) hit.verification = { state: 'ok', upid: 'UPID:pbs:demo' };
+      return ran('verify_snapshot', `${store}:${body['backup-type']}/${body['backup-id']}`);
+    }
+    if ((m = /^\/admin\/datastore\/[^/]+\/(protected|notes)$/.exec(path))) {
+      const hit = snaps.find((s) => s['backup-type'] === body['backup-type'] && s['backup-id'] === String(body['backup-id']) && s['backup-time'] === Number(body['backup-time']));
+      if (hit) { if (m[1] === 'protected') hit.protected = !!body.protected; else hit.comment = body.notes; }
+      return null;
+    }
+    if ((m = /^\/config\/(verify|prune)$/.exec(path)) && method === 'POST') { const job = { id: body.id, store: body.store }; apply(job, body); (m[1] === 'verify' ? verifyJobs : pruneJobs).push(job); return null; }
+    if ((m = /^\/config\/(verify|prune)\/([^/]+)$/.exec(path))) {
+      const list = m[1] === 'verify' ? verifyJobs : pruneJobs;
+      const i = list.findIndex((j) => j.id === decodeURIComponent(m[2]));
+      if (i < 0) throw Object.assign(new Error('demo: no such job'), { status: 404 });
+      if (method === 'DELETE') list.splice(i, 1); else apply(list[i], body);
+      return null;
+    }
+    if (/^\/config\/datastore\/[^/]+$/.test(path)) { if (body && body['gc-schedule']) gc.schedule = body['gc-schedule']; if (body && [].concat(body.delete || []).includes('gc-schedule')) delete gc.schedule; return null; }
+    throw Object.assign(new Error(`demo: ${method} ${path} is not simulated`), { status: 501 });
+  };
   return {
     request: async (method, path, query) => {
-      if (method !== 'GET' || !routes[path]) throw Object.assign(new Error(`demo: ${method} ${path} is not simulated`), { status: 501 });
+      if (method !== 'GET') return write(method, path, query || {});
+      let m;
+      if ((m = /^\/nodes\/localhost\/tasks\/(.+)\/(status|log)$/.exec(path))) {
+        const t = tasks.find((x) => x.upid === decodeURIComponent(m[1])) || tasks[0];
+        return m[2] === 'status' ? { status: 'stopped', exitstatus: t.status, type: t.worker_type, upid: t.upid, starttime: t.starttime, endtime: t.endtime } : [{ n: 1, t: `${new Date(t.starttime * 1000).toISOString()}: starting ${t.worker_type}` }, { n: 2, t: 'this is the demo, so there is no real log behind this run' }, { n: 3, t: `TASK ${t.status}` }];
+      }
+      if (!routes[path]) throw Object.assign(new Error(`demo: ${method} ${path} is not simulated`), { status: 501 });
       return routes[path](query);
     },
   };

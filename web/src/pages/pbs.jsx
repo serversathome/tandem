@@ -1,36 +1,56 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { pbsOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, when } from '../format.js';
-import { Facts, Loading, Meter, Page, Section, Status, Table } from '../ui.jsx';
+import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
 
 // Proxmox Backup Server: what Proxmox VE never tells you about your backups. Whether they
 // have been checked and still read back, whether old ones are being cleaned up, how much
-// room is left and how fast it is going. Tandem only reads from it.
+// room is left and how fast it is going. Tandem can also start and re-time its jobs and
+// protect a backup; it never deletes one.
 
 const JOB_NAME = {
-  backup: 'Backup', reader: 'Restore or read', verificationjob: 'Verification', verify: 'Verification', verify_group: 'Verification', verify_snapshot: 'Verification',
+  backup: 'Backup', reader: 'Restore or read', verificationjob: 'Verification', verify: 'Verification', verify_group: 'Verification', verify_snapshot: 'Verification of one backup',
   garbage_collection: 'Clean-up (garbage collection)', prunejob: 'Removing old backups (prune)', prune: 'Removing old backups (prune)', syncjob: 'Copy to another backup server (sync)',
-  'logrotate': 'Log rotation', 'aptupdate': 'Checking for updates',
+  logrotate: 'Log rotation', aptupdate: 'Checking for updates',
 };
 export const pbsJobName = (t) => JOB_NAME[t] || String(t || 'Task').replace(/_/g, ' ');
+const unescape = (s) => String(s || '').replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
 
 // PBS writes schedules as calendar events: "daily", "05:00", "sat 05:00", "mon..fri 21:00".
 const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+const clock = (h, m) => `${Number(h) % 12 === 0 ? 12 : Number(h) % 12}:${String(m).padStart(2, '0')} ${Number(h) < 12 ? 'AM' : 'PM'}`;
+// The parts of a schedule Tandem's form can show, or null for one written some other way.
+function parseSchedule(s) {
+  const t = String(s || '').trim().toLowerCase();
+  if (!t) return null;
+  if (t === 'hourly') return { every: 'hour', hour: '0', minute: '0', day: 'sat' };
+  if (t === 'daily') return { every: 'day', hour: '0', minute: '0', day: 'sat' };
+  if (t === 'weekly') return { every: 'week', hour: '0', minute: '0', day: 'mon' };
+  let m = /^(\d{1,2}):(\d{2})$/.exec(t);
+  if (m) return { every: 'day', hour: String(Number(m[1])), minute: String(Number(m[2])), day: 'sat' };
+  m = /^([a-z]{3}) (\d{1,2}):(\d{2})$/.exec(t);
+  if (m && DAYS[m[1]]) return { every: 'week', hour: String(Number(m[2])), minute: String(Number(m[3])), day: m[1] };
+  return null;
+}
 export function scheduleWords(s) {
   if (!s) return 'Not scheduled';
-  const t = String(s).trim().toLowerCase();
-  if (t === 'daily') return 'Every day at midnight';
-  if (t === 'hourly') return 'Every hour';
-  if (t === 'weekly') return 'Every Monday at midnight';
-  if (t === 'monthly') return 'On the 1st of every month';
-  let m = /^(\d{1,2}):(\d{2})$/.exec(t);
-  if (m) return `Every day at ${m[1].padStart(2, '0')}:${m[2]}`;
-  m = /^([a-z]{3}) (\d{1,2}):(\d{2})$/.exec(t);
-  if (m && DAYS[m[1]]) return `Every ${DAYS[m[1]]} at ${m[2].padStart(2, '0')}:${m[3]}`;
-  return s;
+  const p = parseSchedule(s);
+  if (!p) return String(s) === 'monthly' ? 'On the 1st of every month' : s;
+  if (p.every === 'hour') return 'Every hour';
+  return `Every ${p.every === 'week' ? DAYS[p.day] : 'day'} at ${clock(p.hour, p.minute)}`;
 }
+const buildSchedule = (v) => (v.every === 'hour' ? 'hourly' : `${v.every === 'week' ? `${v.day} ` : ''}${String(v.hour).padStart(2, '0')}:${String(v.minute).padStart(2, '0')}`);
+const scheduleFields = (s) => {
+  const p = parseSchedule(s) || { every: 'day', hour: '21', minute: '0', day: 'sat' };
+  return [
+    { name: 'every', label: 'How often', type: 'select', value: p.every, options: [['hour', 'Every hour'], ['day', 'Every day'], ['week', 'Every week']] },
+    { name: 'day', label: 'On', type: 'select', value: p.day, options: Object.entries(DAYS), show: (x) => x.every === 'week' },
+    { name: 'hour', label: 'At', type: 'select', value: p.hour, options: Array.from({ length: 24 }, (_, k) => [String(k), clock(k, 0).replace(':00', '')]), show: (x) => x.every !== 'hour' },
+    { name: 'minute', label: 'Minutes past the hour', type: 'select', value: ['0', '15', '30', '45'].includes(p.minute) ? p.minute : '0', options: [['0', ':00'], ['15', ':15'], ['30', ':30'], ['45', ':45']], show: (x) => x.every !== 'hour' },
+  ];
+};
 
 // How a finished run went, in one word plus the reason when it did not go well.
 function RunState({ state, end }) {
@@ -46,14 +66,14 @@ function RunState({ state, end }) {
   );
 }
 
-// Everything one backup server knows, gathered once for its page and for Health & updates.
+// Everything one backup server knows, gathered once for its pages and for Health & updates.
 export async function loadPbs(id) {
   const api = pbsOf(id);
   const soft = (p, q, d = []) => api.get(p, q).catch(() => d);
   const perms = await soft('/access/permissions', undefined, null);
-  const [version, node, usage, verify, prune, sync, gcJobs, problems, updates] = await Promise.all([
+  const [version, node, usage, verify, prune, sync, gcJobs, problems, updates, time] = await Promise.all([
     api.get('/version'), soft('/nodes/localhost/status', undefined, null), api.get('/status/datastore-usage'), soft('/admin/verify'), soft('/admin/prune'), soft('/admin/sync'),
-    soft('/admin/gc'), soft('/nodes/localhost/tasks', { errors: 1, limit: 50, since: Math.floor(Date.now() / 1000) - 7 * 86400 }), soft('/nodes/localhost/apt/update', undefined, null),
+    soft('/admin/gc'), soft('/nodes/localhost/tasks', { errors: 1, limit: 50, since: Math.floor(Date.now() / 1000) - 7 * 86400 }), soft('/nodes/localhost/apt/update', undefined, null), soft('/nodes/localhost/time', undefined, null),
   ]);
   const stores = await Promise.all(usage.map(async (u) => {
     const snaps = u.error ? [] : await soft(`/admin/datastore/${encodeURIComponent(u.store)}/snapshots`);
@@ -65,7 +85,8 @@ export async function loadPbs(id) {
   }));
   // signed in but allowed to see nothing: the token was made without its permission
   const blind = !!perms && Object.keys(perms).length === 0;
-  return { version, node, stores, verify, prune, sync, problems: problems.filter((t) => t.status && t.status !== 'OK'), updates, blind };
+  const may = (priv) => !!perms && Object.values(perms).some((p) => p && p[priv]);
+  return { version, node, stores, verify, prune, sync, problems: problems.filter((t) => t.status && t.status !== 'OK'), updates, blind, time, canChange: may('Datastore.Modify'), canVerify: may('Datastore.Verify') };
 }
 
 // What on this backup server deserves a line under "Needs attention".
@@ -76,46 +97,81 @@ export function pbsTrouble(d) {
   for (const s of d.stores) {
     if (s.error) out.push({ tone: 'bad', text: `Datastore ${s.store} cannot be read: ${String(s.error).slice(0, 120)}` });
     else if (s.total && s.used / s.total >= 0.85) out.push({ tone: 'warn', text: `Datastore ${s.store} is ${Math.round((s.used / s.total) * 100)}% full` });
-    if (s.bad.length) out.push({ tone: 'bad', text: `${s.bad.length} backup${s.bad.length === 1 ? '' : 's'} in ${s.store} failed verification and may not restore` });
-    if (!s.error && !d.verify.some((j) => j.store === s.store)) out.push({ tone: 'warn', text: `Backups in ${s.store} are never verified: no verification job is set up` });
+    if (s.bad.length) out.push({ tone: 'bad', text: `${s.bad.length} backup${s.bad.length === 1 ? '' : 's'} in ${s.store} failed verification and may not restore`, path: '/pbs/backups' });
+    if (!s.error && !d.verify.some((j) => j.store === s.store)) out.push({ tone: 'warn', text: `Backups in ${s.store} are never verified: no verification job is set up`, path: '/pbs/jobs' });
   }
   const recent = d.problems.filter((t) => t.endtime && t.endtime > dayAgo);
   const byKind = {};
   for (const t of recent) byKind[t.worker_type] = (byKind[t.worker_type] || 0) + 1;
-  for (const [k, n] of Object.entries(byKind)) out.push({ tone: k === 'backup' || /verif/.test(k) ? 'bad' : 'warn', text: `${pbsJobName(k)}: ${n === 1 ? 'a run' : `${n} runs`} did not finish properly in the last 24 hours` });
+  for (const [k, n] of Object.entries(byKind)) out.push({ tone: k === 'backup' || /verif/.test(k) ? 'bad' : 'warn', text: `${pbsJobName(k)}: ${n === 1 ? 'a run' : `${n} runs`} did not finish properly in the last 24 hours`, path: '/pbs/tasks' });
   return out;
 }
 
-function OneBackupServer({ server }) {
+// Start something on the backup server and wait a little for it. Long jobs carry on by themselves.
+async function startAndWait(ui, api, start, label) {
+  return ui.act(async () => {
+    const upid = await start();
+    if (typeof upid !== 'string' || !upid.startsWith('UPID:')) return;
+    for (let k = 0; k < 10; k += 1) {
+      await new Promise((r) => setTimeout(r, 1200));
+      const s = await api.get(`/nodes/localhost/tasks/${encodeURIComponent(upid)}/status`).catch(() => null);
+      if (s && s.status === 'stopped') {
+        if (s.exitstatus && s.exitstatus !== 'OK' && !/^WARNINGS/.test(s.exitstatus)) throw new Error(s.exitstatus);
+        return;
+      }
+    }
+    ui.toast(`${label} is still running. Follow it under Activity.`);
+  }, `${label} started`);
+}
+
+const NoRights = () => <div className="banner">This page can only look. To start and change jobs from here, give Tandem's token the role <b>Datastore Admin</b> on path <b>/</b> in the backup server (Configuration, Access Control, Permissions).</div>;
+
+const Blind = () => (
+  <div className="banner">
+    <strong>The token works, but it is not allowed to see anything yet.</strong> A backup server gives a new API token no permissions, and then shows it empty lists instead of an error. On the backup server:
+    <ol style={{ margin: '8px 0 0', paddingLeft: 20, lineHeight: 1.7 }}>
+      <li>Go to <b>Configuration</b>, then <b>Access Control</b>, and open the <b>Permissions</b> tab.</li>
+      <li>Click <b>Add</b>, then <b>API Token Permission</b>.</li>
+      <li>Path: <b>/</b>. API Token: the one you made for Tandem (for example <b>root@pam!tandem</b>). Role: <b>Datastore Admin</b>. Leave <b>Propagate</b> ticked. Click <b>Add</b>.</li>
+    </ol>
+    <p style={{ margin: '8px 0 0' }}>This page fills in by itself within a minute.</p>
+  </div>
+);
+
+// One backup server's part of a page: its name, then whatever the page shows for it.
+function PerServer({ server, children }) {
   const st = useLive(() => loadPbs(server.id), [server.id], 60000);
   const d = st.data;
-  const jobs = d ? [
-    ...d.stores.filter((s) => !s.error).map((s) => ({ key: `gc-${s.store}`, what: 'Clean-up (garbage collection)', why: 'Frees the space of backups that were removed. Nothing shrinks until this runs.', store: s.store, schedule: s.gc && s.gc.schedule, state: s.gc && s.gc['last-run-state'], end: s.gc && s.gc['last-run-endtime'], next: s.gc && s.gc['next-run'], missing: !(s.gc && s.gc.schedule) && 'No clean-up is scheduled, so removed backups keep taking space.' })),
-    ...d.prune.map((j) => ({ key: `p-${j.id}`, what: 'Removing old backups (prune)', why: `Keeps ${['last', 'hourly', 'daily', 'weekly', 'monthly', 'yearly'].filter((k) => j[`keep-${k}`]).map((k) => `${j[`keep-${k}`]} ${k === 'last' ? 'most recent' : k}`).join(', ') || 'everything'} per machine.`, store: j.store, schedule: j.schedule, state: j['last-run-state'], end: j['last-run-endtime'], next: j['next-run'] })),
-    ...d.verify.map((j) => ({ key: `v-${j.id}`, what: 'Verification', why: `Reads backups back to prove they can still be restored${j['outdated-after'] ? `, and re-checks each one every ${j['outdated-after']} days` : ''}.`, store: j.store, schedule: j.schedule, state: j['last-run-state'], end: j['last-run-endtime'], next: j['next-run'] })),
-    ...d.sync.map((j) => ({ key: `s-${j.id}`, what: 'Copy to another backup server (sync)', why: `${j['sync-direction'] === 'push' ? 'Sends to' : 'Fetches from'} ${j.remote || 'another datastore'}.`, store: j.store, schedule: j.schedule, state: j['last-run-state'], end: j['last-run-endtime'], next: j['next-run'] })),
-  ] : [];
-  const gaps = d ? [
-    ...d.stores.filter((s) => !s.error && !d.prune.some((j) => j.store === s.store)).map((s) => ({ tone: 'warn', text: `Nothing removes old backups from ${s.store}, so it only ever grows. (Proxmox VE may still be pruning it from its own backup job.)` })),
-    ...d.stores.filter((s) => !s.error && !d.verify.some((j) => j.store === s.store)).map((s) => ({ tone: 'warn', text: `Backups in ${s.store} are never verified. A backup that cannot be read back is only discovered when you need it.` })),
-    ...(d.sync.length ? [] : [{ tone: 'off', text: 'No copy is sent to a second backup server. If this one is lost, so are the backups.' }]),
-  ] : [];
   return (
     <div className="server-scope" style={{ marginBottom: 34 }}>
       <div className="stacked-tag"><span className="tag kind-pbs">{server.name}</span>{d && <span className="muted" style={{ marginLeft: 12 }}>Proxmox Backup Server {d.version.version}{d.node && d.node.uptime ? ` · up ${duration(d.node.uptime)}` : ''}{d.updates && d.updates.length ? ` · ${d.updates.length} update${d.updates.length === 1 ? '' : 's'} waiting` : ''}</span>}</div>
-      <Loading state={st}>
-        {d && d.blind && (
-          <div className="banner">
-            <strong>The token works, but it is not allowed to see anything yet.</strong> A backup server gives a new API token no permissions, and then shows it empty lists instead of an error. On the backup server:
-            <ol style={{ margin: '8px 0 0', paddingLeft: 20, lineHeight: 1.7 }}>
-              <li>Go to <b>Configuration</b>, then <b>Access Control</b>, and open the <b>Permissions</b> tab.</li>
-              <li>Click <b>Add</b>, then <b>API Token Permission</b>.</li>
-              <li>Path: <b>/</b>. API Token: the one you made for Tandem (for example <b>root@pam!tandem</b>). Role: <b>Audit</b>. Leave <b>Propagate</b> ticked. Click <b>Add</b>.</li>
-            </ol>
-            <p style={{ margin: '8px 0 0' }}>This page fills in by itself within a minute.</p>
-          </div>
-        )}
-        {d && !d.blind && (
+      <Loading state={st}>{d && (d.blind ? <Blind /> : children(d, st.reload, pbsOf(server.id)))}</Loading>
+    </div>
+  );
+}
+function PbsPage({ title, lede, children }) {
+  const status = useContext(StatusCtx);
+  const list = status.servers.filter((x) => x.kind === 'pbs');
+  return (
+    <Page eyebrow="Proxmox Backup Server" title={title} lede={lede}>
+      {list.length === 0 ? <div className="banner">No backup server has been added yet. Add one under Servers.</div> : list.map((s) => (s.problem ? <div className="banner bad" key={s.id}><strong>{s.name}:</strong> {s.problem}</div> : <PerServer key={s.id} server={s}>{children}</PerServer>))}
+    </Page>
+  );
+}
+
+/* ---------- Overview ---------- */
+export function PbsOverview() {
+  return (
+    <PbsPage title="Backup server" lede="Whether your backups can be trusted: checked and readable, cleaned up on time, and with room to grow.">
+      {(d) => {
+        const gaps = [
+          ...d.stores.filter((s) => !s.error && !d.prune.some((j) => j.store === s.store)).map((s) => ({ tone: 'warn', text: `Nothing removes old backups from ${s.store}, so it only ever grows. (Proxmox VE may still be pruning it from its own backup job.)` })),
+          ...d.stores.filter((s) => !s.error && !d.verify.some((j) => j.store === s.store)).map((s) => ({ tone: 'warn', text: `Backups in ${s.store} are never verified. A backup that cannot be read back is only discovered when you need it.` })),
+          ...d.stores.filter((s) => !s.error && !(s.gc && s.gc.schedule)).map((s) => ({ tone: 'warn', text: `No clean-up is scheduled for ${s.store}, so removed backups keep taking space.` })),
+          ...(d.sync.length ? [] : [{ tone: 'off', text: 'No copy is sent to a second backup server. If this one is lost, so are the backups.' }]),
+        ];
+        const cut = [...d.stores.map((s) => s.gc).filter(Boolean), ...d.prune, ...d.verify].filter((j) => j['last-run-state'] && j['last-run-state'] !== 'OK').length;
+        return (
           <>
             <div className="panel-grid">
               {d.stores.map((s) => {
@@ -142,70 +198,212 @@ function OneBackupServer({ server }) {
                 );
               })}
             </div>
+            <ul className="list" style={{ margin: '4px 0 18px' }}>
+              {gaps.map((g, k) => <li key={k}><Status tone={g.tone}><span style={{ whiteSpace: 'normal' }}>{g.text}</span></Status></li>)}
+              <li className="click" role="link" tabIndex={0} onClick={() => (window.location.hash = '/pbs/jobs')}><Status tone={cut ? 'warn' : 'good'}>{cut ? `${cut} housekeeping job${cut === 1 ? '' : 's'} did not finish properly last time. Open Jobs to run ${cut === 1 ? 'it' : 'them'} again.` : 'Every housekeeping job finished properly last time.'}</Status></li>
+              {d.stores.some((s) => s.bad.length > 0) && <li className="click" role="link" tabIndex={0} onClick={() => (window.location.hash = '/pbs/backups')}><Status tone="bad">{d.stores.reduce((a, s) => a + s.bad.length, 0)} backup(s) failed verification. Open Backups to see which.</Status></li>}
+            </ul>
+          </>
+        );
+      }}
+    </PbsPage>
+  );
+}
 
-            {gaps.length > 0 && (
-              <ul className="list" style={{ margin: '4px 0 18px' }}>
-                {gaps.map((g, k) => <li key={k}><Status tone={g.tone}><span style={{ whiteSpace: 'normal' }}>{g.text}</span></Status></li>)}
-              </ul>
-            )}
-
-            <Section title="Housekeeping" hint="The jobs that keep the backups trustworthy and the datastore from filling up. Change them in the backup server's own page. The times under When are on the backup server's clock, which may be in another time zone than yours; Last run and Next run are in your time.">
+/* ---------- Jobs ---------- */
+export function PbsJobs() {
+  const ui = useUI();
+  return (
+    <PbsPage title="Jobs" lede="The housekeeping that keeps backups trustworthy and the datastore from filling up: removing old backups, freeing their space, and checking that what is kept still reads back.">
+      {(d, reload, api) => {
+        const tz = d.time && String(d.time.timezone || '').trim();
+        const run = (label, start) => async () => { await startAndWait(ui, api, start, label); reload(); };
+        const save = async (fn, msg) => { if (await ui.act(fn, msg)) reload(); };
+        const keeps = ['last', 'hourly', 'daily', 'weekly', 'monthly', 'yearly'];
+        const unit = { hourly: 'hour', daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
+        const editGc = async (s) => {
+          const v = await ui.ask({ title: `When to clean up ${s.store}`, body: 'Clean-up (garbage collection) frees the space of backups that were removed. Until it runs, removing backups frees nothing. It is safe to run while backups are being made, but it keeps the disks busy, so pick a quiet hour.', fields: scheduleFields(s.gc && s.gc.schedule), action: 'Save' });
+          if (v) save(() => api.put(`/config/datastore/${encodeURIComponent(s.store)}`, { 'gc-schedule': buildSchedule(v) }), 'Clean-up schedule saved');
+        };
+        const editPrune = async (j, store) => {
+          const v = await ui.ask({
+            title: j ? `Change what is kept in ${j.store}` : `Remove old backups from ${store} automatically`,
+            body: 'Pruning decides which backups of each machine are kept. Everything else is removed, and its space is freed at the next clean-up. Leave a box empty to not keep backups of that kind. A backup you have protected is never removed.',
+            fields: [
+              ...keeps.map((k) => ({ name: k, label: k === 'last' ? 'Keep this many of the most recent' : `Keep one per ${unit[k]}, for this many ${unit[k]}s`, type: 'number', min: 0, value: j && j[`keep-${k}`] ? String(j[`keep-${k}`]) : (!j && k === 'daily' ? '7' : !j && k === 'weekly' ? '4' : '') })),
+              ...scheduleFields(j && j.schedule),
+            ],
+            action: j ? 'Save' : 'Add',
+          });
+          if (!v) return;
+          const body = { schedule: buildSchedule(v) };
+          const gone = [];
+          for (const k of keeps) { const n = Math.max(0, Math.floor(Number(v[k]) || 0)); if (n) body[`keep-${k}`] = n; else if (j && j[`keep-${k}`]) gone.push(`keep-${k}`); }
+          if (!keeps.some((k) => body[`keep-${k}`])) return ui.toast('Keep at least something, or every backup would be removed.', 'bad');
+          if (gone.length) body.delete = gone;
+          save(() => (j ? api.put(`/config/prune/${encodeURIComponent(j.id)}`, body) : api.post('/config/prune', { ...body, id: `tandem-${store}`.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 30), store })), j ? 'Saved' : 'Prune job added');
+        };
+        const editVerify = async (j, store) => {
+          const v = await ui.ask({
+            title: j ? `Change verification of ${j.store}` : `Verify the backups in ${store}`,
+            body: 'Verification reads backups back from disk and checks every piece, which is the only way to know a backup can really be restored. It reads a lot, so pick a quiet hour.',
+            fields: [
+              ...scheduleFields(j ? j.schedule : '04:15'),
+              { name: 'skip', type: 'checkbox', label: 'Skip backups that were already checked', help: 'Each run then only checks new backups, which is much quicker.', value: j ? j['ignore-verified'] !== false : true },
+              { name: 'again', label: 'Check each backup again after this many days', type: 'number', min: 0, value: j ? String(j['outdated-after'] || '') : '30', help: 'Disks can go bad later. Empty means never re-check.', show: (x) => x.skip },
+            ],
+            action: j ? 'Save' : 'Add',
+          });
+          if (!v) return;
+          const body = { schedule: buildSchedule(v), 'ignore-verified': !!v.skip };
+          const days = Math.max(0, Math.floor(Number(v.again) || 0));
+          if (v.skip && days) body['outdated-after'] = days; else if (j && j['outdated-after']) body.delete = ['outdated-after'];
+          save(() => (j ? api.put(`/config/verify/${encodeURIComponent(j.id)}`, body) : api.post('/config/verify', { ...body, id: `tandem-${store}`.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 30), store })), j ? 'Saved' : 'Verification job added');
+        };
+        const removeJob = async (kind, j) => {
+          const ok = await ui.confirm({ title: `Remove this ${kind === 'prune' ? 'prune' : 'verification'} job?`, body: kind === 'prune' ? `Old backups in ${j.store} would no longer be removed by the backup server, so the datastore would keep growing.` : `Backups in ${j.store} would no longer be checked.`, action: 'Remove', danger: true });
+          if (ok) save(() => api.del(`/config/${kind}/${encodeURIComponent(j.id)}`), 'Job removed');
+        };
+        const jobs = [
+          ...d.prune.map((j) => ({ key: `p-${j.id}`, what: 'Removing old backups (prune)', why: `Keeps ${keeps.filter((k) => j[`keep-${k}`]).map((k) => `${j[`keep-${k}`]} ${k === 'last' ? 'most recent' : k}`).join(', ') || 'everything'} per machine.`, store: j.store, schedule: j.schedule, state: j['last-run-state'], end: j['last-run-endtime'], next: j['next-run'], run: run('Pruning', () => api.post(`/admin/prune/${encodeURIComponent(j.id)}/run`)), edit: () => editPrune(j), remove: () => removeJob('prune', j) })),
+          ...d.stores.filter((s) => !s.error).map((s) => ({ key: `gc-${s.store}`, what: 'Clean-up (garbage collection)', why: 'Frees the space of backups that were removed. Nothing shrinks until this runs.', store: s.store, schedule: s.gc && s.gc.schedule, state: s.gc && s.gc['last-run-state'], end: s.gc && s.gc['last-run-endtime'], next: s.gc && s.gc.schedule ? s.gc['next-run'] : null, run: run('Clean-up', () => api.post(`/admin/datastore/${encodeURIComponent(s.store)}/gc`)), edit: () => editGc(s) })),
+          ...d.verify.map((j) => ({ key: `v-${j.id}`, what: 'Verification', why: `Reads backups back to prove they can still be restored${j['ignore-verified'] !== false ? ', new ones only' : ''}${j['outdated-after'] ? `, and re-checks each one every ${j['outdated-after']} days` : ''}.`, store: j.store, schedule: j.schedule, state: j['last-run-state'], end: j['last-run-endtime'], next: j['next-run'], run: run('Verification', () => api.post(`/admin/verify/${encodeURIComponent(j.id)}/run`)), edit: () => editVerify(j), remove: () => removeJob('verify', j) })),
+          ...d.sync.map((j) => ({ key: `s-${j.id}`, what: 'Copy to another backup server (sync)', why: `${j['sync-direction'] === 'push' ? 'Sends to' : 'Fetches from'} ${j.remote || 'another datastore'}.`, store: j.store, schedule: j.schedule, state: j['last-run-state'], end: j['last-run-endtime'], next: j['next-run'], run: run('Sync', () => api.post(`/admin/sync/${encodeURIComponent(j.id)}/run`)) })),
+        ];
+        const noPrune = d.stores.filter((s) => !s.error && !d.prune.some((j) => j.store === s.store));
+        const noVerify = d.stores.filter((s) => !s.error && !d.verify.some((j) => j.store === s.store));
+        const menu = (j, e) => ui.menu(e, [d.canChange && { label: 'Run now', onClick: j.run }, d.canChange && j.edit && { label: 'Change', onClick: j.edit }, d.canChange && j.remove && '-', d.canChange && j.remove && { label: 'Remove', danger: true, onClick: j.remove }]);
+        return (
+          <>
+            {!d.canChange && <NoRights />}
+            <Section title="Housekeeping" hint={`Times are on the backup server's clock${tz ? ` (${tz})` : ''}.`} actions={d.canChange ? <>{noPrune.map((s) => <Btn key={`p${s.store}`} onClick={() => editPrune(null, s.store)}>Remove old backups from {s.store}</Btn>)}{noVerify.map((s) => <Btn key={`v${s.store}`} kind="primary" onClick={() => editVerify(null, s.store)}>Verify {s.store}</Btn>)}</> : null}>
               <Table
                 rows={jobs}
                 rowKey={(j) => j.key}
                 empty="No housekeeping jobs"
                 emptyHint="This backup server has no clean-up, prune or verification scheduled."
+                onContext={menu}
                 cols={[
                   { key: 'what', head: 'Job', cls: 'name', cell: (j) => (<>{j.what}<span className="sub" style={{ whiteSpace: 'normal' }}>{j.why}</span></>) },
                   { key: 'store', head: 'Datastore' },
-                  { key: 'schedule', head: 'When', cell: (j) => (j.missing ? <Status tone="warn"><span style={{ whiteSpace: 'normal' }}>{j.missing}</span></Status> : scheduleWords(j.schedule)) },
+                  { key: 'schedule', head: 'When', cell: (j) => (j.schedule ? scheduleWords(j.schedule) : <Status tone="warn">Not scheduled</Status>) },
                   { key: 'state', head: 'Last run', sort: (j) => j.end || 0, cell: (j) => <RunState state={j.state} end={j.end} /> },
                   { key: 'next', head: 'Next run', sort: (j) => j.next || 0, cell: (j) => (j.next ? when(j.next) : '-') },
+                  { key: 'act', head: '', right: true, cell: (j) => (d.canChange ? <div className="row-actions">{j.edit && <Btn sm onClick={j.edit}>Change</Btn>}<Btn sm onClick={j.run}>Run now</Btn></div> : null) },
                 ]}
               />
             </Section>
-
-            {d.stores.some((s) => s.bad.length > 0) && (
-              <Section title="Backups that failed verification" hint="These could not be read back completely. Do not rely on them: make a fresh backup of the machine, then remove these.">
-                <Table
-                  rows={d.stores.flatMap((s) => s.bad.map((b) => ({ ...b, store: s.store })))}
-                  rowKey={(b) => `${b.store}/${b['backup-type']}/${b['backup-id']}/${b['backup-time']}`}
-                  cols={[
-                    { key: 'who', head: 'Machine', cls: 'name', cell: (b) => (<>{b.comment || `ID ${b['backup-id']}`}<span className="sub">{b['backup-type'] === 'vm' ? 'Virtual machine' : b['backup-type'] === 'ct' ? 'Container' : 'Host'} {b['backup-id']}</span></>) },
-                    { key: 'when', head: 'Backup taken', sort: (b) => b['backup-time'], cell: (b) => when(b['backup-time']) },
-                    { key: 'size', head: 'Size', cls: 'num', right: true, sort: (b) => b.size || 0, cell: (b) => (b.size ? bytes(b.size) : '-') },
-                    { key: 'store', head: 'Datastore' },
-                  ]}
-                />
-              </Section>
-            )}
-
-            <Section title="Problems in the last 7 days" hint="Runs on the backup server that did not finish properly.">
-              <Table
-                rows={d.problems}
-                rowKey={(t) => t.upid}
-                empty="Nothing went wrong"
-                emptyHint="Every backup, verification and clean-up in the last week finished properly."
-                cols={[
-                  { key: 'what', head: 'What', cls: 'name', cell: (t) => (<>{pbsJobName(t.worker_type)}<span className="sub">{String(t.worker_id || '').replace(/\\x3a/g, ':').replace(/\\x2d/g, '-')}</span></>) },
-                  { key: 'when', head: 'When', sort: (t) => t.endtime || t.starttime, cell: (t) => (<>{when(t.endtime || t.starttime)}<span className="sub">{ago(t.endtime || t.starttime)}</span></>) },
-                  { key: 'why', head: 'What it said', cell: (t) => <span style={{ whiteSpace: 'normal' }}>{String(t.status).slice(0, 160)}</span> },
-                ]}
-              />
-            </Section>
+            {!d.sync.length && <p className="muted" style={{ marginTop: -6 }}>No copy is sent to a second backup server. Sync jobs are set up in the backup server's own page; once one exists it shows here.</p>}
           </>
-        )}
-      </Loading>
-    </div>
+        );
+      }}
+    </PbsPage>
   );
 }
 
-export function BackupServers() {
-  const status = useContext(StatusCtx);
-  const list = status.servers.filter((x) => x.kind === 'pbs');
+/* ---------- Backups, per machine ---------- */
+const KIND_WORD = { vm: 'Virtual machine', ct: 'Container', host: 'Host' };
+function Verified({ v }) {
+  if (!v) return <Status tone="off">Not checked yet</Status>;
+  return <Status tone={v.state === 'ok' ? 'good' : 'bad'}>{v.state === 'ok' ? 'Readable' : 'FAILED'}</Status>;
+}
+function MachineBackups({ api, store, group, can, canVerify, changed }) {
+  const ui = useUI();
+  const [rows, setRows] = useState(group.snaps);
+  const load = async () => {
+    const all = await api.get(`/admin/datastore/${encodeURIComponent(store)}/snapshots`, { 'backup-type': group.type, 'backup-id': group.id }).catch(() => null);
+    if (all) setRows(all.filter((b) => b['backup-type'] === group.type && String(b['backup-id']) === String(group.id)).sort((a, b) => b['backup-time'] - a['backup-time']));
+    changed();
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const ref = (b) => ({ 'backup-type': b['backup-type'], 'backup-id': b['backup-id'], 'backup-time': b['backup-time'] });
+  const protect = async (b) => { if (await ui.act(() => api.put(`/admin/datastore/${encodeURIComponent(store)}/protected`, { ...ref(b), protected: !b.protected }), b.protected ? 'No longer protected' : 'Protected from being removed')) load(); };
+  const verify = async (b) => { await startAndWait(ui, api, () => api.post(`/admin/datastore/${encodeURIComponent(store)}/verify`, ref(b)), 'Verification'); load(); };
   return (
-    <Page eyebrow="Proxmox Backup Server" title={list.length > 1 ? 'Backup servers' : 'Backup server'} lede="Whether your backups can be trusted: checked and readable, cleaned up on time, and with room to grow. Tandem only reads from a backup server.">
-      {list.length === 0 ? <div className="banner">No backup server has been added yet. Add one under Servers.</div> : list.map((s) => (s.problem ? <div className="banner bad" key={s.id}><strong>{s.name}:</strong> {s.problem}</div> : <OneBackupServer key={s.id} server={s} />))}
-    </Page>
+    <Table
+      rows={rows}
+      rowKey={(b) => b['backup-time']}
+      cols={[
+        { key: 'when', head: 'Taken', sort: (b) => b['backup-time'], cell: (b) => (<>{when(b['backup-time'])}<span className="sub">{ago(b['backup-time'])}</span></>) },
+        { key: 'size', head: 'Size', cls: 'num', right: true, sort: (b) => b.size || 0, cell: (b) => (b.size ? bytes(b.size) : '-') },
+        { key: 'ver', head: 'Checked', cell: (b) => <Verified v={b.verification} /> },
+        { key: 'prot', head: 'Protected', cell: (b) => (b.protected ? <Status tone="good">Kept forever</Status> : <span className="muted">No</span>) },
+        { key: 'act', head: '', right: true, cell: (b) => (<div className="row-actions">{canVerify && <Btn sm onClick={() => verify(b)}>Verify now</Btn>}{can && <Btn sm onClick={() => protect(b)} title="A protected backup is never removed by pruning">{b.protected ? 'Unprotect' : 'Protect'}</Btn>}</div>) },
+      ]}
+    />
+  );
+}
+export function PbsBackups() {
+  const ui = useUI();
+  const [q, setQ] = useState('');
+  return (
+    <PbsPage title="Backups" lede="Every machine with backups on the backup server: how many, how recent, and whether they have been read back successfully. Restoring is done from the machine's own Backups tab under Proxmox.">
+      {(d, reload, api) => d.stores.filter((s) => !s.error).map((s) => {
+        const by = new Map();
+        for (const b of s.snaps) {
+          const k = `${b['backup-type']}/${b['backup-id']}`;
+          if (!by.has(k)) by.set(k, { key: k, type: b['backup-type'], id: b['backup-id'], snaps: [] });
+          by.get(k).snaps.push(b);
+        }
+        const groups = [...by.values()].map((g) => {
+          g.snaps.sort((a, b) => b['backup-time'] - a['backup-time']);
+          return { ...g, name: g.snaps[0].comment || `ID ${g.id}`, newest: g.snaps[0], ok: g.snaps.filter((b) => b.verification && b.verification.state === 'ok').length, bad: g.snaps.filter((b) => b.verification && b.verification.state !== 'ok').length, kept: g.snaps.filter((b) => b.protected).length };
+        }).filter((g) => !q || `${g.name} ${g.id} ${KIND_WORD[g.type]}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        const open = (g) => ui.view({ title: `Backups of ${g.name}`, content: <MachineBackups api={api} store={s.store} group={g} can={d.canChange} canVerify={d.canVerify} changed={reload} /> });
+        return (
+          <Section key={s.store} title={`Datastore ${s.store}`} hint="Choose a machine to see each of its backups, verify one now, or protect one from being removed." actions={<Search value={q} onChange={setQ} placeholder="Search by name or ID" />}>
+            <Table
+              rows={groups}
+              rowKey={(g) => g.key}
+              onRow={open}
+              empty="No backups"
+              emptyHint="Nothing has been backed up to this datastore yet."
+              cols={[
+                { key: 'name', head: 'Machine', cls: 'name', sort: (g) => g.name, cell: (g) => (<>{g.name}<span className="sub">{KIND_WORD[g.type] || g.type} {g.id}</span></>) },
+                { key: 'n', head: 'Backups', cls: 'num', sort: (g) => g.snaps.length, cell: (g) => g.snaps.length },
+                { key: 'new', head: 'Newest', sort: (g) => g.newest['backup-time'], cell: (g) => (<>{when(g.newest['backup-time'])}<span className="sub">{ago(g.newest['backup-time'])}</span></>) },
+                { key: 'size', head: 'Newest size', cls: 'num', right: true, sort: (g) => g.newest.size || 0, cell: (g) => (g.newest.size ? bytes(g.newest.size) : '-') },
+                { key: 'ver', head: 'Checked', sort: (g) => (g.bad ? 0 : g.ok === g.snaps.length ? 2 : 1), cell: (g) => (g.bad ? <Status tone="bad">{g.bad} FAILED</Status> : g.ok === g.snaps.length ? <Status tone="good">All readable</Status> : <Status tone="off">{g.ok} of {g.snaps.length} checked</Status>) },
+                { key: 'kept', head: 'Protected', cls: 'num', sort: (g) => g.kept, cell: (g) => g.kept || <span className="muted">-</span> },
+              ]}
+            />
+          </Section>
+        );
+      })}
+    </PbsPage>
+  );
+}
+
+/* ---------- Activity ---------- */
+function TaskLog({ api, upid }) {
+  const st = useLive(() => api.get(`/nodes/localhost/tasks/${encodeURIComponent(upid)}/log`, { limit: 1000 }), [upid], 0);
+  return <Loading state={st}>{st.data && <pre className="log" style={{ maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap' }}>{st.data.map((l) => l.t).join('\n')}</pre>}</Loading>;
+}
+function TaskList({ api }) {
+  const ui = useUI();
+  const st = useLive(() => api.get('/nodes/localhost/tasks', { limit: 150 }), [], 15000);
+  return (
+    <Loading state={st}>
+      <Table
+        rows={st.data}
+        rowKey={(t) => t.upid}
+        onRow={(t) => ui.view({ title: `${pbsJobName(t.worker_type)}: ${unescape(t.worker_id)}`, content: <TaskLog api={api} upid={t.upid} /> })}
+        empty="Nothing yet"
+        cols={[
+          { key: 'what', head: 'What', cls: 'name', sort: (t) => t.worker_type, cell: (t) => (<>{pbsJobName(t.worker_type)}<span className="sub">{unescape(t.worker_id)}</span></>) },
+          { key: 'who', head: 'Started by', cell: (t) => t.user },
+          { key: 'when', head: 'When', sort: (t) => t.starttime, cell: (t) => (<>{when(t.starttime)}<span className="sub">{ago(t.starttime)}</span></>) },
+          { key: 'dur', head: 'Took', cls: 'num', sort: (t) => (t.endtime ? t.endtime - t.starttime : 0), cell: (t) => (t.endtime ? duration(Math.max(1, t.endtime - t.starttime)) : 'Running') },
+          { key: 'res', head: 'Result', sort: (t) => (t.status === 'OK' ? 1 : 0), cell: (t) => (!t.endtime ? <Status tone="warn">Running</Status> : t.status === 'OK' ? <Status tone="good">Went fine</Status> : <><Status tone={/abort|shutdown|WARNINGS/i.test(String(t.status)) ? 'warn' : 'bad'}>{/abort|shutdown/i.test(String(t.status)) ? 'Cut short' : /^WARNINGS/.test(String(t.status)) ? 'Warnings' : 'Failed'}</Status><span className="sub" style={{ whiteSpace: 'normal' }}>{String(t.status).slice(0, 120)}</span></>) },
+        ]}
+      />
+    </Loading>
+  );
+}
+export function PbsTasks() {
+  return (
+    <PbsPage title="Activity" lede="What the backup server has been doing: backups arriving, restores, verification, pruning and clean-up. Choose a line to read its log.">
+      {(d, reload, api) => <TaskList api={api} />}
+    </PbsPage>
   );
 }

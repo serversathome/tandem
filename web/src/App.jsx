@@ -13,9 +13,15 @@ import { Servers } from './pages/servers.jsx';
 import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
 import { ServerScope } from './scope.jsx';
 import { Fleet, TopSearch } from './pages/fleet.jsx';
-import { BackupServers } from './pages/pbs.jsx';
+import { PbsBackups, PbsJobs, PbsOverview, PbsTasks } from './pages/pbs.jsx';
 import { BottomChrome, Ico, Mark, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
+const PBS_NAV = [
+  ['/pbs/overview', 'Overview', 'overview'],
+  ['/pbs/backups', 'Backups', 'backups'],
+  ['/pbs/jobs', 'Jobs', 'protection'],
+  ['/pbs/tasks', 'Activity', 'tasks'],
+];
 const PVE_NAV = [
   ['/pve/guests', 'Virtual machines & containers', 'guests'],
   ['/pve/scripts', 'Script library', 'apps'],
@@ -80,7 +86,7 @@ function resolve(route, allPve, allTn) {
   if (a === 'docker') return <DockerApps scope="" />;
   if (a === 'servers') return <Servers add={b === 'add' ? rest[0] : null} />;
   if (a === 'fleet') return <Fleet />;
-  if (a === 'pbs') return <BackupServers />;
+  if (a === 'pbs') return b === 'backups' ? <PbsBackups /> : b === 'jobs' ? <PbsJobs /> : b === 'tasks' ? <PbsTasks /> : <PbsOverview />;
   return (
     <div className="empty">
       <strong>Page not found</strong>
@@ -209,6 +215,13 @@ function ThemeButton() {
 const PLATFORM_ICON = {
   pve: <img src="/brand/proxmox.png" alt="" width="20" height="20" />,
   tn: <img src="/brand/truenas.svg" alt="" width="21" height="17" />,
+  pbs: (
+    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 12a9 9 0 1 0 3-6.7" />
+      <path d="M3 4v5h5" />
+      <path d="M12 8v4l3 2" />
+    </svg>
+  ),
 };
 const hostOf = (url) => {
   try {
@@ -382,7 +395,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
     hasTn && { prefix: '/tn', title: 'TrueNAS', items: tnNav },
   ].filter(Boolean);
   const hit = [...PVE_NAV, ...TN_NAV].find(([href]) => navOn(href, route));
-  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/fleet' ? 'Health & updates' : route === '/pbs' ? 'Backup server' : hit ? hit[1] : 'Tandem';
+  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/fleet' ? 'Health & updates' : route.startsWith('/pbs') ? (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] === 'Overview' ? 'Backup server' : (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] : hit ? hit[1] : 'Tandem';
   const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
   useEffect(() => {
     const m = document.querySelector('.main');
@@ -424,12 +437,6 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                   <span className="nav-lbl">Health & updates</span>
                 </a>
               )}
-              {status.servers.some((x) => x.kind === 'pbs') && (
-                <a href="#/pbs" className={route === '/pbs' ? 'on' : ''} title="Backup server">
-                  <span className="nav-ico"><Ico name="backups" /></span>
-                  <span className="nav-lbl">Backup server</span>
-                </a>
-              )}
               <a href="#/servers" className={route.startsWith('/servers') ? 'on' : ''} title="Servers">
                 <span className="nav-ico"><Ico name="node" /></span>
                 <span className="nav-lbl">Servers</span>
@@ -437,6 +444,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
             </nav>
             {hasPve && <NavGroup cls="pve" title="Proxmox" sub={subOf('pve')} items={PVE_NAV} route={route} status={status} all={status.allPve} />}
             {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={subOf('tn')} items={tnNav} route={route} status={status} all={status.allTn} />}
+            {status.servers.some((x) => x.kind === 'pbs') && <NavGroup cls="pbs" title="Backup server" sub={status.servers.filter((x) => x.kind === 'pbs').map((x) => x.name).join(', ')} items={PBS_NAV} route={route === '/pbs' ? '/pbs/overview' : route} />}
             {!hasTn && hasDocker && <NavGroup cls="tn" title="Docker" items={[['/docker', 'Apps']]} route={route} />}
             <div className="rail-foot">
               <ThemeButton />
