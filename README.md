@@ -112,6 +112,13 @@ refuses a second node of the same cluster so nothing is listed twice.
 - **No more signing in to the Proxmox shell**: type a server's root password once (when adding
   it, or when a screen needs it) and Tandem adds its own key to that server, then forgets the
   password. The script library and host shell then open straight away.
+- **Shell access without the root password**: if a server refuses root passwords over SSH
+  (common when Proxmox Backup Server was installed by hand or in a container), Tandem makes
+  its key first and gives you one line to paste into that server's own shell. Nothing about
+  how the server accepts logins changes.
+- **Live figures for machines on TrueNAS**: processor, memory, address and disk use for each
+  container, read from the kernel's own accounting because the TrueNAS API does not report
+  them. Needs the key's user to be root or to have passwordless sudo.
 - **Update all Proxmox servers in one go**: pending packages are installed on each server in
   turn, keeping your configuration files. Restarting for a new kernel is your choice.
 - **Snapshot schedules from the dataset itself**: right-click a dataset to put it on a schedule or
