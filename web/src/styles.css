@@ -1907,6 +1907,8 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 
 /* a name gets room before it has to wrap, and a row keeps one quiet "more" button instead of a row of them */
 @media (min-width: 1081px) { table.t td.name { min-width: 140px; } }
-.btn.more-btn { padding: 0; width: 30px; height: 28px; display: inline-grid; place-items: center; color: var(--muted); }
-.btn.more-btn:hover { color: var(--ink); }
+/* no box of its own: three quiet dots that only get a backing when pointed at */
+:root table.t .row-actions .btn.more-btn { padding: 0; width: 28px; height: 28px; min-width: 0; flex: none; display: inline-grid; place-items: center; color: var(--muted); background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 50%; -webkit-backdrop-filter: none; backdrop-filter: none; transform: none; opacity: 0.75; }
+:root table.t .row-actions .btn.more-btn:is(:hover, :focus-visible) { color: var(--ink); opacity: 1; background: color-mix(in srgb, var(--ink) 10%, transparent) !important; }
+:root table.t .row-actions { align-items: center; }
 table.t .row-actions { flex-wrap: nowrap; }

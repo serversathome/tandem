@@ -2030,7 +2030,7 @@ export function Machines() {
                 <div className="row-actions">
                   {!r.running && <Btn sm kind="primary" onClick={() => power(r, 'start')}>Start</Btn>}
                   <button type="button" className="btn sm more-btn" aria-label={`Actions for ${r.name}`} title="Everything you can do with it. Right-clicking the row opens the same list." onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); ui.menu({ preventDefault() {}, stopPropagation() {}, clientX: b.right - 8, clientY: b.bottom + 4 }, menuFor(r)); }}>
-                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" fill="currentColor" /><circle cx="8" cy="8" r="1.4" fill="currentColor" /><circle cx="13" cy="8" r="1.4" fill="currentColor" /></svg>
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="3" r="1.5" fill="currentColor" /><circle cx="8" cy="8" r="1.5" fill="currentColor" /><circle cx="8" cy="13" r="1.5" fill="currentColor" /></svg>
                   </button>
                 </div>
               ),
