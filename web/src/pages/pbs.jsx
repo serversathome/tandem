@@ -4,6 +4,7 @@ import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, when } from '../format.js';
 import { Btn, Facts, HelpDot, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
+import { AreaChart } from '../charts.jsx';
 
 // Proxmox Backup Server: what Proxmox VE never tells you about your backups. Whether they
 // have been checked and still read back, whether old ones are being cleaned up, how much
@@ -193,6 +194,11 @@ export function PbsOverview() {
                           ['Expected to be full', full && full > Date.now() / 1000 ? `${new Date(full * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'long' })} at the current pace` : 'Not at the current pace'],
                           ['Waiting for the next clean-up', gc['pending-bytes'] ? `${bytes(gc['pending-bytes'])} of removed backups` : null],
                         ]} />
+                        {(s.history || []).filter((x) => x != null).length > 2 && (
+                          <div style={{ marginTop: 14 }}>
+                            <AreaChart title="Space used, last month" height={90} format={bytes} times={s.history.map((_, k) => Date.now() - (s.history.length - 1 - k) * 86400000)} series={[{ name: 'Used', color: 'var(--m-disk)', values: s.history.map((x) => (x == null ? null : x * s.total)) }]} />
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -309,29 +315,65 @@ function Verified({ v }) {
   return <Status tone={v.state === 'ok' ? 'good' : 'bad'}>{v.state === 'ok' ? 'Readable' : 'FAILED'}</Status>;
 }
 function MachineBackups({ api, store, group, can, canVerify, changed }) {
-  const ui = useUI();
   const [rows, setRows] = useState(group.snaps);
+  const [busy, setBusy] = useState({}); // backup-time -> 'verify' | 'protect'
+  const [note, setNote] = useState(null); // { ok, text }: said here, because a message behind this window would not be seen
+  const alive = React.useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const load = async () => {
     const all = await api.get(`/admin/datastore/${encodeURIComponent(store)}/snapshots`, { 'backup-type': group.type, 'backup-id': group.id }).catch(() => null);
-    if (all) setRows(all.filter((b) => b['backup-type'] === group.type && String(b['backup-id']) === String(group.id)).sort((a, b) => b['backup-time'] - a['backup-time']));
+    if (all && alive.current) setRows(all.filter((b) => b['backup-type'] === group.type && String(b['backup-id']) === String(group.id)).sort((a, b) => b['backup-time'] - a['backup-time']));
     changed();
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const ref = (b) => ({ 'backup-type': b['backup-type'], 'backup-id': b['backup-id'], 'backup-time': b['backup-time'] });
-  const protect = async (b) => { if (await ui.act(() => api.put(`/admin/datastore/${encodeURIComponent(store)}/protected`, { ...ref(b), protected: !b.protected }), b.protected ? 'No longer protected' : 'Protected from being removed')) load(); };
-  const verify = async (b) => { await startAndWait(ui, api, () => api.post(`/admin/datastore/${encodeURIComponent(store)}/verify`, ref(b)), 'Verification'); load(); };
+  const mark = (b, what) => setBusy((o) => { const n = { ...o }; if (what) n[b['backup-time']] = what; else delete n[b['backup-time']]; return n; });
+  const protect = async (b) => {
+    mark(b, 'protect');
+    setNote(null);
+    try {
+      await api.put(`/admin/datastore/${encodeURIComponent(store)}/protected`, { ...ref(b), protected: !b.protected });
+      await load();
+      if (alive.current) setNote({ ok: true, text: b.protected ? `The backup of ${when(b['backup-time'])} is no longer protected: pruning may remove it.` : `The backup of ${when(b['backup-time'])} is protected: pruning will never remove it.` });
+    } catch (e) {
+      if (alive.current) setNote({ ok: false, text: e.message });
+    }
+    mark(b, null);
+  };
+  // Reading a backup back takes from seconds to many minutes. Stay on it for as long as this window is open.
+  const verify = async (b) => {
+    mark(b, 'verify');
+    setNote(null);
+    try {
+      const upid = await api.post(`/admin/datastore/${encodeURIComponent(store)}/verify`, ref(b));
+      let end = null;
+      while (alive.current && typeof upid === 'string') {
+        await new Promise((r) => setTimeout(r, 2500));
+        const st = await api.get(`/nodes/localhost/tasks/${encodeURIComponent(upid)}/status`).catch(() => null);
+        if (st && st.status === 'stopped') { end = st.exitstatus || 'OK'; break; }
+      }
+      await load();
+      if (alive.current && end) setNote(end === 'OK' ? { ok: true, text: `The backup of ${when(b['backup-time'])} was read back completely and is intact.` } : { ok: false, text: `Checking the backup of ${when(b['backup-time'])} did not succeed: ${end}. Its log is under Activity.` });
+    } catch (e) {
+      if (alive.current) setNote({ ok: false, text: e.message });
+    }
+    mark(b, null);
+  };
   return (
-    <Table
-      rows={rows}
-      rowKey={(b) => b['backup-time']}
-      cols={[
-        { key: 'when', head: 'Taken', help: 'pbs-taken', sort: (b) => b['backup-time'], cell: (b) => (<>{when(b['backup-time'])}<span className="sub">{ago(b['backup-time'])}</span></>) },
-        { key: 'size', head: 'Size', help: 'pbs-size', cls: 'num', right: true, sort: (b) => b.size || 0, cell: (b) => (b.size ? bytes(b.size) : '-') },
-        { key: 'ver', head: 'Checked', help: 'pbs-checked', cell: (b) => <Verified v={b.verification} /> },
-        { key: 'prot', head: 'Protected', help: 'pbs-protected', cell: (b) => (b.protected ? <Status tone="good">Kept forever</Status> : <span className="muted">No</span>) },
-        { key: 'act', head: '', right: true, cell: (b) => (<div className="row-actions">{canVerify && <Btn sm onClick={() => verify(b)} title="Read this backup back from disk now and check every piece">Verify now</Btn>}{can && <Btn sm onClick={() => protect(b)} title="A protected backup is never removed by pruning">{b.protected ? 'Unprotect' : 'Protect'}</Btn>}</div>) },
-      ]}
-    />
+    <>
+      {note && <div className={`banner ${note.ok ? 'good' : 'bad'}`} style={{ marginBottom: 12 }}>{note.text}</div>}
+      <Table
+        rows={rows}
+        rowKey={(b) => b['backup-time']}
+        cols={[
+          { key: 'when', head: 'Taken', help: 'pbs-taken', sort: (b) => b['backup-time'], cell: (b) => (<>{when(b['backup-time'])}<span className="sub">{ago(b['backup-time'])}</span></>) },
+          { key: 'size', head: 'Size', help: 'pbs-size', cls: 'num', right: true, sort: (b) => b.size || 0, cell: (b) => (b.size ? bytes(b.size) : '-') },
+          { key: 'ver', head: 'Checked', help: 'pbs-checked', cell: (b) => (busy[b['backup-time']] === 'verify' ? <Status tone="warn">Being checked…</Status> : <Verified v={b.verification} />) },
+          { key: 'prot', head: 'Protected', help: 'pbs-protected', cell: (b) => (b.protected ? <Status tone="good">Kept forever</Status> : <span className="muted">No</span>) },
+          { key: 'act', head: '', right: true, cell: (b) => (<div className="row-actions">{canVerify && <Btn sm disabled={!!busy[b['backup-time']]} onClick={() => verify(b)} title="Read this backup back from disk now and check every piece. This can take a few minutes for a large machine.">{busy[b['backup-time']] === 'verify' ? 'Verifying…' : 'Verify now'}</Btn>}{can && <Btn sm disabled={!!busy[b['backup-time']]} onClick={() => protect(b)} title="A protected backup is never removed by pruning">{b.protected ? 'Unprotect' : 'Protect'}</Btn>}</div>) },
+        ]}
+      />
+    </>
   );
 }
 export function PbsBackups() {

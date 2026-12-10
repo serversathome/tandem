@@ -86,13 +86,18 @@ export function Fleet() {
       const stores = res.filter((r) => r.type === 'storage' && r.status === 'available' && String(r.content || '').split(',').includes('backup'));
       const seen = new Set();
       const last = {};
+      const newest = {}; // per machine: was its newest backup read back successfully (backup servers only)
       for (const st of stores) {
         if (st.shared && seen.has(st.storage)) continue;
         seen.add(st.storage);
         const list = await api.get(`/nodes/${st.node}/storage/${st.storage}/content`, { content: 'backup' }).catch(() => []);
-        for (const b of list) if (b.vmid != null) last[b.vmid] = Math.max(last[b.vmid] || 0, b.ctime || 0);
+        for (const b of list) {
+          if (b.vmid == null) continue;
+          if ((b.ctime || 0) >= (last[b.vmid] || 0)) newest[b.vmid] = b.verification ? (b.verification.state === 'ok' ? 'ok' : 'failed') : String(b.format || '').startsWith('pbs-') ? 'none' : null;
+          last[b.vmid] = Math.max(last[b.vmid] || 0, b.ctime || 0);
+        }
       }
-      return res.filter((r) => (r.type === 'qemu' || r.type === 'lxc') && !r.template).map((g) => ({ g, last: last[g.vmid] || 0 }));
+      return res.filter((r) => (r.type === 'qemu' || r.type === 'lxc') && !r.template).map((g) => ({ g, last: last[g.vmid] || 0, ver: newest[g.vmid] || null }));
     });
     const sets = await settle(nas, async (s) => {
       const tn = tnOf(s.id);
@@ -166,7 +171,7 @@ export function Fleet() {
     { label: 'Open the dataset', onClick: () => go(r.s, `/tn/snapshots/${r.id}`) },
   ];
   const week = Date.now() / 1000 - 7 * 86400;
-  const bareGuests = prot.data ? prot.data.guests.flatMap((x) => (x.data || []).filter((r) => r.last < week).map((r) => ({ ...r, s: x.s }))) : [];
+  const bareGuests = prot.data ? prot.data.guests.flatMap((x) => (x.data || []).filter((r) => r.last < week || r.ver === 'failed').map((r) => ({ ...r, s: x.s }))) : [];
   const bareSets = prot.data ? prot.data.sets.flatMap((x) => (x.data || []).filter((r) => !r.snaps || !r.copy).map((r) => ({ ...r, s: x.s }))) : [];
 
   return (
@@ -244,18 +249,19 @@ export function Fleet() {
       </Section>
 
       {hosts.length > 0 && (
-        <Section title="Machines with no recent backup" hint="Virtual machines and containers with no backup in the last 7 days, on any backup storage of their server." actions={<Pick kind="pve" />}>
+        <Section title="Machines with no recent backup" hint="Virtual machines and containers with no backup in the last 7 days on any backup storage of their server, or whose newest backup failed its check on a backup server." actions={<Pick kind="pve" />}>
           <Loading state={prot}>
             <Table
               rows={bareGuests.filter(mine)}
               rowKey={(r) => `${r.s.id}/${r.g.id}`}
               onRow={(r) => go(r.s, `/pve/guest/${r.g.node}/${r.g.type}/${r.g.vmid}`)}
-              empty="Every machine has a backup from the last week"
+              empty="Every machine has a backup from the last week, and none of the newest ones failed its check"
               cols={[
                 { key: 'name', head: 'Machine', cls: 'name', sort: (r) => r.g.name, cell: (r) => (<>{r.g.name || '(unnamed)'}<span className="sub">ID {r.g.vmid} · {r.g.type === 'qemu' ? 'virtual machine' : 'container'}</span></>) },
                 { key: 'server', head: 'Server', sort: (r) => r.s.name, cell: (r) => <Tag s={r.s} /> },
                 { key: 'state', head: 'Status', sort: (r) => r.g.status, cell: (r) => (r.g.status === 'running' ? 'Running' : 'Stopped') },
-                { key: 'last', head: 'Last backup', sort: (r) => r.last, cell: (r) => (r.last ? <Status tone="warn">{ago(r.last * 1000)}</Status> : <Status tone="bad">Never</Status>) },
+                { key: 'last', head: 'Last backup', sort: (r) => r.last, cell: (r) => (r.last ? <Status tone={r.last < week ? 'warn' : 'good'}>{ago(r.last * 1000)}</Status> : <Status tone="bad">Never</Status>) },
+                { key: 'ver', head: 'Newest backup checked', help: 'pbs-checked', sort: (r) => r.ver || '', cell: (r) => (r.ver === 'ok' ? <Status tone="good">Readable</Status> : r.ver === 'failed' ? <Status tone="bad">FAILED</Status> : r.ver === 'none' ? <Status tone="off">Not checked yet</Status> : <span className="muted">-</span>) },
               ]}
             />
           </Loading>
