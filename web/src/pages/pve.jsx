@@ -3,6 +3,7 @@ import { StatusCtx } from '../ctx.js';
 import { pve, serverOf } from '../api.js';
 import { snap, useApi } from '../scope.jsx';
 import { MigrateGuest } from './transfer.jsx';
+import { BrowseBackup } from './restore.jsx';
 import { askShell } from './servers.jsx';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, when } from '../format.js';
@@ -623,7 +624,8 @@ async function backupStores(pve, node) {
 }
 
 function GuestBackups({ g }) {
-  const { tn, pve, docker } = useApi();
+  const { tn, pve, docker, pveId } = useApi();
+  const fileStatus = useContext(StatusCtx);
   const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const [where, setWhere] = useState('all');
@@ -664,6 +666,9 @@ function GuestBackups({ g }) {
   };
 
   const volPath = (b) => `/nodes/${g.node}/storage/${b.storage}/content/${enc(b.volid)}`;
+  // Single files can be taken out of a backup that lives on a Proxmox Backup Server.
+  const canBrowse = (b) => String(b.format || '').startsWith('pbs-');
+  const browse = (b) => ui.view({ title: `Files in the backup of ${when(b.ctime)}`, content: <BrowseBackup pve={pve} server={pveId} node={g.node} storage={b.storage} volid={b.volid} isVm={b.format === 'pbs-vm'} canDownload={!fileStatus || fileStatus.fileTransfer !== false} /> });
   const editNote = async (b) => {
     const v = await ui.ask({ title: 'Note on this backup', body: `Backup of ${name} taken ${when(b.ctime)}.`, fields: [{ name: 'notes', label: 'Note', type: 'textarea', rows: 4, value: b.notes || '', placeholder: 'Before the big upgrade' }], action: 'Save note' });
     if (!v) return;
@@ -756,6 +761,7 @@ function GuestBackups({ g }) {
           rowKey={(b) => b.volid}
           onContext={(b, e) => ui.menu(e, [
             { label: 'Restore', onClick: () => restore(b) },
+            canBrowse(b) && { label: 'Get files back from it', onClick: () => browse(b) },
             { label: 'Edit note', onClick: () => editNote(b) },
             { label: b.protected ? 'Remove protection' : 'Protect from removal', onClick: () => toggleProtect(b) },
             { label: 'Show its settings', onClick: () => showConfig(b) },
@@ -774,6 +780,7 @@ function GuestBackups({ g }) {
               cell: (b) => (
                 <div className="row-actions">
                   <Btn sm onClick={() => restore(b)}>Restore</Btn>
+                  {canBrowse(b) && <Btn sm onClick={() => browse(b)} title="Look inside this backup and download single files or folders, without restoring the whole machine">Get files</Btn>}
                   <Btn sm onClick={(e) => ui.menu(e, [
                     { label: 'Edit note', onClick: () => editNote(b) },
                     { label: b.protected ? 'Remove protection' : 'Protect from removal', onClick: () => toggleProtect(b) },

@@ -15,7 +15,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.24.3';
+const VERSION = '0.25.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -305,6 +305,30 @@ async function handleFileGet(req, res, q) {
     send(res, 502, e.message || 'Could not fetch that file');
   }
 }
+// One file or folder out of a backup on a Proxmox Backup Server, fetched by Proxmox VE's
+// own file-restore and passed straight to the browser. A folder arrives as a zip.
+async function handleRestoreFile(req, res, q) {
+  if (!config.fileTransfer) return send(res, 403, 'File download is switched off (FILE_TRANSFER=false).');
+  if (config.demo) return send(res, 200, 'This is the demo: there is no real backup behind this file.\n', { 'Content-Disposition': 'attachment; filename="demo.txt"' });
+  const hit = servers.pick('pve', q.get('server') || '');
+  if (!hit || !hit.client || !q.get('server')) return send(res, 404, 'That Proxmox server is not connected.');
+  const node = q.get('node') || '';
+  const storage = q.get('storage') || '';
+  const volume = q.get('volume') || '';
+  const filepath = q.get('filepath') || '';
+  const name = (q.get('name') || 'file').replace(/[\r\n"/\\]/g, '_').slice(0, 200) || 'file';
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,60}$/.test(node) || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,60}$/.test(storage) || !/^[A-Za-z0-9_.:/-]{3,300}$/.test(volume) || volume.includes('..') || !/^[A-Za-z0-9+/=_-]{1,6000}$/.test(filepath)) return send(res, 400, 'Bad request');
+  try {
+    const up = await hit.client.stream(`/nodes/${node}/storage/${storage}/file-restore/download`, { volume, filepath });
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${encodeURIComponent(name)}"; filename*=UTF-8''${encodeURIComponent(name)}`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+    audit(req, `proxmox ${hit.spec.name}`, `restore file ${name} from ${volume}`, 'ok');
+    up.pipe(res);
+    up.on('error', () => res.destroy());
+  } catch (e) {
+    send(res, 502, e.message || 'Could not fetch that from the backup');
+  }
+}
+
 // A TrueNAS configuration file, fetched from the server right now and handed to the browser.
 // It holds that server's secrets, so the page has to ask with Tandem's own header (a plain
 // link from another site cannot), and it is off in read-only and demo mode.
@@ -499,6 +523,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/servers' && req.method === 'POST') return handleServers(req, res);
   if (pathname === '/api/transfer' && req.method === 'POST') return handleTransfer(req, res);
   if (pathname === '/api/fleet' && req.method === 'POST') return handleFleet(req, res);
+  if (pathname === '/api/restore-file' && req.method === 'GET') return handleRestoreFile(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname === '/api/config' && req.method === 'GET') return handleConfigGet(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname === '/api/file' && req.method === 'GET') return handleFileGet(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname === '/api/file' && req.method === 'POST') return handleFilePut(req, res, new URL(req.url, 'http://x').searchParams);

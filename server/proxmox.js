@@ -66,5 +66,26 @@ export function makeProxmox({ url, token, verifyTls, auth, product = 'Proxmox' }
     });
   }
 
-  return { request };
+  // A GET whose answer is handed over as it arrives (a file out of a backup), not parsed.
+  function stream(path, query) {
+    return new Promise((resolve, reject) => {
+      const req = lib.request(
+        { host: base.hostname, port: base.port || (secure ? 443 : 80), method: 'GET', path: '/api2/json' + path + (query ? '?' + new URLSearchParams(query).toString() : ''), headers: { Authorization: auth || 'PVEAPIToken=' + token }, agent },
+        (res) => {
+          if (res.statusCode === 200) return resolve(res);
+          const chunks = [];
+          res.on('data', (c) => chunks.length < 20 && chunks.push(c));
+          res.on('end', () => {
+            let msg = res.statusMessage || `${product} request failed`;
+            try { const j = JSON.parse(Buffer.concat(chunks).toString('utf8')); if (j && j.errors) msg += ': ' + Object.values(j.errors).join('; '); } catch {}
+            reject(new Error(msg));
+          });
+        }
+      );
+      req.on('error', (e) => reject(new Error(`Cannot reach ${product}: ` + e.message)));
+      req.end();
+    });
+  }
+
+  return { request, stream };
 }
