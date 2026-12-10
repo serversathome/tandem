@@ -128,6 +128,7 @@ function OneBackupServer({ server }) {
                     {s.error ? <div className="banner bad" style={{ marginTop: 10 }}>This datastore cannot be read: {s.error}</div> : (
                       <>
                         <Meter label="Space used" metric="disk" value={s.total ? (s.used / s.total) * 100 : 0} text={`${bytes(s.used)} of ${bytes(s.total)}`} />
+                        <div style={{ height: 16 }} />
                         <Facts items={[
                           ['Backups kept', `${s.snaps.length.toLocaleString()} of ${s.machines} machine${s.machines === 1 ? '' : 's'}`],
                           ['Checked and readable', `${s.verified.ok.toLocaleString()} of ${s.snaps.length.toLocaleString()}${s.verified.failed ? `, ${s.verified.failed} FAILED` : ''}${s.verified.none ? `, ${s.verified.none} not checked yet` : ''}`],
@@ -148,7 +149,7 @@ function OneBackupServer({ server }) {
               </ul>
             )}
 
-            <Section title="Housekeeping" hint="The jobs that keep the backups trustworthy and the datastore from filling up. Change them in the backup server's own page.">
+            <Section title="Housekeeping" hint="The jobs that keep the backups trustworthy and the datastore from filling up. Change them in the backup server's own page. The times under When are on the backup server's clock, which may be in another time zone than yours; Last run and Next run are in your time.">
               <Table
                 rows={jobs}
                 rowKey={(j) => j.key}
