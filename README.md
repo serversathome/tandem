@@ -58,24 +58,6 @@ Tandem is not limited to one Proxmox and one TrueNAS. Add every server you have 
 **Servers** page: each one gets a guided form that explains where to create its key, tests
 the connection, and saves it. A Proxmox cluster is added once, by the address of any node.
 
-### Proxmox clusters
-
-Add a cluster the same way as a single server: the address of any one node, and one API
-token (tokens are cluster-wide). Tandem then shows every node and every machine on them, and
-refuses a second node of the same cluster so nothing is listed twice.
-
-- **It stays reachable when a node is down.** Tandem remembers the other nodes' addresses.
-  If the one you typed stops answering it carries on through another node, says so under
-  Health & updates, and goes back when the usual address returns.
-- **Update all** updates each node in turn, one at a time, so the rest keep the cluster going.
-- **Shell access set up once covers every node**, because Proxmox shares root's keys across
-  the cluster.
-- **Health & updates** warns when a node is offline or the cluster has lost quorum (too few
-  nodes online for Proxmox to accept changes).
-- **Moving machines between nodes**: a running virtual machine can go to any storage. A
-  stopped one can only go ZFS to ZFS or non-ZFS to non-ZFS, and a container cannot arrive on
-  ZFS from another kind. Tandem only offers storage that works and says why.
-
 - **Overview**: a card for every server, side by side, and one dependency table showing which
   Proxmox machines keep their disks on which TrueNAS.
 - **Choose what you look at**: with two or more servers of a kind, the sidebar shows a chip for
@@ -163,6 +145,24 @@ refuses a second node of the same cluster so nothing is listed twice.
 
 Screenshots of these are [below](#several-servers-1).
 
+### Proxmox clusters
+
+Add a cluster the same way as a single server: the address of any one node, and one API
+token (tokens are cluster-wide). Tandem then shows every node and every machine on them, and
+refuses a second node of the same cluster so nothing is listed twice.
+
+- **It stays reachable when a node is down.** Tandem remembers the other nodes' addresses.
+  If the one you typed stops answering it carries on through another node, says so under
+  Health & updates, and goes back when the usual address returns.
+- **Update all** updates each node in turn, one at a time, so the rest keep the cluster going.
+- **Shell access set up once covers every node**, because Proxmox shares root's keys across
+  the cluster.
+- **Health & updates** warns when a node is offline or the cluster has lost quorum (too few
+  nodes online for Proxmox to accept changes).
+- **Moving machines between nodes**: a running virtual machine can go to any storage. A
+  stopped one can only go ZFS to ZFS or non-ZFS to non-ZFS, and a container cannot arrive on
+  ZFS from another kind. Tandem only offers storage that works and says why.
+
 ## Themes
 
 Tandem ships eight looks, each in light and dark, picked from the Theme button. They are full
@@ -232,7 +232,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.29.0` | Exactly that release. Never changes |
+| `0.29.1` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
@@ -402,6 +402,12 @@ hand-written CSS and hand-drawn SVG charts (no UI or chart library).
 | ![New virtual machine wizard](docs/screenshots/feat-vmwizard.png) | ![A container page](docs/screenshots/feat-guest.png) |
 | **Back up a dataset on a schedule** | **Every setting of a replication task** |
 | ![Backup wizard](docs/screenshots/feat-backup.png) | ![Replication editor](docs/screenshots/feat-replication.png) |
+| **Backup server: can the backups be trusted** | **Every machine's backups, checked or not** |
+| ![Backup server overview](docs/screenshots/feat-pbs.png) | ![Backups on the backup server](docs/screenshots/feat-pbs-backups.png) |
+| **Backup server housekeeping jobs in plain words** | **Machines on TrueNAS with live figures** |
+| ![Backup server jobs](docs/screenshots/feat-pbs-jobs.png) | ![TrueNAS machines](docs/screenshots/feat-machines.png) |
+| **Search everything from the top bar** | **Move a machine to another node or server** |
+| ![Search bar](docs/screenshots/feat-search.png) | ![Move a machine](docs/screenshots/feat-move.png) |
 
 ### Several servers
 

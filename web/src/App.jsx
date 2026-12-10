@@ -285,6 +285,8 @@ export default function App() {
   const load = () =>
     getStatus().then(
       (st) => {
+        // the public demo opens in the GNOME (Adwaita) look unless the visitor has picked one
+        if (st && st.demo && !localStorage.getItem('tandem-skin')) setSkin('gnome');
         setStatus(st);
         if (st.update && st.update.latest && localStorage.getItem('tandem-hide-update') === st.update.latest) setHideUpdate(true);
       },
