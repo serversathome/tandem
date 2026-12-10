@@ -1861,6 +1861,8 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 .nav-group.pbs a.on { box-shadow: inset 3px 0 0 var(--accent); }
 
 /* one backup server's part of a page, with room before the next one */
-.pbs-block { margin-bottom: 44px; }
-.pbs-block + .pbs-block { padding-top: 26px; border-top: 1px solid var(--rule); }
-.pbs-block .section:last-child { margin-bottom: 0; }
+.pbs-block { display: block; }
+.pbs-block + .pbs-block { margin-top: 46px; padding-top: 30px; border-top: 1px solid var(--rule); }
+.pbs-block .stacked-tag { margin: 0 0 6px; }
+.pbs-block .section:first-of-type { margin-top: 14px; }
+.pbs-block .panel-grid { margin-top: 12px; }

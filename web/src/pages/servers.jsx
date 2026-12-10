@@ -167,13 +167,25 @@ function ShellSetup({ server, why, close }) {
       <div className="dlg-body">
         <h2>Let Tandem into {server.name}'s shell</h2>
         {why && <p>{why}</p>}
-        <p className="muted">Proxmox does not let an API token open a root shell or install updates, which is why it keeps asking you to sign in. Type the <b>root password of {server.name}</b> once. Tandem uses it to add its own key to that server and then forgets it: the password is never saved.</p>
+        <p className="muted">{server.kind === 'pbs' ? 'A backup server has no way to install updates through its API token.' : 'Proxmox does not let an API token open a root shell or install updates, which is why it keeps asking you to sign in.'} Type the <b>root password of {server.name}</b> once. Tandem uses it to add its own key to that server and then forgets it: the password is never saved.</p>
         <div className="field">
           <label>Root password of {server.name}</label>
           <input type="password" value={pw} autoFocus autoComplete="new-password" onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pw && !busy) go(); }} style={{ width: '100%' }} />
           <div className="help">It needs SSH switched on for root on that server, which is how Proxmox and Proxmox Backup Server are installed from their own installer. One set up by hand in a container may refuse root passwords over SSH until that is allowed.</div>
         </div>
         {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
+        {/did not accept that password|refused|ECONNREFUSED|Cannot reach/i.test(error) && (
+          <div className="setup-steps" style={{ marginTop: 12 }}>
+            <div className="panel-title">If the password is right</div>
+            <p style={{ margin: '6px 0 8px' }}>Then {server.name} is refusing root passwords over SSH. That is the default when {server.kind === 'pbs' ? 'Proxmox Backup Server' : 'Proxmox'} was installed by hand on Debian or inside a container, and it only has to be allowed for this one step.</p>
+            <ol>
+              <li>Open a shell on {server.name}: its own web page has one (<b>{server.kind === 'pbs' ? 'Administration, Shell' : 'the node, then Shell'}</b>), or use the console of the machine or container it runs in.</li>
+              <li>Allow it, by pasting this line:<pre className="log" style={{ margin: '6px 0', whiteSpace: 'pre-wrap', userSelect: 'all' }}>{"echo 'PermitRootLogin yes' > /etc/ssh/sshd_config.d/tandem.conf && systemctl restart ssh"}</pre>If it answers that <b>ssh</b> is not found, install it first with <b>apt install -y openssh-server</b> and paste the line again.</li>
+              <li>Come back here and click <b>Set it up</b>.</li>
+              <li>Afterwards you can take it out again. Tandem signs in with its own key from then on, which stays allowed:<pre className="log" style={{ margin: '6px 0', whiteSpace: 'pre-wrap', userSelect: 'all' }}>{'rm /etc/ssh/sshd_config.d/tandem.conf && systemctl restart ssh'}</pre></li>
+            </ol>
+          </div>
+        )}
         <p className="muted small" style={{ marginTop: 12 }}>The key is root on that server and is kept in Tandem's data folder next to its API token. Remove it any time from the Servers page.</p>
       </div>
       <div className="dlg-foot">

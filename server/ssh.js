@@ -18,7 +18,7 @@ function connect({ host, port = 22, password, privateKey, hostHash, onHostHash }
     let done = false;
     const fail = (e) => { if (!done) { done = true; try { c.end(); } catch {} reject(e); } };
     c.on('ready', () => { if (!done) { done = true; resolve(c); } });
-    c.on('error', (e) => fail(new Error(/authentication/i.test(e.message) ? (password ? 'Proxmox did not accept that password for root.' : 'Proxmox no longer accepts Tandem\'s key. Set shell access up again.') : /ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT|Timed out/i.test(e.message) ? `Could not reach SSH on ${host} (port ${port}). Is SSH switched on there?` : e.message)));
+    c.on('error', (e) => fail(new Error(/authentication/i.test(e.message) ? (password ? 'The server did not accept that password for root over SSH.' : 'The server no longer accepts Tandem\'s key. Set shell access up again.') : /ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT|Timed out/i.test(e.message) ? `Could not reach SSH on ${host} (port ${port}). Is SSH switched on there?` : e.message)));
     c.on('keyboard-interactive', (_n, _i, _l, prompts, finish) => finish(prompts.map(() => password || '')));
     c.connect({
       host, port, username: 'root', password, privateKey, tryKeyboard: !!password, readyTimeout: 15000, keepaliveInterval: 20000,
