@@ -65,6 +65,9 @@ async function probe(s) {
     }
     if (s.kind === 'pbs') {
       const v = await c.request('GET', '/version');
+      // A token with no permissions still signs in, but the backup server shows it nothing at all.
+      const perms = await c.request('GET', '/access/permissions').catch(() => null);
+      if (perms && Object.keys(perms).length === 0) throw new Error('The token signed in, but it has no permissions yet, so the backup server would show Tandem nothing. On the backup server go to Configuration, Access Control, Permissions, click Add, then API Token Permission, and give this token the role Audit on path / (leave Propagate ticked). Then try again.');
       const stores = await c.request('GET', '/admin/datastore');
       return { version: v && v.version, detail: `${stores.length} datastore${stores.length === 1 ? '' : 's'}` };
     }

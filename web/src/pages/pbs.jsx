@@ -50,6 +50,7 @@ function RunState({ state, end }) {
 export async function loadPbs(id) {
   const api = pbsOf(id);
   const soft = (p, q, d = []) => api.get(p, q).catch(() => d);
+  const perms = await soft('/access/permissions', undefined, null);
   const [version, node, usage, verify, prune, sync, gcJobs, problems, updates] = await Promise.all([
     api.get('/version'), soft('/nodes/localhost/status', undefined, null), api.get('/status/datastore-usage'), soft('/admin/verify'), soft('/admin/prune'), soft('/admin/sync'),
     soft('/admin/gc'), soft('/nodes/localhost/tasks', { errors: 1, limit: 50, since: Math.floor(Date.now() / 1000) - 7 * 86400 }), soft('/nodes/localhost/apt/update', undefined, null),
@@ -62,11 +63,14 @@ export async function loadPbs(id) {
     const machines = new Set(snaps.map((s) => `${s['backup-type']}/${s['backup-id']}`));
     return { ...u, gc, snaps, verified: v, machines: machines.size, bad: snaps.filter((s) => s.verification && s.verification.state !== 'ok') };
   }));
-  return { version, node, stores, verify, prune, sync, problems: problems.filter((t) => t.status && t.status !== 'OK'), updates };
+  // signed in but allowed to see nothing: the token was made without its permission
+  const blind = !!perms && Object.keys(perms).length === 0;
+  return { version, node, stores, verify, prune, sync, problems: problems.filter((t) => t.status && t.status !== 'OK'), updates, blind };
 }
 
 // What on this backup server deserves a line under "Needs attention".
 export function pbsTrouble(d) {
+  if (d.blind) return [{ tone: 'warn', text: 'Its API token has no permissions, so Tandem cannot see its datastores or jobs' }];
   const out = [];
   const dayAgo = Date.now() / 1000 - 86400;
   for (const s of d.stores) {
@@ -100,7 +104,18 @@ function OneBackupServer({ server }) {
     <div className="server-scope" style={{ marginBottom: 34 }}>
       <div className="stacked-tag"><span className="tag kind-pbs">{server.name}</span>{d && <span className="muted" style={{ marginLeft: 12 }}>Proxmox Backup Server {d.version.version}{d.node && d.node.uptime ? ` · up ${duration(d.node.uptime)}` : ''}{d.updates && d.updates.length ? ` · ${d.updates.length} update${d.updates.length === 1 ? '' : 's'} waiting` : ''}</span>}</div>
       <Loading state={st}>
-        {d && (
+        {d && d.blind && (
+          <div className="banner">
+            <strong>The token works, but it is not allowed to see anything yet.</strong> A backup server gives a new API token no permissions, and then shows it empty lists instead of an error. On the backup server:
+            <ol style={{ margin: '8px 0 0', paddingLeft: 20, lineHeight: 1.7 }}>
+              <li>Go to <b>Configuration</b>, then <b>Access Control</b>, and open the <b>Permissions</b> tab.</li>
+              <li>Click <b>Add</b>, then <b>API Token Permission</b>.</li>
+              <li>Path: <b>/</b>. API Token: the one you made for Tandem (for example <b>root@pam!tandem</b>). Role: <b>Audit</b>. Leave <b>Propagate</b> ticked. Click <b>Add</b>.</li>
+            </ol>
+            <p style={{ margin: '8px 0 0' }}>This page fills in by itself within a minute.</p>
+          </div>
+        )}
+        {d && !d.blind && (
           <>
             <div className="panel-grid">
               {d.stores.map((s) => {
