@@ -18,7 +18,7 @@ const STEPS = {
     <>Open your backup server's web page and go to <b>Configuration</b>, then <b>Access Control</b>.</>,
     <>On the <b>API Token</b> tab click <b>Add</b>. User: <b>root@pam</b>. Token name: <b>tandem</b>. Click <b>Add</b> and copy the <b>Secret</b>: it is shown once.</>,
     <>On the <b>Permissions</b> tab click <b>Add</b>, then <b>API Token Permission</b>. Path: <b>/</b>. API Token: <b>root@pam!tandem</b>. Role: <b>Datastore Admin</b>. Leave <b>Propagate</b> ticked.</>,
-    <>That role lets Tandem start and re-time the housekeeping jobs and protect a backup. Tandem never deletes a backup. (The role <b>Audit</b> also works, for looking only.)</>,
+    <>Do that step once more with Role <b>Audit</b>. Datastore Admin lets Tandem start and re-time the housekeeping jobs and protect a backup; Audit lets it see everything the backup server does, not only what Tandem started. Tandem never deletes a backup.</>,
   ],
   tn: [
     <>Open your TrueNAS web page and click the <b>user icon</b> at the top right.</>,

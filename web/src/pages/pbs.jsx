@@ -86,7 +86,7 @@ export async function loadPbs(id) {
   // signed in but allowed to see nothing: the token was made without its permission
   const blind = !!perms && Object.keys(perms).length === 0;
   const may = (priv) => !!perms && Object.values(perms).some((p) => p && p[priv]);
-  return { version, node, stores, verify, prune, sync, problems: problems.filter((t) => t.status && t.status !== 'OK'), updates, blind, time, canChange: may('Datastore.Modify'), canVerify: may('Datastore.Verify') };
+  return { version, node, stores, verify, prune, sync, problems: problems.filter((t) => t.status && t.status !== 'OK'), updates, blind, time, canChange: may('Datastore.Modify'), canVerify: may('Datastore.Verify'), seesAll: may('Sys.Audit') };
 }
 
 // What on this backup server deserves a line under "Needs attention".
@@ -133,6 +133,7 @@ const Blind = () => (
       <li>Go to <b>Configuration</b>, then <b>Access Control</b>, and open the <b>Permissions</b> tab.</li>
       <li>Click <b>Add</b>, then <b>API Token Permission</b>.</li>
       <li>Path: <b>/</b>. API Token: the one you made for Tandem (for example <b>root@pam!tandem</b>). Role: <b>Datastore Admin</b>. Leave <b>Propagate</b> ticked. Click <b>Add</b>.</li>
+      <li>Do the same once more with Role <b>Audit</b>, so Tandem can see everything the backup server does.</li>
     </ol>
     <p style={{ margin: '8px 0 0' }}>This page fills in by itself within a minute.</p>
   </div>
@@ -403,7 +404,7 @@ function TaskList({ api }) {
 export function PbsTasks() {
   return (
     <PbsPage title="Activity" lede="What the backup server has been doing: backups arriving, restores, verification, pruning and clean-up. Choose a line to read its log.">
-      {(d, reload, api) => <TaskList api={api} />}
+      {(d, reload, api) => (<>{!d.seesAll && <div className="banner">This list is incomplete: Tandem's token can only see what it started itself, so backups arriving from Proxmox are missing. To see everything, give the token the role <b>Audit</b> on path <b>/</b> as well (Configuration, Access Control, Permissions, Add, API Token Permission).</div>}<TaskList api={api} /></>)}
     </PbsPage>
   );
 }
