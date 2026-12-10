@@ -1912,3 +1912,14 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 :root table.t .row-actions .btn.more-btn:is(:hover, :focus-visible) { color: var(--ink); opacity: 1; background: color-mix(in srgb, var(--ink) 10%, transparent) !important; }
 :root table.t .row-actions { align-items: center; }
 table.t .row-actions { flex-wrap: nowrap; }
+
+/* Servers@Home, GitHub and Buy me a coffee, quietly under the version number */
+.rail-links { display: flex; justify-content: flex-end; gap: 2px; padding: 6px 8px 2px; }
+.rail-links a { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; color: var(--muted); opacity: 0.6; transition: opacity 0.15s, color 0.15s, background 0.15s; }
+.rail-links a:hover, .rail-links a:focus-visible { opacity: 1; color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.rail-links svg { display: block; }
+:root[data-skin='unifi'] .rail-links { flex-direction: column; align-items: center; padding: 0 0 8px; gap: 0; }
+:root[data-skin='unifi'] .rail-ver, :root[data-skin='xp'] .rail-ver, :root[data-skin='terminal'] .rail-ver { padding-bottom: 2px; }
+:root[data-skin='xp'] .rail-links, :root[data-skin='terminal'] .rail-links { justify-content: flex-start; padding-left: 8px; }
+:root[data-skin='xp'] .rail-links a { color: #fff; }
+@media (max-width: 860px) { .rail-links { justify-content: center; } }

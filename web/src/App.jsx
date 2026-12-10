@@ -14,7 +14,7 @@ import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
 import { ServerScope } from './scope.jsx';
 import { Fleet, TopSearch } from './pages/fleet.jsx';
 import { PbsBackups, PbsJobs, PbsOverview, PbsTasks } from './pages/pbs.jsx';
-import { BottomChrome, Ico, Mark, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
+import { BottomChrome, Ico, Mark, RailLinks, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PBS_NAV = [
   ['/pbs/overview', 'Overview', 'overview'],
@@ -460,6 +460,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
             </div>
             {/* themes that hide the foot still say which version this is, quietly */}
             <a className={`rail-ver ${status.update && status.update.available ? 'new' : ''}`} href={status.update && status.update.available && status.update.url ? status.update.url : '#/servers'} target={status.update && status.update.available && status.update.url ? '_blank' : undefined} rel="noreferrer noopener" title={status.update && status.update.available ? `Tandem ${status.version}. Version ${status.update.latest} is available.` : `Tandem ${status.version}`}>{status.version}</a>
+            <RailLinks />
           </aside>
           {sideGroup && (
             <aside className="u-side" aria-label={`${sideGroup.title} pages`}>

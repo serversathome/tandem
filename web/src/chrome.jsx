@@ -50,6 +50,38 @@ export function Ico({ name, size = 18 }) {
   );
 }
 
+// Quiet links to where Tandem comes from, under the version number.
+const LINKS = [
+  {
+    href: 'https://serversatho.me',
+    label: 'Servers@Home',
+    // the Servers@Home mark: a house with a server tower inside
+    icon: <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 10.5 12 2.8l9.5 7.7M4.6 8.8V21h14.8V8.8M6.3 7.4V4.2h1.9v1.7" /><rect x="9" y="8.4" width="6" height="10.6" rx="0.9" /><path d="M10.5 10.6h3M10.5 12.3h3M10.5 14.2h3M9 15.8h6" /><circle cx="12" cy="17.5" r="0.45" fill="currentColor" /></g>,
+  },
+  {
+    href: 'https://github.com/serversathome/tandem',
+    label: 'Tandem on GitHub',
+    icon: <path fill="currentColor" d="M12 1.8a10.2 10.2 0 0 0-3.2 19.9c.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.6 1 1.6 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.6-1.4-2.3-.3-4.7-1.1-4.7-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .9-.3 2.8 1a9.7 9.7 0 0 1 5.1 0c1.9-1.3 2.8-1 2.8-1 .6 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.7 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10.2 10.2 0 0 0 12 1.8z" />,
+  },
+  {
+    href: 'https://buymeacoffee.com/serversathome',
+    label: 'Buy me a coffee',
+    // a cup with a handle and steam
+    icon: <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 9.5h12v5.2a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z" /><path d="M16.5 11h1.3a2.4 2.4 0 0 1 0 4.8h-1.7" /><path d="M8.5 3.5c-.8 1 .8 2 0 3M12.5 3.5c-.8 1 .8 2 0 3" /><path d="M5 21.2h11" /></g>,
+  },
+];
+export function RailLinks() {
+  return (
+    <nav className="rail-links" aria-label="About Tandem">
+      {LINKS.map((l) => (
+        <a key={l.href} href={l.href} target="_blank" rel="noreferrer noopener" title={l.label} aria-label={l.label}>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">{l.icon}</svg>
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 export function Clock({ withDate }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
