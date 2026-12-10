@@ -1803,3 +1803,6 @@ button.tag.update-tag:hover, button.tag.update-tag:focus-visible { background: v
 table.t td.nowrap { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 table.t th.wrap, table.t th.wrap .th-sort { white-space: normal; text-align: left; }
 table.t th.wrap { min-width: 92px; }
+/* a centered column, so a short value does not sit against its neighbor */
+table.t th.c, table.t td.c { text-align: center; padding-left: 14px; }
+table.t th.c .th-sort { text-align: center; justify-content: center; }

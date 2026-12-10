@@ -194,7 +194,7 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, o
             {cols.map((c) => {
               const on = order && order.key === c.key && get;
               return (
-                <th key={c.key} className={`${c.right ? 'r' : ''} ${c.wrapHead ? 'wrap' : ''}`} style={c.width ? { width: c.width } : undefined} aria-sort={on ? (order.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                <th key={c.key} className={`${c.right ? 'r' : ''} ${c.wrapHead ? 'wrap' : ''} ${c.center ? 'c' : ''}`} style={c.width ? { width: c.width } : undefined} aria-sort={on ? (order.dir === 1 ? 'ascending' : 'descending') : undefined}>
                   {canSort(c) ? (
                     <button type="button" className={`th-sort ${on ? 'on' : ''}`} onClick={() => cycle(c.key)} title={`Sort by ${typeof c.head === 'string' ? c.head.toLowerCase() : 'this column'}`}>
                       <Explained label={c.help || c.head}>{c.head}</Explained>

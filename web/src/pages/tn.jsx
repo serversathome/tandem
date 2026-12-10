@@ -2009,7 +2009,7 @@ export function Machines() {
             { key: 'cpu', head: 'Processor', cls: 'num', cell: (r) => (r.cpus ? `${r.cpus} core${String(r.cpus) === '1' ? '' : 's'}` : <span className="muted" title="No limit set: it can use all of them">all</span>) },
             { key: 'mem', head: 'Memory', cls: 'num', sort: (r) => r.mem || null, cell: (r) => (r.mem ? bytes(r.mem) : <span className="muted" title="No limit set">no limit</span>) },
             { key: 'addr', head: 'Address', cls: 'mono nowrap', cell: (r) => r.addr || <span className="muted">-</span> },
-            { key: 'auto', head: 'Starts with TrueNAS', wrapHead: true, cell: (r) => (r.autostart ? 'Yes' : 'No') },
+            { key: 'auto', head: 'Starts with TrueNAS', wrapHead: true, center: true, cls: 'c', cell: (r) => (r.autostart ? 'Yes' : 'No') },
             {
               key: 'act', head: '', right: true,
               cell: (r) => (
