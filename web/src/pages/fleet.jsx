@@ -420,6 +420,8 @@ export function TopSearch() {
             apps.forEach((a) => out.push({ s, kind: 'App', name: (a.metadata && a.metadata.title) || a.name, sub: String(a.state).toLowerCase(), path: '/tn/apps' }));
             smb.forEach((x) => out.push({ s, kind: 'Share (SMB)', name: x.name, sub: x.path, path: '/tn/shares' }));
             nfs.forEach((x) => out.push({ s, kind: 'Share (NFS)', name: x.path, sub: '', path: '/tn/shares' }));
+            const cron = await tn('cronjob.query').catch(() => []);
+            cron.forEach((c) => out.push({ s, kind: 'Scheduled task', name: c.description || String(c.command || '').slice(0, 60), sub: c.description ? String(c.command || '').slice(0, 80) : (c.enabled === false ? 'switched off' : ''), path: '/tn/cron' }));
           }
         } catch {}
       }));
@@ -454,7 +456,7 @@ export function TopSearch() {
     <div className="top-search" ref={wrap}>
       <input
         ref={box} className="search find-box" type="search" value={q} role="combobox" aria-expanded={!!show} aria-controls="find-drop" aria-label="Find anything on any server"
-        placeholder="Find a machine, dataset, app, share or storage on any server"
+        placeholder="Find a machine, dataset, app, share, scheduled task or storage on any server"
         onFocus={() => { setOpen(true); load(); }} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onKeyDown={onKey}
       />
       {!q && <kbd className="kbd find-key">Ctrl K</kbd>}
