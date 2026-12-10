@@ -1866,3 +1866,11 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 .pbs-block .stacked-tag { margin: 0 0 6px; }
 .pbs-block .section:first-of-type { margin-top: 14px; }
 .pbs-block .panel-grid { margin-top: 12px; }
+
+/* the backup server's card on the Overview */
+:root[data-palette='platform'] .pbs-scope { --m-cpu: var(--pve); --m-mem: var(--pve); --m-disk: var(--pve); }
+
+/* numbered steps that hold a command and a button each: give them air */
+.setup-steps ol.steps-roomy li { margin-bottom: 16px; }
+.setup-steps ol.steps-roomy li:last-child { margin-bottom: 2px; }
+.setup-steps ol.steps-roomy li > .btn { margin-top: 4px; }

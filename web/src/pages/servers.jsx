@@ -196,13 +196,13 @@ function ShellSetup({ server, why, close }) {
           <div className="panel-title">{/did not accept that password/i.test(error) ? 'If the password is right, do it without one' : 'Or without the password'}</div>
           <p style={{ margin: '6px 0 8px' }}>{/did not accept that password/i.test(error) ? `${server.name} is refusing root passwords over SSH, which is normal when it was installed by hand on Debian or inside a container. ` : ''}Tandem can make its key first and give you one line that adds it. Nothing about how {server.name} accepts logins changes, and Tandem never sees a password.</p>
           {!line ? <button type="button" className="btn" disabled={busy} onClick={getLine}>Show me the line</button> : (
-            <ol>
+            <ol className="steps-roomy">
               <li>Open a shell on {server.name}: its own web page has one (<b>{server.kind === 'pbs' ? 'Administration, then Shell' : 'the node, then Shell'}</b>), or use the console of the machine or container it runs in.</li>
               <li>Paste this one line there and press Enter. It answers <b>Tandem key added</b>.
                 <pre className="log" style={{ margin: '6px 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'all' }}>{line}</pre>
                 <button type="button" className="btn sm" onClick={async () => { setCopied((await copyText(line)) ? 'Copied' : 'Select the line and copy it by hand'); }}>{copied || 'Copy the line'}</button>
               </li>
-              <li>Then: <button type="button" className="btn sm primary" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'I pasted it, check now'}</button></li>
+              <li>Then come back here: <button type="button" className="btn sm primary" style={{ marginLeft: 8 }} disabled={busy} onClick={check}>{busy ? 'Checking…' : 'I pasted it, check now'}</button></li>
             </ol>
           )}
         </div>

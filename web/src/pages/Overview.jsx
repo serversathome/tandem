@@ -9,6 +9,7 @@ import { AreaChart, Ring, memLegend, memParts } from '../charts.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
 import { ALERT_TONE } from './tn.jsx';
+import { loadPbs, pbsTrouble, usageHistory } from './pbs.jsx';
 
 function Attention({ items, allClear }) {
   if (!items.length) {
@@ -235,10 +236,88 @@ function Dependencies({ nas }) {
   );
 }
 
+// A Proxmox Backup Server on the Overview: how full it is, how many of its backups have
+// been read back, and anything about it that needs a look.
+function BackupHost({ server }) {
+  const st = useLive(() => loadPbs(server.id), [server.id], 60000);
+  const d = st.data;
+  let body = null;
+  if (d && d.blind) {
+    body = (
+      <>
+        <div className="host-head"><div><div className="eyebrow pve">Proxmox Backup Server</div><h2><a className="plain" href="#/pbs/overview">{server.name}</a></h2></div><Status tone="warn">No permissions</Status></div>
+        <ul className="list"><li className="click" role="link" tabIndex={0} onClick={() => (window.location.hash = '/pbs/overview')}><Status tone="warn"><span style={{ whiteSpace: 'normal' }}>Its API token has no permissions yet, so Tandem cannot see its datastores. Open it for the two steps to fix that.</span></Status></li></ul>
+      </>
+    );
+  } else if (d) {
+    const ok = d.stores.filter((x) => !x.error);
+    const used = ok.reduce((a, x) => a + (x.used || 0), 0);
+    const total = ok.reduce((a, x) => a + (x.total || 0), 0);
+    const snaps = ok.reduce((a, x) => a + x.snaps.length, 0);
+    const good = ok.reduce((a, x) => a + x.verified.ok, 0);
+    const machines = ok.reduce((a, x) => a + x.machines, 0);
+    const jobs = d.prune.length + d.verify.length + d.sync.length + ok.filter((x) => x.gc && x.gc.schedule).length;
+    const cut = [...ok.map((x) => x.gc).filter(Boolean), ...d.prune, ...d.verify, ...d.sync].filter((j) => j['last-run-state'] && j['last-run-state'] !== 'OK').length;
+    const trouble = pbsTrouble(d);
+    const attention = [
+      ...trouble.map((t) => ({ tone: t.tone, text: t.text, href: `#${t.path || '/pbs/overview'}` })),
+      ...(cut && !trouble.some((t) => /did not finish/.test(t.text)) ? [{ tone: 'warn', text: `${cut} housekeeping job${cut === 1 ? '' : 's'} did not finish properly last time`, href: '#/pbs/jobs' }] : []),
+      ...(d.updates && d.updates.length ? [{ tone: 'off', text: `${d.updates.length} update${d.updates.length === 1 ? '' : 's'} waiting`, href: '#/fleet' }] : []),
+    ];
+    const bad = trouble.some((t) => t.tone === 'bad');
+    const hist = ok[0] ? usageHistory(ok[0]) : null;
+    body = (
+      <>
+        <div className="host-head">
+          <div>
+            <div className="eyebrow pve">Proxmox Backup Server</div>
+            <h2><a className="plain" href="#/pbs/overview" title="Open the backup server">{server.name}</a></h2>
+            <div className="host-meta">version {d.version.version}{d.node && d.node.uptime ? ` · up ${duration(d.node.uptime)}` : ''}</div>
+          </div>
+          <a className="plain" href="#/pbs/overview"><Status tone={bad ? 'bad' : trouble.length || cut ? 'warn' : 'good'}>{bad ? 'Problem' : trouble.length || cut ? 'Needs a look' : 'Healthy'}</Status></a>
+        </div>
+        <div className="rings">
+          {d.node && d.node.cpu != null && <a className="plain jump" href="#/pbs/overview" title="Open the backup server"><Ring label="Processor" size={112} value={d.node.cpu * 100} sub={d.node.cpuinfo ? `${d.node.cpuinfo.cpus} threads` : ''} /></a>}
+          <a className="plain jump" href="#/pbs/backups" title="See every machine's backups"><Ring label="Checked" metric="mem" tone="scope" better size={112} value={pct(good, snaps)} sub={`${good} of ${snaps} readable`} hint={`${good} of ${snaps} backups have been read back and are intact`} /></a>
+          <a className="plain jump" href="#/pbs/overview" title="Open the backup server"><Ring label="Storage" size={112} value={pct(used, total)} sub={`${bytes(used)} / ${bytes(total)}`} /></a>
+        </div>
+        {hist && hist.enough && (
+          <a className="plain jump block" href="#/pbs/overview" title="Open the backup server">
+            <AreaChart title={`Space used, last ${hist.days} days`} format={bytes} times={hist.times} series={[{ name: 'Used', color: 'var(--m-disk)', values: hist.values }]} />
+          </a>
+        )}
+        <div style={{ height: 14 }} />
+        <div className="figures">
+          <a className="figure" href="#/pbs/backups"><b>{snaps}</b><span>backup{snaps === 1 ? '' : 's'}</span></a>
+          <a className="figure" href="#/pbs/backups"><b>{machines}</b><span>machine{machines === 1 ? '' : 's'} backed up</span></a>
+          <a className="figure" href="#/pbs/jobs"><b>{jobs}</b><span>housekeeping job{jobs === 1 ? '' : 's'}</span></a>
+        </div>
+        <div className="subhead">Needs attention</div>
+        <Attention items={attention} allClear="Nothing needs you right now" />
+        <div className="subhead">Datastores</div>
+        <ul className="list">
+          {d.stores.map((x) => (
+            <li key={x.store} className="click" onClick={() => (window.location.hash = '/pbs/overview')} title="Open the backup server">
+              <span style={{ width: 130, fontWeight: 600 }}>{x.store}</span>
+              <span className="grow">{x.error ? <Status tone="bad">Cannot be read</Status> : <Meter compact metric="disk" value={pct(x.used, x.total)} text={`${bytes(x.used)} / ${bytes(x.total)}`} />}</span>
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  }
+  return (
+    <div className="host pve-scope pbs-scope">
+      <Loading state={st}>{body}</Loading>
+    </div>
+  );
+}
+
 export default function Overview() {
   const status = useContext(StatusCtx);
   const hosts = status.servers.filter((x) => x.kind === 'pve');
   const nas = status.servers.filter((x) => x.kind === 'tn');
+  const backup = status.servers.filter((x) => x.kind === 'pbs');
   const none = status.servers.length === 0;
   return (
     <Page title="Overview" lede="How your servers are doing right now, and anything that needs you.">
@@ -256,6 +335,11 @@ export default function Overview() {
           {hosts.map((x) => (
             <div className="host-wrap" key={x.id} onClickCapture={() => status.select('pve', x.id)}>
               {x.problem ? <div className="host pve-scope"><div className="banner bad"><strong>{x.name}:</strong> {x.problem}</div></div> : <ProxmoxHost server={x} />}
+            </div>
+          ))}
+          {backup.map((x) => (
+            <div className="host-wrap" key={x.id} onClickCapture={() => status.select('pbs', x.id, true)}>
+              {x.problem ? <div className="host pve-scope pbs-scope"><div className="banner bad"><strong>{x.name}:</strong> {x.problem}</div></div> : <BackupHost server={x} />}
             </div>
           ))}
           {nas.map((x) => (

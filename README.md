@@ -106,7 +106,8 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   Tandem asks first: replace it, keep both, or skip. `FILE_TRANSFER=false` switches both off.
 - **Update the images of compose stacks**: Tandem runs the stack's own compose file on the
   server to pull newer images and recreate what changed.
-- **Proxmox Backup Server (optional)**: add yours and get its own group in the sidebar.
+- **Proxmox Backup Server (optional)**: add yours and get a card on the Overview and its own
+  group in the sidebar.
   - *Overview*: space used, what deduplication saves, when the datastore will be full, and how
     many backups have been verified.
   - *Backups*: every machine's backups with their verified state; verify one now, or protect
@@ -206,7 +207,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.26.4` | Exactly that release. Never changes |
+| `0.27.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update

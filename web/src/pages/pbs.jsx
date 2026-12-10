@@ -53,6 +53,19 @@ const scheduleFields = (s) => {
   ];
 };
 
+// The space a datastore used over time, ready for a chart. The backup server gives one
+// figure every half hour for a month, as a fraction of the datastore; a few hundred points draw fine.
+export function usageHistory(store) {
+  const raw = store.history || [];
+  const step = Number(store['history-delta']) || 86400;
+  const start = Number(store['history-start']) || Math.floor(Date.now() / 1000) - (raw.length - 1) * step;
+  const every = Math.max(1, Math.ceil(raw.length / 240));
+  const times = [];
+  const values = [];
+  raw.forEach((x, k) => { if (k % every === 0 || k === raw.length - 1) { times.push((start + k * step) * 1000); values.push(x == null ? null : x * store.total); } });
+  return { times, values, days: Math.max(1, Math.round((raw.length * step) / 86400)), enough: values.filter((x) => x != null).length > 2 };
+}
+
 // How a finished run went, in one word plus the reason when it did not go well.
 function RunState({ state, end }) {
   if (!state && !end) return <Status tone="off">Not run yet</Status>;
@@ -196,9 +209,9 @@ export function PbsOverview() {
                           ['Expected to be full', full && full > Date.now() / 1000 ? `${new Date(full * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'long' })} at the current pace` : 'Not at the current pace'],
                           ['Waiting for the next clean-up', gc['pending-bytes'] ? `${bytes(gc['pending-bytes'])} of removed backups` : null],
                         ]} />
-                        {(s.history || []).filter((x) => x != null).length > 2 && (
+                        {usageHistory(s).enough && (
                           <div style={{ marginTop: 14 }}>
-                            <AreaChart title="Space used, last month" height={90} format={bytes} times={s.history.map((_, k) => Date.now() - (s.history.length - 1 - k) * 86400000)} series={[{ name: 'Used', color: 'var(--m-disk)', values: s.history.map((x) => (x == null ? null : x * s.total)) }]} />
+                            <AreaChart title={`Space used, last ${usageHistory(s).days} days`} height={90} format={bytes} times={usageHistory(s).times} series={[{ name: 'Used', color: 'var(--m-disk)', values: usageHistory(s).values }]} />
                           </div>
                         )}
                       </>

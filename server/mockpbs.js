@@ -18,7 +18,7 @@ export function makeMockPbs({ second = false } = {}) {
   });
   const upid = (type, id) => `UPID:pbs:0000:0000:0000:${now().toString(16)}:${type}:${id}:root@pam:`;
   const gc = { 'disk-bytes': 410 * GB, 'index-data-bytes': 3900 * GB, 'disk-chunks': 181000, 'index-file-count': 168, 'pending-bytes': 7.4 * GB, 'pending-chunks': 4100, 'removed-bytes': 12.6 * GB, 'removed-chunks': 6900, 'removed-bad': 0, 'still-bad': 0, schedule: 'daily', store, duration: 240, 'last-run-endtime': now() - 3600 * 9, 'last-run-state': 'OK', 'next-run': now() + 3600 * 15, upid: upid('garbage_collection', store) };
-  const usage = { store, total: 2000 * GB, used: 428 * GB, avail: 1572 * GB, 'backend-type': 'filesystem', 'estimated-full-date': now() + 86400 * 610, history: Array.from({ length: 60 }, (_, k) => 0.19 + k * 0.0004), 'gc-status': gc };
+  const usage = { store, total: 2000 * GB, used: 428 * GB, avail: 1572 * GB, 'backend-type': 'filesystem', 'estimated-full-date': now() + 86400 * 610, history: Array.from({ length: 1440 }, (_, k) => 0.19 + k * 0.000017 + (k % 48 === 0 ? 0.0006 : 0)), 'history-delta': 1800, 'history-start': now() - 1439 * 1800, 'gc-status': gc };
   const tasks = [
     { upid: upid('verificationjob', `${store}:v-weekly`), worker_type: 'verificationjob', worker_id: `${store}:v-weekly`, user: 'root@pam', starttime: now() - 3600 * 30, endtime: now() - 3600 * 29, status: second ? 'OK' : 'verification failed - please check the log for details', node: 'localhost' },
     { upid: upid('backup', 'backups:ct-113'), worker_type: 'backup', worker_id: 'backups:ct/113', user: 'pve@pbs', starttime: now() - 3600 * 5, endtime: now() - 3600 * 5 + 90, status: 'OK', node: 'localhost' },
