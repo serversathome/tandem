@@ -19,7 +19,7 @@ if (typeof localStorage !== 'undefined' && localStorage.getItem('tandem-help') =
 // compact heading with the server's name instead of repeating the page title.
 export const EmbedCtx = createContext(false);
 
-export function Page({ scope, eyebrow, title, lede, actions, crumb, children }) {
+export function Page({ scope, eyebrow, title, lede, actions, crumb, help, children }) {
   const embedded = useContext(EmbedCtx);
   const status = useContext(StatusCtx);
   if (embedded) {
@@ -40,7 +40,7 @@ export function Page({ scope, eyebrow, title, lede, actions, crumb, children }) 
         <div>
           {crumb && <div className="crumb">{crumb}</div>}
           {eyebrow && <div className={`eyebrow ${scope || ''}`}>{eyebrow}</div>}
-          <h1>{title}<HelpDot label={title} /></h1>
+          <h1>{title}<HelpDot label={help || title} /></h1>
           {lede && <p className="lede">{lede}</p>}
         </div>
         {actions && <div className="page-actions">{actions}</div>}

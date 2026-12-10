@@ -3,7 +3,7 @@ import { pbsOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, when } from '../format.js';
-import { Btn, Facts, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
+import { Btn, Facts, HelpDot, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
 
 // Proxmox Backup Server: what Proxmox VE never tells you about your backups. Whether they
 // have been checked and still read back, whether old ones are being cleaned up, how much
@@ -45,7 +45,7 @@ const buildSchedule = (v) => (v.every === 'hour' ? 'hourly' : `${v.every === 'we
 const scheduleFields = (s) => {
   const p = parseSchedule(s) || { every: 'day', hour: '21', minute: '0', day: 'sat' };
   return [
-    { name: 'every', label: 'How often', type: 'select', value: p.every, options: [['hour', 'Every hour'], ['day', 'Every day'], ['week', 'Every week']] },
+    { name: 'every', label: 'How often', help: 'Times are on the backup server\'s own clock.', type: 'select', value: p.every, options: [['hour', 'Every hour'], ['day', 'Every day'], ['week', 'Every week']] },
     { name: 'day', label: 'On', type: 'select', value: p.day, options: Object.entries(DAYS), show: (x) => x.every === 'week' },
     { name: 'hour', label: 'At', type: 'select', value: p.hour, options: Array.from({ length: 24 }, (_, k) => [String(k), clock(k, 0).replace(':00', '')]), show: (x) => x.every !== 'hour' },
     { name: 'minute', label: 'Minutes past the hour', type: 'select', value: ['0', '15', '30', '45'].includes(p.minute) ? p.minute : '0', options: [['0', ':00'], ['15', ':15'], ['30', ':30'], ['45', ':45']], show: (x) => x.every !== 'hour' },
@@ -150,11 +150,11 @@ function PerServer({ server, children }) {
     </div>
   );
 }
-function PbsPage({ title, lede, children }) {
+function PbsPage({ title, lede, help, children }) {
   const status = useContext(StatusCtx);
   const list = status.servers.filter((x) => x.kind === 'pbs');
   return (
-    <Page eyebrow="Proxmox Backup Server" title={title} lede={lede}>
+    <Page eyebrow="Proxmox Backup Server" title={title} help={help} lede={lede}>
       {list.length === 0 ? <div className="banner">No backup server has been added yet. Add one under Servers.</div> : list.map((s) => (s.problem ? <div className="banner bad" key={s.id}><strong>{s.name}:</strong> {s.problem}</div> : <PerServer key={s.id} server={s}>{children}</PerServer>))}
     </Page>
   );
@@ -181,7 +181,7 @@ export function PbsOverview() {
                 const full = s['estimated-full-date'];
                 return (
                   <div className="panel wide" key={s.store}>
-                    <div className="panel-title">Datastore {s.store}</div>
+                    <div className="panel-title">Datastore {s.store}<HelpDot label="Datastore" /></div>
                     {s.error ? <div className="banner bad" style={{ marginTop: 10 }}>This datastore cannot be read: {s.error}</div> : (
                       <>
                         <Meter label="Space used" metric="disk" value={s.total ? (s.used / s.total) * 100 : 0} text={`${bytes(s.used)} of ${bytes(s.total)}`} />
@@ -231,7 +231,7 @@ export function PbsJobs() {
             title: j ? `Change what is kept in ${j.store}` : `Remove old backups from ${store} automatically`,
             body: 'Pruning decides which backups of each machine are kept. Everything else is removed, and its space is freed at the next clean-up. Leave a box empty to not keep backups of that kind. A backup you have protected is never removed.',
             fields: [
-              ...keeps.map((k) => ({ name: k, label: k === 'last' ? 'Keep this many of the most recent' : `Keep one per ${unit[k]}, for this many ${unit[k]}s`, type: 'number', min: 0, value: j && j[`keep-${k}`] ? String(j[`keep-${k}`]) : (!j && k === 'daily' ? '7' : !j && k === 'weekly' ? '4' : '') })),
+              ...keeps.map((k) => ({ name: k, label: k === 'last' ? 'Keep this many of the most recent' : `Keep one per ${unit[k]}, for this many ${unit[k]}s`, type: 'number', min: 0, help: k === 'last' ? 'The newest backups of each machine, whatever their age. A safety net on top of the rules below.' : k === 'daily' ? 'For example 7 keeps the last backup of each of the past seven days.' : k === 'weekly' ? 'For example 4 keeps one backup from each of the past four weeks.' : k === 'monthly' ? 'For example 6 keeps one from each of the past six months.' : k === 'yearly' ? 'One per year, for long-term keeping.' : 'Only useful when backups are made several times a day.', value: j && j[`keep-${k}`] ? String(j[`keep-${k}`]) : (!j && k === 'daily' ? '7' : !j && k === 'weekly' ? '4' : '') })),
               ...scheduleFields(j && j.schedule),
             ],
             action: j ? 'Save' : 'Add',
@@ -285,12 +285,12 @@ export function PbsJobs() {
                 emptyHint="This backup server has no clean-up, prune or verification scheduled."
                 onContext={menu}
                 cols={[
-                  { key: 'what', head: 'Job', cls: 'name', cell: (j) => (<>{j.what}<span className="sub" style={{ whiteSpace: 'normal' }}>{j.why}</span></>) },
+                  { key: 'what', head: 'Job', help: 'pbs-job', cls: 'name', cell: (j) => (<>{j.what}<span className="sub" style={{ whiteSpace: 'normal' }}>{j.why}</span></>) },
                   { key: 'store', head: 'Datastore' },
-                  { key: 'schedule', head: 'When', cell: (j) => (j.schedule ? scheduleWords(j.schedule) : <Status tone="warn">Not scheduled</Status>) },
-                  { key: 'state', head: 'Last run', sort: (j) => j.end || 0, cell: (j) => <RunState state={j.state} end={j.end} /> },
-                  { key: 'next', head: 'Next run', sort: (j) => j.next || 0, cell: (j) => (j.next ? when(j.next) : '-') },
-                  { key: 'act', head: '', right: true, cell: (j) => (d.canChange ? <div className="row-actions">{j.edit && <Btn sm onClick={j.edit}>Change</Btn>}<Btn sm onClick={j.run}>Run now</Btn></div> : null) },
+                  { key: 'schedule', head: 'When', help: 'pbs-when', cell: (j) => (j.schedule ? scheduleWords(j.schedule) : <Status tone="warn">Not scheduled</Status>) },
+                  { key: 'state', head: 'Last run', help: 'pbs-last', sort: (j) => j.end || 0, cell: (j) => <RunState state={j.state} end={j.end} /> },
+                  { key: 'next', head: 'Next run', help: 'pbs-next', sort: (j) => j.next || 0, cell: (j) => (j.next ? when(j.next) : '-') },
+                  { key: 'act', head: '', right: true, cell: (j) => (d.canChange ? <div className="row-actions">{j.edit && <Btn sm onClick={j.edit} title="Change when it runs and what it does">Change</Btn>}<Btn sm onClick={j.run} title="Start it right away, once. Its normal schedule stays as it is.">Run now</Btn></div> : null) },
                 ]}
               />
             </Section>
@@ -325,11 +325,11 @@ function MachineBackups({ api, store, group, can, canVerify, changed }) {
       rows={rows}
       rowKey={(b) => b['backup-time']}
       cols={[
-        { key: 'when', head: 'Taken', sort: (b) => b['backup-time'], cell: (b) => (<>{when(b['backup-time'])}<span className="sub">{ago(b['backup-time'])}</span></>) },
-        { key: 'size', head: 'Size', cls: 'num', right: true, sort: (b) => b.size || 0, cell: (b) => (b.size ? bytes(b.size) : '-') },
-        { key: 'ver', head: 'Checked', cell: (b) => <Verified v={b.verification} /> },
-        { key: 'prot', head: 'Protected', cell: (b) => (b.protected ? <Status tone="good">Kept forever</Status> : <span className="muted">No</span>) },
-        { key: 'act', head: '', right: true, cell: (b) => (<div className="row-actions">{canVerify && <Btn sm onClick={() => verify(b)}>Verify now</Btn>}{can && <Btn sm onClick={() => protect(b)} title="A protected backup is never removed by pruning">{b.protected ? 'Unprotect' : 'Protect'}</Btn>}</div>) },
+        { key: 'when', head: 'Taken', help: 'pbs-taken', sort: (b) => b['backup-time'], cell: (b) => (<>{when(b['backup-time'])}<span className="sub">{ago(b['backup-time'])}</span></>) },
+        { key: 'size', head: 'Size', help: 'pbs-size', cls: 'num', right: true, sort: (b) => b.size || 0, cell: (b) => (b.size ? bytes(b.size) : '-') },
+        { key: 'ver', head: 'Checked', help: 'pbs-checked', cell: (b) => <Verified v={b.verification} /> },
+        { key: 'prot', head: 'Protected', help: 'pbs-protected', cell: (b) => (b.protected ? <Status tone="good">Kept forever</Status> : <span className="muted">No</span>) },
+        { key: 'act', head: '', right: true, cell: (b) => (<div className="row-actions">{canVerify && <Btn sm onClick={() => verify(b)} title="Read this backup back from disk now and check every piece">Verify now</Btn>}{can && <Btn sm onClick={() => protect(b)} title="A protected backup is never removed by pruning">{b.protected ? 'Unprotect' : 'Protect'}</Btn>}</div>) },
       ]}
     />
   );
@@ -360,12 +360,12 @@ export function PbsBackups() {
               empty="No backups"
               emptyHint="Nothing has been backed up to this datastore yet."
               cols={[
-                { key: 'name', head: 'Machine', cls: 'name', sort: (g) => g.name, cell: (g) => (<>{g.name}<span className="sub">{KIND_WORD[g.type] || g.type} {g.id}</span></>) },
-                { key: 'n', head: 'Backups', cls: 'num', sort: (g) => g.snaps.length, cell: (g) => g.snaps.length },
+                { key: 'name', head: 'Machine', help: 'pbs-machine', cls: 'name', sort: (g) => g.name, cell: (g) => (<>{g.name}<span className="sub">{KIND_WORD[g.type] || g.type} {g.id}</span></>) },
+                { key: 'n', head: 'Backups', help: 'pbs-count', cls: 'num', sort: (g) => g.snaps.length, cell: (g) => g.snaps.length },
                 { key: 'new', head: 'Newest', sort: (g) => g.newest['backup-time'], cell: (g) => (<>{when(g.newest['backup-time'])}<span className="sub">{ago(g.newest['backup-time'])}</span></>) },
                 { key: 'size', head: 'Newest size', cls: 'num', right: true, sort: (g) => g.newest.size || 0, cell: (g) => (g.newest.size ? bytes(g.newest.size) : '-') },
-                { key: 'ver', head: 'Checked', sort: (g) => (g.bad ? 0 : g.ok === g.snaps.length ? 2 : 1), cell: (g) => (g.bad ? <Status tone="bad">{g.bad} FAILED</Status> : g.ok === g.snaps.length ? <Status tone="good">All readable</Status> : <Status tone="off">{g.ok} of {g.snaps.length} checked</Status>) },
-                { key: 'kept', head: 'Protected', cls: 'num', sort: (g) => g.kept, cell: (g) => g.kept || <span className="muted">-</span> },
+                { key: 'ver', head: 'Checked', help: 'pbs-checked', sort: (g) => (g.bad ? 0 : g.ok === g.snaps.length ? 2 : 1), cell: (g) => (g.bad ? <Status tone="bad">{g.bad} FAILED</Status> : g.ok === g.snaps.length ? <Status tone="good">All readable</Status> : <Status tone="off">{g.ok} of {g.snaps.length} checked</Status>) },
+                { key: 'kept', head: 'Protected', help: 'pbs-protected', cls: 'num', sort: (g) => g.kept, cell: (g) => g.kept || <span className="muted">-</span> },
               ]}
             />
           </Section>
@@ -391,11 +391,11 @@ function TaskList({ api }) {
         onRow={(t) => ui.view({ title: `${pbsJobName(t.worker_type)}: ${unescape(t.worker_id)}`, content: <TaskLog api={api} upid={t.upid} /> })}
         empty="Nothing yet"
         cols={[
-          { key: 'what', head: 'What', cls: 'name', sort: (t) => t.worker_type, cell: (t) => (<>{pbsJobName(t.worker_type)}<span className="sub">{unescape(t.worker_id)}</span></>) },
+          { key: 'what', head: 'What', help: 'pbs-what', cls: 'name', sort: (t) => t.worker_type, cell: (t) => (<>{pbsJobName(t.worker_type)}<span className="sub">{unescape(t.worker_id)}</span></>) },
           { key: 'who', head: 'Started by', cell: (t) => t.user },
-          { key: 'when', head: 'When', sort: (t) => t.starttime, cell: (t) => (<>{when(t.starttime)}<span className="sub">{ago(t.starttime)}</span></>) },
+          { key: 'when', head: 'When', help: 'pbs-task-when', sort: (t) => t.starttime, cell: (t) => (<>{when(t.starttime)}<span className="sub">{ago(t.starttime)}</span></>) },
           { key: 'dur', head: 'Took', cls: 'num', sort: (t) => (t.endtime ? t.endtime - t.starttime : 0), cell: (t) => (t.endtime ? duration(Math.max(1, t.endtime - t.starttime)) : 'Running') },
-          { key: 'res', head: 'Result', sort: (t) => (t.status === 'OK' ? 1 : 0), cell: (t) => (!t.endtime ? <Status tone="warn">Running</Status> : t.status === 'OK' ? <Status tone="good">Went fine</Status> : <><Status tone={/abort|shutdown|WARNINGS/i.test(String(t.status)) ? 'warn' : 'bad'}>{/abort|shutdown/i.test(String(t.status)) ? 'Cut short' : /^WARNINGS/.test(String(t.status)) ? 'Warnings' : 'Failed'}</Status><span className="sub" style={{ whiteSpace: 'normal' }}>{String(t.status).slice(0, 120)}</span></>) },
+          { key: 'res', head: 'Result', help: 'pbs-result', sort: (t) => (t.status === 'OK' ? 1 : 0), cell: (t) => (!t.endtime ? <Status tone="warn">Running</Status> : t.status === 'OK' ? <Status tone="good">Went fine</Status> : <><Status tone={/abort|shutdown|WARNINGS/i.test(String(t.status)) ? 'warn' : 'bad'}>{/abort|shutdown/i.test(String(t.status)) ? 'Cut short' : /^WARNINGS/.test(String(t.status)) ? 'Warnings' : 'Failed'}</Status><span className="sub" style={{ whiteSpace: 'normal' }}>{String(t.status).slice(0, 120)}</span></>) },
         ]}
       />
     </Loading>
@@ -403,7 +403,7 @@ function TaskList({ api }) {
 }
 export function PbsTasks() {
   return (
-    <PbsPage title="Activity" lede="What the backup server has been doing: backups arriving, restores, verification, pruning and clean-up. Choose a line to read its log.">
+    <PbsPage title="Activity" help="pbs-activity" lede="What the backup server has been doing: backups arriving, restores, verification, pruning and clean-up. Choose a line to read its log.">
       {(d, reload, api) => (<>{!d.seesAll && <div className="banner">This list is incomplete: Tandem's token can only see what it started itself, so backups arriving from Proxmox are missing. To see everything, give the token the role <b>Audit</b> on path <b>/</b> as well (Configuration, Access Control, Permissions, Add, API Token Permission).</div>}<TaskList api={api} /></>)}
     </PbsPage>
   );
