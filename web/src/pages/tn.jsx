@@ -1897,7 +1897,7 @@ export function Machines() {
     }
     rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
     // What each one is using right now, and how much disk a container's own dataset holds.
-    const live = rows.some((r) => r.running && r.stat) ? await tn('tandem.machines').catch(() => null) : null;
+    const live = rows.some((r) => r.stat) ? await tn('tandem.machines').catch(() => null) : null;
     const sets = rows.filter((r) => r.dataset).map((r) => r.dataset);
     const used = sets.length ? await tn('pool.dataset.query', [['id', 'in', sets]], { extra: { properties: ['used'] } }).catch(() => []) : [];
     for (const r of rows) {
@@ -1905,6 +1905,7 @@ export function Machines() {
       if (u) { r.cpuNow = u.cpu; r.memNow = u.mem; if (!r.addr && u.ip && u.ip.length) r.addr = u.ip.join(', '); }
       const d = r.dataset && used.find((x) => x.id === r.dataset);
       if (d && d.used) r.disk = d.used.parsed;
+      else if (r.dataset && live && live.disks && live.disks[r.dataset]) r.disk = live.disks[r.dataset];
     }
     return { rows, hostCpus: live && live.ok ? live.cpus : null, liveProblem: live && !live.ok ? live.reason : null, supported: { vm: vms !== null, virt: virt !== null, container: cts !== null } };
   }, [], 6000);
@@ -2022,21 +2023,15 @@ export function Machines() {
             { key: 'mem', head: 'Memory', width: 150, sort: (r) => r.memNow || r.mem || null, cell: (r) => (r.running && r.memNow ? (r.mem ? <Meter compact metric="mem" value={pct(r.memNow, r.mem)} text={`${bytes(r.memNow)} / ${bytes(r.mem)}`} /> : <span className="num" title="What it holds right now, including files it keeps cached. No limit is set.">{bytes(r.memNow)}</span>) : r.mem ? <span className="num">{bytes(r.mem)}</span> : <span className="muted" title="No limit set">no limit</span>) },
             { key: 'disk', head: 'Disk', cls: 'num', sort: (r) => r.disk || null, cell: (r) => (r.disk ? <span title="What its own dataset holds. Folders shared into it from elsewhere are not counted.">{bytes(r.disk)}</span> : <span className="muted">-</span>) },
             { key: 'addr', head: 'Address', cls: 'mono nowrap', cell: (r) => r.addr || <span className="muted">-</span> },
-            { key: 'auto', head: 'Starts with TrueNAS', wrapHead: true, center: true, cls: 'c', cell: (r) => (r.autostart ? 'Yes' : 'No') },
+            { key: 'auto', head: 'Starts with TrueNAS', wrapHead: true, center: true, hideBelow: 1400, cls: 'c', cell: (r) => (r.autostart ? 'Yes' : 'No') },
             {
               key: 'act', head: '', right: true,
               cell: (r) => (
                 <div className="row-actions">
-                  {r.src !== 'container' && <Btn sm onClick={() => edit(r)}>Edit</Btn>}
-                  {canShell(r) && <Btn sm onClick={() => shell(r)}>{r.type === 'qemu' ? 'Console' : 'Shell'}</Btn>}
-                  {r.running ? (
-                    <>
-                      <Btn sm onClick={() => power(r, 'restart')}>Restart</Btn>
-                      <Btn sm onClick={() => power(r, 'stop')}>Shut down</Btn>
-                    </>
-                  ) : (
-                    <Btn sm kind="primary" onClick={() => power(r, 'start')}>Start</Btn>
-                  )}
+                  {!r.running && <Btn sm kind="primary" onClick={() => power(r, 'start')}>Start</Btn>}
+                  <button type="button" className="btn sm more-btn" aria-label={`Actions for ${r.name}`} title="Everything you can do with it. Right-clicking the row opens the same list." onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); ui.menu({ preventDefault() {}, stopPropagation() {}, clientX: b.right - 8, clientY: b.bottom + 4 }, menuFor(r)); }}>
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" fill="currentColor" /><circle cx="8" cy="8" r="1.4" fill="currentColor" /><circle cx="13" cy="8" r="1.4" fill="currentColor" /></svg>
+                  </button>
                 </div>
               ),
             },

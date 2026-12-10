@@ -216,7 +216,7 @@ export function Table({ cols, rows, rowKey, onRow, empty, emptyHint, rowClass, o
                   const c = cols[ci];
                   const span = c.colSpan ? Math.max(1, Math.min(cols.length - ci, c.colSpan(r) || 1)) : 1;
                   cells.push(
-                    <td key={c.key} colSpan={span > 1 ? span : undefined} className={`${c.right ? 'r' : ''} ${c.cls || ''}`} data-label={typeof c.head === 'string' ? c.head : ''}>
+                    <td key={c.key} colSpan={span > 1 ? span : undefined} className={`${c.right ? 'r' : ''} ${c.cls || ''} ${c.hideBelow ? `hide-below-${c.hideBelow}` : ''}`} data-label={typeof c.head === 'string' ? c.head : ''}>
                       {c.cell ? c.cell(r) : r[c.key]}
                     </td>
                   );

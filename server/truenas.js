@@ -355,7 +355,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     if (machinesCache && Date.now() - machinesCache.t < 8000) return machinesCache.out;
     if (!ready) await connect();
     else await ready;
-    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; { echo "N $(nproc)"; cd /sys/fs/cgroup/machine.slice 2>/dev/null && for s in machine-*.scope; do [ -d "$s" ] || continue; u=$(S awk '/^usage_usec/{print $2}' "$s/cpu.stat" 2>/dev/null); m=$(S cat "$s/memory.current" 2>/dev/null); a=$(S awk '/^anon /{print $2}' "$s/memory.stat" 2>/dev/null); p=$(S head -1 "$s/libvirt/init.scope/cgroup.procs" 2>/dev/null); ip=""; [ -n "$p" ] && ip=$(S nsenter -t "$p" -n ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | head -3 | tr '\\n' ','); echo "M $s|$u|$m|$a|$ip"; done; } 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
+    const cmd = `stty -echo; ${SUDO} printf '\\nTANDEM_OUT\\n'; { echo "N $(nproc)"; cd /sys/fs/cgroup/machine.slice 2>/dev/null && for s in machine-*.scope; do [ -d "$s" ] || continue; u=$(S awk '/^usage_usec/{print $2}' "$s/cpu.stat" 2>/dev/null); m=$(S cat "$s/memory.current" 2>/dev/null); a=$(S awk '/^anon /{print $2}' "$s/memory.stat" 2>/dev/null); p=$(S head -1 "$s/libvirt/init.scope/cgroup.procs" 2>/dev/null); ip=""; [ -n "$p" ] && ip=$(S nsenter -t "$p" -n ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | head -3 | tr '\\n' ','); echo "M $s|$u|$m|$a|$ip"; done; S zfs list -Hp -o name,used -t filesystem 2>/dev/null | awk -F'\\t' '/\\.truenas_containers\\/containers\\//{print "D " $1 "|" $2}'; } 2>&1 | base64 -w0; printf '\\nTANDEM_END\\n'; exit\n`;
     let text;
     try {
       text = shellOutput(await oneAtATime(() => runShell(cmd, 30000))).toString('utf8');
@@ -367,8 +367,10 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
     const now = Date.now();
     let cpus = 1;
     const items = {};
+    const disks = {}; // TrueNAS's own dataset list leaves its container datasets out, so ZFS is asked directly
     for (const line of text.split('\n')) {
       if (line.startsWith('N ')) { cpus = Math.max(1, Number(line.slice(2)) || 1); continue; }
+      if (line.startsWith('D ')) { const [ds, used] = line.slice(2).split('|'); if (Number(used)) disks[ds] = Number(used); continue; }
       if (!line.startsWith('M ')) continue;
       const [scope, usec, mem, anon, ip] = line.slice(2).split('|');
       // "machine-lxc\x2d5764\x2d<uuid>.scope" or "machine-qemu\x2d3\x2d<id>_<name>.scope"
@@ -383,7 +385,7 @@ export function makeTrueNAS({ url, apiKey, username, verifyTls }) {
       const cpu = prev && now > prev.t && u >= prev.usec ? Math.min(100, ((u - prev.usec) / ((now - prev.t) * 1000 * cpus)) * 100) : null;
       items[key] = { cpu, mem: Number(mem) || null, anon: Number(anon) || null, ip: String(ip || '').split(',').filter(Boolean).map((x) => x.split('/')[0]) };
     }
-    const out = { ok: true, cpus, items };
+    const out = { ok: true, cpus, items, disks };
     machinesCache = { t: now, out };
     return out;
   }

@@ -22,7 +22,7 @@ export function useSkin() {
 
 /* ---------- icons ---------- */
 const PATHS = {
-  overview: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
+  overview: 'M4 4h6v7H4zM14 4h6v3h-6zM14 11h6v9h-6zM4 15h6v5H4z',
   guests: 'M3 5h18v11H3zM8 20h8M12 16v4',
   storage: 'M4 6c0-1.700 3.600-3 8-3s8 1.300 8 3v12c0 1.700-3.600 3-8 3s-8-1.300-8-3zM4 6c0 1.700 3.600 3 8 3s8-1.300 8-3M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3',
   backups: 'M12 7v5l3 2M4.500 9A8 8 0 1 1 4 12M4 5v4h4',
