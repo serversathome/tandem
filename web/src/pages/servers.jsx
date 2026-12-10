@@ -1,7 +1,7 @@
 import React, { useContext, useState } from 'react';
 import { serverAction } from '../api.js';
 import { StatusCtx } from '../ctx.js';
-import { Btn, Page, Section, Status, Table, useUI } from '../ui.jsx';
+import { Btn, Page, Section, Status, Table, copyText, useUI } from '../ui.jsx';
 import { Chk, F, Txt } from './VmWizard.jsx';
 
 const KIND = { pve: 'Proxmox', tn: 'TrueNAS', pbs: 'Proxmox Backup Server' };
@@ -151,6 +151,24 @@ function ShellSetup({ server, why, close }) {
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [line, setLine] = useState('');
+  const [copied, setCopied] = useState('');
+  const getLine = async () => {
+    setBusy(true);
+    try { setLine((await serverAction('shell-key', null, server.id)).line); } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const check = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await serverAction('shell-check', null, server.id);
+      close(true);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
   const go = async () => {
     setBusy(true);
     setError('');
@@ -174,18 +192,20 @@ function ShellSetup({ server, why, close }) {
           <div className="help">It needs SSH switched on for root on that server, which is how Proxmox and Proxmox Backup Server are installed from their own installer. One set up by hand in a container may refuse root passwords over SSH until that is allowed.</div>
         </div>
         {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
-        {/did not accept that password|refused|ECONNREFUSED|Cannot reach/i.test(error) && (
-          <div className="setup-steps" style={{ marginTop: 12 }}>
-            <div className="panel-title">If the password is right</div>
-            <p style={{ margin: '6px 0 8px' }}>Then {server.name} is refusing root passwords over SSH. That is the default when {server.kind === 'pbs' ? 'Proxmox Backup Server' : 'Proxmox'} was installed by hand on Debian or inside a container, and it only has to be allowed for this one step.</p>
+        <div className="setup-steps" style={{ marginTop: 14 }}>
+          <div className="panel-title">{/did not accept that password/i.test(error) ? 'If the password is right, do it without one' : 'Or without the password'}</div>
+          <p style={{ margin: '6px 0 8px' }}>{/did not accept that password/i.test(error) ? `${server.name} is refusing root passwords over SSH, which is normal when it was installed by hand on Debian or inside a container. ` : ''}Tandem can make its key first and give you one line that adds it. Nothing about how {server.name} accepts logins changes, and Tandem never sees a password.</p>
+          {!line ? <button type="button" className="btn" disabled={busy} onClick={getLine}>Show me the line</button> : (
             <ol>
-              <li>Open a shell on {server.name}: its own web page has one (<b>{server.kind === 'pbs' ? 'Administration, Shell' : 'the node, then Shell'}</b>), or use the console of the machine or container it runs in.</li>
-              <li>Allow it, by pasting this line:<pre className="log" style={{ margin: '6px 0', whiteSpace: 'pre-wrap', userSelect: 'all' }}>{"echo 'PermitRootLogin yes' > /etc/ssh/sshd_config.d/tandem.conf && systemctl restart ssh"}</pre>If it answers that <b>ssh</b> is not found, install it first with <b>apt install -y openssh-server</b> and paste the line again.</li>
-              <li>Come back here and click <b>Set it up</b>.</li>
-              <li>Afterwards you can take it out again. Tandem signs in with its own key from then on, which stays allowed:<pre className="log" style={{ margin: '6px 0', whiteSpace: 'pre-wrap', userSelect: 'all' }}>{'rm /etc/ssh/sshd_config.d/tandem.conf && systemctl restart ssh'}</pre></li>
+              <li>Open a shell on {server.name}: its own web page has one (<b>{server.kind === 'pbs' ? 'Administration, then Shell' : 'the node, then Shell'}</b>), or use the console of the machine or container it runs in.</li>
+              <li>Paste this one line there and press Enter. It answers <b>Tandem key added</b>.
+                <pre className="log" style={{ margin: '6px 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'all' }}>{line}</pre>
+                <button type="button" className="btn sm" onClick={async () => { setCopied((await copyText(line)) ? 'Copied' : 'Select the line and copy it by hand'); }}>{copied || 'Copy the line'}</button>
+              </li>
+              <li>Then: <button type="button" className="btn sm primary" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'I pasted it, check now'}</button></li>
             </ol>
-          </div>
-        )}
+          )}
+        </div>
         <p className="muted small" style={{ marginTop: 12 }}>The key is root on that server and is kept in Tandem's data folder next to its API token. Remove it any time from the Servers page.</p>
       </div>
       <div className="dlg-foot">

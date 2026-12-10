@@ -15,7 +15,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.26.3';
+const VERSION = '0.26.4';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -439,13 +439,15 @@ async function handleServers(req, res) {
     return send(res, 400, { error: e.message });
   }
   const action = String(body.action || '');
-  if (!['test', 'add', 'update', 'remove', 'shell-on', 'shell-off'].includes(action)) return send(res, 400, { error: 'Unknown action' });
+  if (!['test', 'add', 'update', 'remove', 'shell-on', 'shell-off', 'shell-key', 'shell-check'].includes(action)) return send(res, 400, { error: 'Unknown action' });
   if (config.readOnly && action !== 'test') return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
   const input = body.server && typeof body.server === 'object' ? body.server : {};
   try {
     const data = action === 'remove' ? servers.remove(String(body.id || ''))
       : action === 'shell-on' ? await servers.enableShell(String(body.id || ''), String(body.password || ''), body.port)
       : action === 'shell-off' ? await servers.disableShell(String(body.id || ''))
+      : action === 'shell-key' ? servers.shellKey(String(body.id || ''))
+      : action === 'shell-check' ? await servers.shellCheck(String(body.id || ''), body.port)
       : await servers[action](input);
     if (action !== 'test') audit(req, 'servers', `${action} ${input.name || input.url || body.id || ''}`.trim(), 'ok');
     return send(res, 200, { data });

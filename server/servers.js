@@ -220,6 +220,44 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       save();
       return { server: pub(list[i]) };
     },
+    // The other way in, with no password: Tandem makes its key first and hands back one line
+    // for the owner to paste into that server's own shell. shellCheck then proves it works.
+    shellKey(id) {
+      guard();
+      const i = list.findIndex((x) => x.id === id && (x.kind === 'pve' || x.kind === 'pbs'));
+      if (i < 0) throw new Error('That server no longer exists.');
+      const s = list[i];
+      if (!s.sshPending) {
+        const mark = `tandem-${s.id}`;
+        const pair = newKeyPair(mark);
+        list[i] = { ...s, sshPending: { key: pair.private, pub: pair.public } };
+        save();
+      }
+      const pub = list[i].sshPending.pub;
+      return { line: `mkdir -p /root/.ssh && chmod 700 /root/.ssh && echo '${pub}' >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys && echo Tandem key added` };
+    },
+    async shellCheck(id, port) {
+      guard();
+      const i = list.findIndex((x) => x.id === id && (x.kind === 'pve' || x.kind === 'pbs'));
+      if (i < 0) throw new Error('That server no longer exists.');
+      const s = list[i];
+      if (!s.sshPending) throw new Error('Get the line to paste first.');
+      const host = new URL(s.url).hostname;
+      const p = Math.max(1, Math.min(65535, Number(port) || 22));
+      let hostHash = null;
+      let r;
+      try {
+        r = await sshExec({ host, port: p, privateKey: s.sshPending.key, onHostHash: (h) => { hostHash = h; } }, 'id -u; hostname', { timeout: 20000 });
+      } catch (e) {
+        throw new Error(/key/i.test(e.message) ? 'The server does not accept Tandem\'s key yet. Paste the line into its shell exactly as shown (it prints "Tandem key added"), then check again.' : e.message);
+      }
+      const out = r.out.trim().split('\n').map((x) => x.trim());
+      if (r.code !== 0 || out[0] !== '0') throw new Error('Tandem signed in, but not as root.');
+      const { sshPending, ...rest } = s;
+      list[i] = { ...rest, ssh: { key: sshPending.key, pub: sshPending.pub, hostHash, port: p, node: out[1] || '' } };
+      save();
+      return { server: pub(list[i]) };
+    },
     async disableShell(id) {
       guard();
       const i = list.findIndex((x) => x.id === id && (x.kind === 'pve' || x.kind === 'pbs'));
