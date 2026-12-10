@@ -335,6 +335,12 @@ export function attachShell(server, { config: baseConfig, servers, dockerTarget,
           // With Tandem's key on that host, its shell opens without a login.
           const ssh = pveHit && (q.kind || 'node') === 'node' ? servers.sshTarget(pveHit.spec.id) : null;
           if (ssh && (!ssh.node || ssh.node === q.node)) return sshHostShell(ws, ssh, run);
+          // Another node of the same cluster: Proxmox shares root's keys between nodes, so the same key opens it.
+          if (ssh && q.node && /^[A-Za-z0-9-]+$/.test(String(q.node))) {
+            const peer = (await pve.request('GET', '/cluster/status').catch(() => [])).find((x) => x.type === 'node' && x.name === q.node && x.ip);
+            const other = peer && servers.sshNode(pveHit.spec.id, peer.name, peer.ip);
+            if (other) return sshHostShell(ws, other, run);
+          }
           return proxmoxShell(ws, { pve, config, node: q.node, kind: q.kind === 'lxc' ? 'lxc' : q.kind === 'qemu' ? 'qemu' : 'node', vmid: q.vmid, run });
         }
         throw new Error('Unknown shell target');

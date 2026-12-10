@@ -83,8 +83,8 @@ function NodePicker({ nodes, value, onChange }) {
   return (
     <div className="seg" role="group" aria-label="Host">
       {nodes.map((n) => (
-        <button key={n.node} type="button" aria-pressed={value === n.node} onClick={() => onChange(n.node)}>
-          {n.node}
+        <button key={n.node} type="button" aria-pressed={value === n.node} onClick={() => onChange(n.node)} title={n.status === 'online' ? undefined : 'This node is switched off or cannot be reached by the rest of the cluster'}>
+          {n.node}{n.status === 'online' ? '' : ' (offline)'}
         </button>
       ))}
     </div>
@@ -94,8 +94,9 @@ function NodePicker({ nodes, value, onChange }) {
 function usePickedNode() {
   const nodes = useNodes();
   const [picked, setPicked] = useState(null);
-  const list = nodes.data || [];
-  const node = picked || (list[0] && list[0].node) || null;
+  // by name, and opening on one that is switched on
+  const list = [...(nodes.data || [])].sort((x, y) => String(x.node).localeCompare(String(y.node)));
+  const node = picked || ((list.find((n) => n.status === 'online') || list[0] || {}).node) || null;
   return { nodes: list, node, setPicked, state: nodes };
 }
 
@@ -1557,6 +1558,14 @@ export function Node() {
     svc.reload();
   };
 
+  const offNode = nodes.find((n) => n.node === node && n.status !== 'online');
+  if (offNode) {
+    return (
+      <Page scope="pve" eyebrow="Proxmox" title="Host & updates" lede="The physical machine Proxmox runs on." actions={<NodePicker nodes={nodes} value={node} onChange={setPicked} />}>
+        <div className="empty"><strong>{node} is offline</strong>The rest of the cluster cannot reach it, so there is nothing to show or change here until it is switched on again. Its virtual machines and containers stay listed, but cannot be started elsewhere unless you move them.</div>
+      </Page>
+    );
+  }
   return (
     <Page
       scope="pve"
