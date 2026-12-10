@@ -12,7 +12,7 @@ import { Scripts } from './pages/scripts.jsx';
 import { Servers } from './pages/servers.jsx';
 import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
 import { ServerScope } from './scope.jsx';
-import { Fleet, SearchAll } from './pages/fleet.jsx';
+import { Fleet, TopSearch } from './pages/fleet.jsx';
 import { BottomChrome, Ico, Mark, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PVE_NAV = [
@@ -392,14 +392,6 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
   const askKind = ONE_SERVER.includes(route) ? (route.startsWith('/pve') ? (status.allPve ? 'pve' : null) : status.allTn ? 'tn' : null) : null;
   const mustPick = askKind && pickedFor !== route;
   useEffect(() => { setPickedFor((p) => (p === route ? p : null)); }, [route]);
-  // Find anything on any server: Ctrl+K (or Cmd+K), or the sidebar link.
-  const findAll = () => ui.custom((close) => <SearchAll close={close} />);
-  useEffect(() => {
-    const key = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); findAll(); } };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const subOf = (kind) => {
     const every = status.servers.filter((x) => x.kind === kind).length;
     const sh = status.shown[kind];
@@ -428,12 +420,6 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <a href="#/fleet" className={route === '/fleet' ? 'on' : ''} title="Health & updates">
                   <span className="nav-ico"><Ico name="protection" /></span>
                   <span className="nav-lbl">Health & updates</span>
-                </a>
-              )}
-              {status.servers.length > 0 && (
-                <a href="#/" onClick={(e) => { e.preventDefault(); findAll(); }} title="Find anything (Ctrl+K)">
-                  <span className="nav-ico"><Ico name="files" /></span>
-                  <span className="nav-lbl">Find… <kbd className="kbd">Ctrl K</kbd></span>
                 </a>
               )}
               <a href="#/servers" className={route.startsWith('/servers') ? 'on' : ''} title="Servers">
@@ -468,6 +454,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
             </aside>
           )}
           <main className="main">
+            {status.servers.length > 0 && <TopSearch />}
             {status.demo && (
               <div className="banner">
                 <strong>Demo mode.</strong> Everything on screen is sample data and nothing you do here touches a real server.{status.demoResetAt ? ` Try anything: the demo starts over at ${new Date(status.demoResetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}

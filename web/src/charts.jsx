@@ -17,15 +17,18 @@ export const levelOf = (v) => (v >= 60 ? 'lvl-mid' : 'lvl-low');
 export const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)'];
 
 /* ---------- Ring gauge ---------- */
-export function Ring({ value, label, text, sub, size = 132, tone, metric }) {
+// extra: a second, softer part drawn after the main one (ZFS cache on top of memory in use).
+// The color and the warning level follow the main part only.
+export function Ring({ value, label, text, sub, size = 132, tone, metric, extra, hint, legend }) {
   const id = useId().replace(/:/g, '');
   const v = Math.max(0, Math.min(100, value || 0));
   const stroke = Math.round(size * 0.1);
   const r = (size - stroke) / 2 - 4;
   const c = 2 * Math.PI * r;
   const auto = tone || (v >= 92 ? 'bad' : v >= 80 ? 'warn' : 'scope');
+  const both = Math.max(v, Math.min(100, v + Math.max(0, extra || 0)));
   return (
-    <div className={`ring ring-${auto} ring-${metricOf(label, metric)} ${levelOf(v)}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label} title={`${label}: ${text != null ? text : Math.round(v) + '%'}${sub ? ` (${sub})` : ''}`}>
+    <div className={`ring ring-${auto} ring-${metricOf(label, metric)} ${levelOf(v)}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label} title={hint || `${label}: ${text != null ? text : Math.round(v) + '%'}${typeof sub === 'string' && sub ? ` (${sub})` : ''}`}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <defs>
           <linearGradient id={`g${id}`} x1="0" y1="0" x2="1" y2="1">
@@ -38,6 +41,7 @@ export function Ring({ value, label, text, sub, size = 132, tone, metric }) {
         </defs>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" className="ring-track" strokeWidth={stroke} />
         <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
+          {both > v && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--m-cache)" strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${(c * both) / 100} ${c}`} className="ring-extra" />}
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#g${id})`} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${(c * v) / 100} ${c}`} filter={`url(#f${id})`} opacity="0.55" className="ring-arc" />
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#g${id})`} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${(c * v) / 100} ${c}`} className="ring-arc" />
         </g>
@@ -47,6 +51,18 @@ export function Ring({ value, label, text, sub, size = 132, tone, metric }) {
         <span>{label}</span>
       </div>
       {sub && <div className="ring-sub num">{sub}</div>}
+      {legend && (
+        <div className="ring-sub num">
+          <span className="mem-legend">
+            {legend.map((l) => (
+              <span key={l.kind}>
+                {l.kind === 'main' ? <svg width="8" height="8" aria-hidden="true"><rect width="8" height="8" rx="2" fill={`url(#g${id})`} /></svg> : <i className={l.kind === 'extra' ? 'mem-cache' : 'mem-free'} />}
+                {l.text}
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -248,3 +264,17 @@ export function Spark({ values, color = 'var(--accent)', width = 96, height = 26
     </svg>
   );
 }
+
+// What TrueNAS's memory is doing: the part apps and the system hold on to, and the ZFS
+// cache, which TrueNAS hands back the moment something else needs it.
+export function memParts(total, available, arc) {
+  if (!total || available == null) return null;
+  const cache = Math.max(0, Math.min(Number(arc) || 0, total - available));
+  const used = Math.max(0, total - available - cache);
+  return { total, used, cache, free: Math.max(0, total - used - cache) };
+}
+export const memLegend = (parts, format) => [
+  { kind: 'main', text: `${format(parts.used)} in use` },
+  { kind: 'extra', text: `${format(parts.cache)} ZFS cache` },
+  { kind: 'free', text: `${format(parts.free)} free` },
+];

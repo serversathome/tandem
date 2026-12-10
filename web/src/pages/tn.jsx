@@ -7,7 +7,7 @@ import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, toDate, when } from '../format.js';
 import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, Table, copyText, useUI } from '../ui.jsx';
 
-import { AreaChart, DriveBays, Ring, SERIES, StackBar } from '../charts.jsx';
+import { AreaChart, DriveBays, Ring, SERIES, StackBar, memLegend, memParts } from '../charts.jsx';
 import Term from '../Term.jsx';
 import { KindBadge } from './pve.jsx';
 import { ataRows, nvmeRows, smartIssues, statRows } from '../smart.js';
@@ -2153,6 +2153,7 @@ export function System() {
   const h = hist.data || [];
   const ht = h.map((x) => x.t);
   const lastH = h[h.length - 1] || {};
+  const sysMem = lastH.memTotal && lastH.mem != null ? memParts(lastH.memTotal, lastH.memTotal - lastH.mem, lastH.arc) : null;
   const i = info.data;
   const newV = upd.data && upd.data.status && upd.data.status.new_version;
   // "Check again" asks TrueNAS to look at the update server right now, and says what it found.
@@ -2255,13 +2256,13 @@ export function System() {
         <div className="panel wide">
           <div className="rings" style={{ padding: 0 }}>
             <Ring label="Processor" value={lastH.cpu || 0} sub={i ? `${i.cores} threads` : ''} size={118} />
-            <Ring label="Memory" value={pct(lastH.mem, lastH.memTotal)} sub={lastH.memTotal ? `${bytes(lastH.mem)} / ${bytes(lastH.memTotal)}` : ''} size={118} />
-            <Ring label="ZFS cache" value={pct(lastH.arc, lastH.memTotal)} sub={lastH.arc != null ? `${bytes(lastH.arc)} (given back when needed)` : ''} size={118} tone="scope" />
+            {sysMem ? <Ring label="Memory" value={pct(sysMem.used, sysMem.total)} extra={pct(sysMem.cache, sysMem.total)} legend={memLegend(sysMem, bytes)} hint={`Memory: ${bytes(sysMem.used)} in use by apps and the system, ${bytes(sysMem.cache)} ZFS cache (given back when something needs it), ${bytes(sysMem.free)} free, ${bytes(sysMem.total)} in all`} size={118} /> : <Ring label="Memory" value={0} size={118} />}
           </div>
         </div>
         <div className="panel"><AreaChart title="Processor, live" times={ht} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: h.map((x) => x.cpu) }]} /></div>
         <div className="panel"><AreaChart title="Network, live" times={ht} format={rate} series={[{ name: 'In', color: 'var(--m-net-in)', values: h.map((x) => x.rx) }, { name: 'Out', color: 'var(--m-net-out)', values: h.map((x) => x.tx) }]} /></div>
         <div className="panel"><AreaChart title="Disk activity, live" times={ht} format={rate} series={[{ name: 'Read', color: 'var(--m-io-r)', values: h.map((x) => x.dr) }, { name: 'Write', color: 'var(--m-io-w)', values: h.map((x) => x.dw) }]} /></div>
+        <div className="panel"><AreaChart title="Memory, live" times={ht} max={lastH.memTotal || undefined} format={bytes} series={[{ name: 'In use', color: 'var(--m-mem)', values: h.map((x) => (x.mem == null ? null : Math.max(0, x.mem - (x.arc || 0)))) }, { name: 'ZFS cache', color: 'var(--m-cache)', values: h.map((x) => x.arc) }]} /></div>
       </div>
       <Loading state={info}>
         {i && (

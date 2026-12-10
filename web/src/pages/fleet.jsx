@@ -336,14 +336,22 @@ function UpdateAllPve({ rows, close, refresh }) {
 }
 
 /* ---------- find anything on any server ---------- */
-export function SearchAll({ close }) {
+// The search bar across the top of every page. It looks through every server once (and
+// again when what it knows is over a minute old), then narrows the list as you type.
+// Ctrl+K (or Cmd+K) puts the cursor in it; the arrow keys and Enter pick a result.
+export function TopSearch() {
   const status = useContext(StatusCtx);
   const [q, setQ] = useState('');
   const [items, setItems] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
   const box = useRef(null);
-  useEffect(() => {
-    if (box.current) box.current.focus();
-    (async () => {
+  const wrap = useRef(null);
+  const loaded = useRef(0);
+  const load = async () => {
+    if (Date.now() - loaded.current < 60000) return;
+    loaded.current = Date.now();
+    const found = await (async () => {
       const servers = status.servers.filter((x) => !x.problem);
       const out = [];
       await Promise.all(servers.map(async (s) => {
@@ -362,32 +370,53 @@ export function SearchAll({ close }) {
           }
         } catch {}
       }));
-      setItems(out.sort((a, b) => a.name.localeCompare(b.name)));
+      return out.sort((a, b) => a.name.localeCompare(b.name));
+
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setItems(found);
+  };
+  useEffect(() => {
+    const key = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); if (box.current) { box.current.focus(); box.current.select(); } } };
+    const away = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
+    window.addEventListener('keydown', key);
+    document.addEventListener('pointerdown', away);
+    return () => { window.removeEventListener('keydown', key); document.removeEventListener('pointerdown', away); };
   }, []);
   const hits = useMemo(() => {
     const t = q.trim().toLowerCase();
     if (!items || !t) return [];
-    return items.filter((i) => `${i.name} ${i.sub} ${i.kind} ${i.s.name}`.toLowerCase().includes(t)).slice(0, 40);
+    const words = t.split(/\s+/);
+    return items.filter((i) => { const hay = `${i.name} ${i.sub} ${i.kind} ${i.s.name}`.toLowerCase(); return words.every((w) => hay.includes(w)); }).slice(0, 30);
   }, [q, items]);
-  const open = (i) => { status.select(i.s.kind, i.s.id); window.location.hash = i.path; close(true); };
+  useEffect(() => { setAt(0); }, [q]);
+  const go = (i) => { status.select(i.s.kind, i.s.id); window.location.hash = i.path; setOpen(false); setQ(''); if (box.current) box.current.blur(); };
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setAt((k) => Math.min(k + 1, Math.max(0, hits.length - 1))); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((k) => Math.max(k - 1, 0)); }
+    else if (e.key === 'Enter' && hits[at]) go(hits[at]);
+    else if (e.key === 'Escape') { if (q) setQ(''); else { setOpen(false); e.currentTarget.blur(); } }
+  };
+  const show = open && q.trim();
   return (
-    <>
-      <div className="dlg-body">
-        <h2>Find anything</h2>
-        <input ref={box} className="search find-box" type="search" value={q} placeholder="A machine, dataset, app, share or storage, on any server" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) open(hits[0]); }} />
-        <div className="find-list">
-          {!items ? <p className="muted">Looking through your servers…</p> : !q.trim() ? <p className="muted">{items.length.toLocaleString()} things on {status.servers.length} server{status.servers.length === 1 ? '' : 's'}. Start typing.</p> : hits.length === 0 ? <p className="muted">Nothing matches.</p> : hits.map((i, k) => (
-            <button key={k} type="button" className="find-hit" onClick={() => open(i)}>
+    <div className="top-search" ref={wrap}>
+      <input
+        ref={box} className="search find-box" type="search" value={q} role="combobox" aria-expanded={!!show} aria-controls="find-drop" aria-label="Find anything on any server"
+        placeholder="Find a machine, dataset, app, share or storage on any server"
+        onFocus={() => { setOpen(true); load(); }} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onKeyDown={onKey}
+      />
+      {!q && <kbd className="kbd find-key">Ctrl K</kbd>}
+      {show && (
+        <div className="find-drop" id="find-drop" role="listbox">
+          {!items ? <p className="muted find-note">Looking through your servers…</p> : hits.length === 0 ? <p className="muted find-note">Nothing matches "{q.trim()}".</p> : hits.map((i, k) => (
+            <button key={k} type="button" role="option" aria-selected={k === at} className={`find-hit ${k === at ? 'on' : ''}`} onMouseEnter={() => setAt(k)} onClick={() => go(i)}>
               <span className="find-kind">{i.kind}</span>
               <span className="find-name"><b>{i.name}</b>{i.sub ? <i>{i.sub}</i> : null}</span>
               <Tag s={i.s} />
             </button>
           ))}
+          {items && hits.length === 30 && <p className="muted find-note">Showing the first 30. Keep typing to narrow it down.</p>}
         </div>
-      </div>
-      <div className="dlg-foot"><button type="button" className="btn" onClick={() => close(false)}>Close</button></div>
-    </>
+      )}
+    </div>
   );
 }

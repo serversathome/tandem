@@ -5,7 +5,7 @@ import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct } from '../format.js';
 import { Loading, Meter, Page, Section, Status, Table } from '../ui.jsx';
 import { nasDependents, pendingRestart } from '../links.js';
-import { AreaChart, Ring } from '../charts.jsx';
+import { AreaChart, Ring, memLegend, memParts } from '../charts.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
 import { ALERT_TONE } from './tn.jsx';
@@ -21,11 +21,12 @@ function Attention({ items, allClear }) {
   return (
     <ul className="list">
       {items.map((it, i) => (
-        <li key={i} className={it.href ? 'click' : undefined} onClick={it.href ? (e) => { if (!e.target.closest('a, button')) window.location.hash = it.href.replace(/^#/, ''); } : undefined}>
+        <li key={i} className={it.href ? 'click' : undefined} role={it.href ? 'link' : undefined} tabIndex={it.href ? 0 : undefined} title={it.href ? (it.cta === 'See which' ? 'See which' : 'Open it') : undefined}
+          onClick={it.href ? () => { window.location.hash = it.href.replace(/^#/, ''); } : undefined}
+          onKeyDown={it.href ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); window.location.hash = it.href.replace(/^#/, ''); } } : undefined}>
           <span className="grow">
             <Status tone={it.tone}><span style={{ whiteSpace: 'normal' }}>{it.text}</span></Status>
           </span>
-          {it.href && <a className="btn sm" href={it.href}>{it.cta || 'Look'}</a>}
         </li>
       ))}
     </ul>
@@ -149,6 +150,7 @@ function TrueNASHost({ server, useDocker }) {
     const m = rt.memory || {};
     const memTotal = m.physical_memory_total || d.info.physmem;
     const memAvail = m.physical_memory_available;
+    const mp = memParts(memTotal, memAvail, m.arc_size);
     const active = d.alerts.filter((a) => !a.dismissed);
     const serious = active.filter((a) => !/^(INFO|NOTICE)$/.test(String(a.level)));
     const notices = active.filter((a) => /^(INFO|NOTICE)$/.test(String(a.level)));
@@ -174,13 +176,13 @@ function TrueNASHost({ server, useDocker }) {
         </div>
         <div className="rings">
           <a className="plain jump" href="#/tn/system" title="Open the system page">{cpuPct != null ? <Ring label="Processor" size={112} value={cpuPct} sub={`${d.info.cores} threads`} /> : <Ring label="Load" size={112} value={pct(d.info.loadavg ? d.info.loadavg[0] : 0, d.info.cores)} text={d.info.loadavg ? d.info.loadavg[0].toFixed(2) : '-'} sub={`${d.info.cores} threads`} />}</a>
-          {memAvail != null && <a className="plain jump" href="#/tn/system" title="Open the system page"><Ring label="Memory" size={112} value={pct(memTotal - memAvail, memTotal)} sub={`${bytes(memTotal - memAvail)} / ${bytes(memTotal)}`} /></a>}
+          {mp && <a className="plain jump" href="#/tn/system" title="Open the system page"><Ring label="Memory" size={112} value={pct(mp.used, mp.total)} extra={pct(mp.cache, mp.total)} legend={memLegend(mp, bytes)} hint={`Memory: ${bytes(mp.used)} in use by apps and the system, ${bytes(mp.cache)} ZFS cache (given back when something needs it), ${bytes(mp.free)} free, ${bytes(mp.total)} in all`} /></a>}
           <a className="plain jump" href="#/tn/storage" title="Open pools and disks"><Ring label="Storage" size={112} value={pct(poolUsed, poolTotal)} sub={`${bytes(poolUsed)} / ${bytes(poolTotal)}`} /></a>
         </div>
         <a className="plain jump block" href="#/tn/system" title="Open the system page for more graphs">
         <AreaChart title="Processor, live" times={d.hist.map((x) => x.t)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: d.hist.map((x) => x.cpu) }]} />
         <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--m-net-out)', values: d.hist.map((x) => x.tx) }]} />
-        <div className="u-only"><AreaChart title="Memory, live" times={d.hist.map((x) => x.t)} max={memTotal || undefined} format={bytes} height={80} series={[{ name: 'Used', color: 'var(--m-mem)', values: d.hist.map((x) => x.mem) }, { name: 'ZFS cache', color: 'var(--m-disk)', values: d.hist.map((x) => x.arc) }]} /></div>
+        <div className="u-only"><AreaChart title="Memory, live" times={d.hist.map((x) => x.t)} max={memTotal || undefined} format={bytes} height={80} series={[{ name: 'In use', color: 'var(--m-mem)', values: d.hist.map((x) => (x.mem == null ? null : Math.max(0, x.mem - (x.arc || 0)))) }, { name: 'ZFS cache', color: 'var(--m-cache)', values: d.hist.map((x) => x.arc) }]} /></div>
         <div className="u-only"><AreaChart title="Disk activity, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'Read', color: 'var(--m-io-r)', values: d.hist.map((x) => x.dr) }, { name: 'Write', color: 'var(--m-io-w)', values: d.hist.map((x) => x.dw) }]} /></div>
         </a>
         <div style={{ height: 14 }} />

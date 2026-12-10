@@ -1806,3 +1806,25 @@ table.t th.wrap { min-width: 92px; }
 /* a centered column, so a short value does not sit against its neighbor */
 table.t th.c, table.t td.c { text-align: center; padding-left: 14px; }
 table.t th.c .th-sort { text-align: center; justify-content: center; }
+
+/* ---------- the search bar across the top ---------- */
+.top-search { position: relative; margin-bottom: 18px; z-index: 30; }
+.top-search input.find-box { margin: 0; padding-right: 70px; width: 100%; max-width: none; box-sizing: border-box; }
+.top-search .find-key { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; margin: 0; }
+.find-drop {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); max-height: min(60vh, 520px); overflow: auto; display: grid; gap: 2px; align-content: start;
+  padding: 7px; border-radius: 14px; background: var(--glass-strong); border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+.find-drop .find-hit.on { background: var(--hover); }
+.find-note { margin: 0; padding: 8px 10px; font-size: 13px; }
+@media (max-width: 700px) { .find-drop .find-hit { grid-template-columns: minmax(0, 1fr) auto; } .find-drop .find-kind { display: none; } .top-search .find-key { display: none; } }
+
+/* ---------- memory: what is really in use, and the ZFS cache that is given back ---------- */
+:root { --m-cache: light-dark(#7786a3, #93a3c4); }
+.ring-extra { opacity: 0.9; }
+.mem-legend { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.5; text-align: left; }
+.mem-legend i.mem-free { background: var(--rule-strong); }
+.mem-legend span { white-space: nowrap; }
+.mem-legend i, .mem-legend svg { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+.mem-legend i.mem-cache { background: var(--m-cache); }
