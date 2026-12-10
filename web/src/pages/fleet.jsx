@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { fleetAction, pveOf, tnOf } from '../api.js';
+import { fleetAction, pbsOf, pveOf, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago } from '../format.js';
@@ -40,7 +40,12 @@ export function Fleet() {
       const live = deps.flatMap((d) => d.guests.filter((g) => g.running));
       return { version: info.version, next: nv ? nv.version : null, apps: apps.filter((a) => a.upgrade_available).length, running: live.map((g) => g.name), guests: live };
     });
-    return [...p, ...t];
+    const b = await settle(status.servers.filter((x) => x.kind === 'pbs' && !x.problem), async (s) => {
+      const api = pbsOf(s.id);
+      const [ver, pending] = await Promise.all([api.get('/version'), api.get('/nodes/localhost/apt/update').then((l) => l.length, () => null)]);
+      return { version: ver.release ? `${ver.version}.${ver.release}` : ver.version, packages: pending, nodes: 1, restart: [] };
+    });
+    return [...p, ...b, ...t];
   }, [], 120000);
 
   // What is wrong right now, on any server: the things the Overview flags, in one list.
@@ -126,16 +131,16 @@ export function Fleet() {
     if (!plan) return;
     if (await ui.act(() => fleetAction('start', plan), 'Update run started')) runSt.reload();
   };
-  const readyPve = (upd.data || []).filter((r) => r.s.kind === 'pve' && r.data && r.data.packages > 0);
+  const readyPve = (upd.data || []).filter((r) => r.s.kind !== 'tn' && r.data && r.data.packages > 0);
   const startPve = async () => {
     const plan = await ui.custom((close) => <UpdateAllPve rows={readyPve} close={close} refresh={status.refresh} />);
     if (!plan) return;
     if (await ui.act(() => fleetAction('start', plan), 'Update run started')) runSt.reload();
   };
   // Update just one server, with the same plan window.
-  const canUpdate = (r) => !!r.data && !(run && run.status === 'running') && (r.s.kind === 'pve' ? r.data.packages > 0 : !!r.data.next);
+  const canUpdate = (r) => !!r.data && !(run && run.status === 'running') && (r.s.kind !== 'tn' ? r.data.packages > 0 : !!r.data.next);
   const startOne = async (r) => {
-    const plan = await ui.custom((close) => (r.s.kind === 'pve' ? <UpdateAllPve rows={[r]} close={close} refresh={status.refresh} /> : <UpdateAll rows={[r]} close={close} />));
+    const plan = await ui.custom((close) => (r.s.kind !== 'tn' ? <UpdateAllPve rows={[r]} close={close} refresh={status.refresh} /> : <UpdateAll rows={[r]} close={close} />));
     if (!plan) return;
     if (await ui.act(() => fleetAction('start', plan), 'Update started')) runSt.reload();
   };
@@ -217,22 +222,22 @@ export function Fleet() {
           <Table
             rows={upd.data || []}
             rowKey={(r) => r.s.id}
-            onRow={(r) => go(r.s, r.s.kind === 'pve' ? '/pve/node' : '/tn/system')}
+            onRow={(r) => go(r.s, r.s.kind === 'pve' ? '/pve/node' : r.s.kind === 'pbs' ? '/pbs/overview' : '/tn/system')}
             onContext={(r, e) => ui.menu(e, [
-              canUpdate(r) && { label: r.s.kind === 'pve' ? `Update ${r.s.name} (${r.data.packages} package${r.data.packages === 1 ? '' : 's'})` : `Update ${r.s.name} to ${r.data.next}`, onClick: () => startOne(r) },
+              canUpdate(r) && { label: r.s.kind !== 'tn' ? `Update ${r.s.name} (${r.data.packages} package${r.data.packages === 1 ? '' : 's'})` : `Update ${r.s.name} to ${r.data.next}`, onClick: () => startOne(r) },
               canUpdate(r) && '-',
-              { label: `Open ${r.s.name}`, onClick: () => go(r.s, r.s.kind === 'pve' ? '/pve/node' : '/tn/system') },
+              { label: `Open ${r.s.name}`, onClick: () => go(r.s, r.s.kind === 'pve' ? '/pve/node' : r.s.kind === 'pbs' ? '/pbs/overview' : '/tn/system') },
               r.s.kind === 'tn' && r.data && r.data.apps > 0 && { label: 'See its app updates', onClick: () => go(r.s, '/tn/apps') },
             ])}
             empty="No servers yet"
             cols={[
               { key: 'server', head: 'Server', sort: (r) => r.s.name, cell: (r) => <Tag s={r.s} /> },
-              { key: 'kind', head: 'Kind', sort: (r) => r.s.kind, cell: (r) => <span style={{ whiteSpace: 'nowrap' }}>{r.s.kind === 'pve' ? `Proxmox${r.data && r.data.nodes > 1 ? ` (${r.data.nodes} nodes)` : ''}` : 'TrueNAS'}</span> },
+              { key: 'kind', head: 'Kind', sort: (r) => r.s.kind, cell: (r) => <span style={{ whiteSpace: 'nowrap' }}>{r.s.kind === 'pve' ? `Proxmox${r.data && r.data.nodes > 1 ? ` (${r.data.nodes} nodes)` : ''}` : r.s.kind === 'pbs' ? 'Backup server' : 'TrueNAS'}</span> },
               { key: 'version', head: 'Version', cls: 'mono', sort: (r) => (r.data ? r.data.version : ''), cell: (r) => (r.data ? r.data.version : '-') },
               {
-                key: 'upd', head: 'System update', sort: (r) => (r.error ? -1 : r.s.kind === 'pve' ? (r.data.packages || 0) + (r.data.restart.length ? 0.5 : 0) : r.data.next ? 1 : 0),
+                key: 'upd', head: 'System update', sort: (r) => (r.error ? -1 : r.s.kind !== 'tn' ? (r.data.packages || 0) + (r.data.restart.length ? 0.5 : 0) : r.data.next ? 1 : 0),
                 cell: (r) => (r.error ? <Status tone="bad"><span style={{ whiteSpace: 'normal' }}>{r.error}</span></Status>
-                  : r.s.kind === 'pve' ? (
+                  : r.s.kind !== 'tn' ? (
                     <>
                       {r.data.packages == null ? <span className="muted">Not checked yet</span> : r.data.packages > 0 ? <Status tone="warn">{r.data.packages} package{r.data.packages === 1 ? '' : 's'}</Status> : r.data.restart.length ? null : <Status tone="good">Up to date</Status>}
                       {r.data.restart.length > 0 && <span title={r.data.restart.map((w) => `${w.node}: running ${w.running}, installed ${w.installed}`).join('\n')} style={{ display: 'block' }}><Status tone="warn"><span style={{ whiteSpace: 'normal' }}>Restart needed for kernel {r.data.restart[0].installed}{r.data.restart.length > 1 ? ` (${r.data.restart.length} nodes)` : ''}</span></Status></span>}
@@ -242,7 +247,7 @@ export function Fleet() {
               },
               { key: 'apps', head: 'App updates', sort: (r) => (r.data && r.data.apps) || 0, cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.apps ? `${r.data.apps} app${r.data.apps === 1 ? '' : 's'}` : <span className="muted">None</span>) : '-') },
               { key: 'deps', head: 'A restart would pause', cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.running.length ? <Status tone="warn"><span style={{ whiteSpace: 'normal' }}>{r.data.running.length} running machine{r.data.running.length === 1 ? '' : 's'}: {r.data.running.slice(0, 4).join(', ')}{r.data.running.length > 4 ? '…' : ''}</span></Status> : <span className="muted">Nothing on Proxmox</span>) : r.s.kind === 'pve' ? <span className="muted">Its own machines</span> : '-') },
-              { key: 'act', head: '', right: true, cell: (r) => (<div className="row-actions">{canUpdate(r) && <Btn sm kind="primary" onClick={() => startOne(r)}>Update</Btn>}<Btn sm onClick={() => go(r.s, r.s.kind === 'pve' ? '/pve/node' : '/tn/system')}>Open</Btn></div>) },
+              { key: 'act', head: '', right: true, cell: (r) => (<div className="row-actions">{canUpdate(r) && <Btn sm kind="primary" onClick={() => startOne(r)}>Update</Btn>}<Btn sm onClick={() => go(r.s, r.s.kind === 'pve' ? '/pve/node' : r.s.kind === 'pbs' ? '/pbs/overview' : '/tn/system')}>Open</Btn></div>) },
             ]}
           />
         </Loading>
@@ -356,7 +361,7 @@ function UpdateAllPve({ rows, close, refresh }) {
   const [reboot, setReboot] = useState(false);
   const flip = (id) => setOn((old) => { const n = new Set(old); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const setup = async (r) => {
-    if (!(await askShell(ui, r.s, `Tandem installs Proxmox updates through that server's shell, so it needs shell access to ${r.s.name} first.`))) return;
+    if (!(await askShell(ui, r.s, `Tandem installs updates through that server's shell, so it needs shell access to ${r.s.name} first.`))) return;
     refresh();
     setOkShell((o) => new Set(o).add(r.s.id));
     setOn((o) => new Set(o).add(r.s.id));
@@ -373,7 +378,7 @@ function UpdateAllPve({ rows, close, refresh }) {
               <input type="checkbox" disabled={!okShell.has(r.s.id)} checked={on.has(r.s.id) && okShell.has(r.s.id)} onChange={() => flip(r.s.id)} />
               <span className="plan-main">
                 <b>{r.s.name}</b>
-                <span className="plan-note">{okShell.has(r.s.id) ? 'Its machines keep running while packages are installed.' : 'Needs shell access first: Proxmox has no other way to install updates.'}</span>
+                <span className="plan-note">{!okShell.has(r.s.id) ? 'Needs shell access first: Proxmox has no other way to install updates.' : r.s.kind === 'pbs' ? 'Backup server. A backup running at that moment may be interrupted while its service restarts.' : 'Its machines keep running while packages are installed.'}</span>
               </span>
               <span className="plan-side">
                 <span className="mono">{r.data.version}</span>
@@ -383,10 +388,10 @@ function UpdateAllPve({ rows, close, refresh }) {
             </label>
           ))}
         </div>
-        <label className="plan-check">
+        {rows.some((r) => r.s.kind === 'pve') && <label className="plan-check">
           <input type="checkbox" checked={reboot} onChange={(e) => setReboot(e.target.checked)} />
           <span><b>Restart a server afterwards if a new kernel was installed</b><span className="plan-note">A new kernel only takes effect after a restart, and a restart stops every machine on that server until it is back. Left off, Tandem tells you which servers are waiting for one.</span></span>
-        </label>
+        </label>}
       </div>
       <div className="dlg-foot">
         <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>

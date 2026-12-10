@@ -36,6 +36,7 @@ function validate(input, old) {
     if (old && old.ssh) s.ssh = old.ssh;
     if (!/^[^@\s]+@[^!\s]+![^=\s]+=\S+$/.test(s.token)) throw new Error('The Proxmox API token should look like root@pam!tandem=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (user, an exclamation mark, the token name, an equals sign, then the secret).');
   } else if (kind === 'pbs') {
+    if (old && old.ssh) s.ssh = old.ssh;
     // PBS writes its tokens as user@realm!name:secret; people also paste the Proxmox VE form with "=".
     s.token = (clean(input.token, 300) || (old && old.token) || '').replace(/^([^@\s]+@[^!\s]+![^=:\s]+)=/, '$1:');
     if (!/^[^@\s]+@[^!\s]+![^:\s]+:\S+$/.test(s.token)) throw new Error('The backup server API token should look like root@pam!tandem:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (user, an exclamation mark, the token name, a colon, then the secret).');
@@ -171,7 +172,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     setInterval(() => copyConfigs().catch(() => {}), 3600000).unref();
   }
 
-  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), shell: s.kind === 'pve' ? !!(s.ssh && s.ssh.key) : undefined, configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
+  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), shell: s.kind === 'pve' || s.kind === 'pbs' ? !!(s.ssh && s.ssh.key) : undefined, configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
   const guard = () => {
     if (demo) throw new Error('This is the demo: its sample servers cannot be changed. Install Tandem to add your own.');
   };
@@ -189,15 +190,15 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     dockerVia: (id) => { const s = list.find((x) => x.id === id); return s ? dockerVia(s) : null; },
     // Where and how to reach a Proxmox host over SSH with Tandem's own key (null if not set up).
     sshTarget(id) {
-      const s = list.find((x) => x.id === id && x.kind === 'pve');
+      const s = list.find((x) => x.id === id && (x.kind === 'pve' || x.kind === 'pbs'));
       if (!s || !s.ssh || !s.ssh.key) return null;
       return { host: new URL(s.url).hostname, port: s.ssh.port || 22, privateKey: s.ssh.key, hostHash: s.ssh.hostHash, node: s.ssh.node };
     },
     // Use the root password once to add Tandem's key to the host. The password is not kept.
     async enableShell(id, password, port) {
       guard();
-      const i = list.findIndex((x) => x.id === id && x.kind === 'pve');
-      if (i < 0) throw new Error('That Proxmox server no longer exists.');
+      const i = list.findIndex((x) => x.id === id && (x.kind === 'pve' || x.kind === 'pbs'));
+      if (i < 0) throw new Error('That server no longer exists.');
       if (!password) throw new Error('Type the root password of that server.');
       const s = list[i];
       const host = new URL(s.url).hostname;
@@ -208,7 +209,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       // drop any older Tandem key for this server, then add the new one
       const cmd = `mkdir -p /root/.ssh && touch /root/.ssh/authorized_keys && sed -i '/ ${mark}$/d' /root/.ssh/authorized_keys && echo '${pair.public}' >> /root/.ssh/authorized_keys && hostname`;
       const r = await sshExec({ host, port: p, password, onHostHash: (h) => { hostHash = h; } }, cmd, { timeout: 30000 });
-      if (r.code !== 0) throw new Error(`Proxmox would not save the key: ${r.out.trim().slice(-200) || 'unknown reason'}`);
+      if (r.code !== 0) throw new Error(`The server would not save the key: ${r.out.trim().slice(-200) || 'unknown reason'}`);
       const node = r.out.trim().split('\n').pop().trim();
       // prove the key works before relying on it
       const check = await sshExec({ host, port: p, privateKey: pair.private, hostHash }, 'id -u', { timeout: 20000 });
@@ -219,8 +220,8 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     },
     async disableShell(id) {
       guard();
-      const i = list.findIndex((x) => x.id === id && x.kind === 'pve');
-      if (i < 0) throw new Error('That Proxmox server no longer exists.');
+      const i = list.findIndex((x) => x.id === id && (x.kind === 'pve' || x.kind === 'pbs'));
+      if (i < 0) throw new Error('That server no longer exists.');
       const s = list[i];
       if (s.ssh && s.ssh.key) {
         // take the key off the host too, if it can still be reached

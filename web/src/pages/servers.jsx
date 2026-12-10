@@ -171,7 +171,7 @@ function ShellSetup({ server, why, close }) {
         <div className="field">
           <label>Root password of {server.name}</label>
           <input type="password" value={pw} autoFocus autoComplete="new-password" onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pw && !busy) go(); }} style={{ width: '100%' }} />
-          <div className="help">It needs SSH switched on for root on that server, which is how Proxmox is installed.</div>
+          <div className="help">It needs SSH switched on for root on that server, which is how Proxmox and Proxmox Backup Server are installed from their own installer. One set up by hand in a container may refuse root passwords over SSH until that is allowed.</div>
         </div>
         {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
         <p className="muted small" style={{ marginTop: 12 }}>The key is root on that server and is kept in Tandem's data folder next to its API token. Remove it any time from the Servers page.</p>
@@ -243,12 +243,12 @@ export function Servers({ add }) {
           rowKey={(s) => s.id}
           empty="No servers yet"
           emptyHint="Use the buttons above to add your first one."
-          onContext={(s, e) => ui.menu(e, [{ label: 'Change', disabled: locked, onClick: () => open(s.kind, s) }, s.kind === 'pve' && (s.shell ? { label: 'Remove shell access', disabled: locked, onClick: () => shellOff(s) } : { label: 'Set up shell access', disabled: locked, onClick: () => shellOn(s) }), '-', { label: 'Remove', danger: true, disabled: locked, onClick: () => remove(s) }])}
+          onContext={(s, e) => ui.menu(e, [{ label: 'Change', disabled: locked, onClick: () => open(s.kind, s) }, s.kind !== 'tn' && (s.shell ? { label: 'Remove shell access', disabled: locked, onClick: () => shellOff(s) } : { label: 'Set up shell access', disabled: locked, onClick: () => shellOn(s) }), '-', { label: 'Remove', danger: true, disabled: locked, onClick: () => remove(s) }])}
           cols={[
             { key: 'name', head: 'Name', cls: 'name', cell: (s) => (<>{s.name}{s.docker && <span className="sub">Tandem runs here (Docker apps shown)</span>}{s.kind === 'tn' && s.configCopies && <span className="sub" style={s.configCopyProblem ? { color: 'var(--bad)' } : undefined}>{s.configCopyProblem ? `Configuration copy failed: ${s.configCopyProblem}` : s.configCopy ? `Configuration copied ${s.configCopy.file.replace('.tar', '')} (${s.configCopy.count} kept)` : 'First configuration copy is on its way'}</span>}</>) },
             { key: 'kind', head: 'Kind', sort: (s) => s.kind, cell: (s) => <span className={`tag kind-${s.kind}`}>{KIND[s.kind]}</span> },
             { key: 'url', head: 'Address', cls: 'mono' },
-            { key: 'shell', head: 'Shell access', sort: (s) => (s.shell ? 1 : 0), cell: (s) => (s.kind === 'pbs' ? <span className="muted">Not needed</span> : s.kind !== 'pve' ? <span className="muted">Uses its API key</span> : s.shell ? <Status tone="good">Ready</Status> : <Btn sm disabled={locked} onClick={() => shellOn(s)}>Set up</Btn>) },
+            { key: 'shell', head: 'Shell access', sort: (s) => (s.shell ? 1 : 0), cell: (s) => (s.kind === 'tn' ? <span className="muted">Uses its API key</span> : s.shell ? <Status tone="good">Ready</Status> : <Btn sm disabled={locked} onClick={() => shellOn(s)}>Set up</Btn>) },
             { key: 'state', head: 'Status', sort: (s) => (s.problem ? 0 : 1), cell: (s) => (s.problem ? <Status tone="bad"><span style={{ whiteSpace: 'normal' }}>{s.problem}</span></Status> : <Status tone="good">Set up</Status>) },
             {
               key: 'act', head: '', right: true,

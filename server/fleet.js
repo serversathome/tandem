@@ -154,12 +154,14 @@ export function makeFleet({ servers, dataDir, demo }) {
   // API for this. Existing configuration files are kept and nothing is asked. A restart is
   // only done when asked for and a newer kernel is waiting.
   async function onePve(s) {
-    const hit = servers.pick('pve', s.id);
+    const pbs = s.kind === 'pbs'; // a backup server is updated the same way, and never needs the restart
+    const hit = servers.pick(pbs ? 'pbs' : 'pve', s.id);
     if (!hit || !hit.client) throw fatal('Tandem is not connected to it.');
     if (s.state === 'updating' || s.state === 'rebooting') throw fatal('Tandem restarted while this server was being updated. Check it under Host & updates.');
     const ssh = servers.sshTarget(s.id);
     if (!ssh) return set(s, { state: 'skipped', detail: 'Skipped: shell access is not set up for it (Servers page).' });
-    const version = async () => (await hit.client.request('GET', '/version')).version;
+    // the backup server restarts its own web service while it is upgraded: give it a moment
+    const version = async () => { for (let k = 0; ; k += 1) { try { const v = await hit.client.request('GET', '/version'); return pbs && v.release ? `${v.version}.${v.release}` : v.version; } catch (e) { if (k >= 12) throw e; await sleep(5000); } } };
     set(s, { state: 'checking', detail: 'Looking at what is waiting', from: await version() });
     set(s, { state: 'updating', detail: 'Refreshing the package list' });
     log(s, 'apt dist-upgrade');
@@ -174,7 +176,7 @@ export function makeFleet({ servers, dataDir, demo }) {
     const count = (/(\d+) upgraded, (\d+) newly installed/.exec(r.out) || [])[0] || 'nothing to upgrade';
     const k = /TANDEM_KERNEL=(\S+) (\S+)/.exec(r.out);
     const newKernel = k && k[1] !== k[2] ? k[2] : null;
-    if (newKernel && run.reboot) {
+    if (newKernel && run.reboot && !pbs) {
       const before = (await hit.client.request('GET', `/nodes/${ssh.node}/status`).catch(() => ({}))).uptime || 0;
       set(s, { state: 'rebooting', detail: `Restarting to use kernel ${newKernel}` });
       await sshExec(ssh, 'systemctl reboot', { timeout: 20000 }).catch(() => {});
@@ -187,7 +189,7 @@ export function makeFleet({ servers, dataDir, demo }) {
       }
     }
     const now = await version();
-    set(s, { state: 'done', to: now, detail: `${count}. Now on ${now}.${newKernel && !run.reboot ? ` Restart it to use the new kernel ${newKernel}.` : ''}` });
+    set(s, { state: 'done', to: now, detail: `${count}. Now on ${now}.${newKernel && !run.reboot && !pbs ? ` Restart it to use the new kernel ${newKernel}.` : ''}` });
     log(s, `done: ${count}`);
   }
 
@@ -198,7 +200,7 @@ export function makeFleet({ servers, dataDir, demo }) {
       for (const s of run.steps) {
         if (['done', 'skipped', 'failed'].includes(s.state)) continue;
         try {
-          await (s.kind === 'pve' ? onePve(s) : one(s));
+          await (s.kind === 'pve' || s.kind === 'pbs' ? onePve(s) : one(s));
         } catch (e) {
           set(s, { state: 'failed', detail: e.message || 'Something went wrong' });
           log(s, `failed: ${e.message}`);
@@ -242,7 +244,7 @@ export function makeFleet({ servers, dataDir, demo }) {
     start({ servers: picked, shutdown, reboot }) {
       if (run && run.status === 'running') throw new Error('An update run is already going.');
       const list = (Array.isArray(picked) ? picked : []).map((p) => {
-        const hit = servers.pick('tn', String(p.id || '')) || servers.pick('pve', String(p.id || ''));
+        const hit = servers.pick('tn', String(p.id || '')) || servers.pick('pve', String(p.id || '')) || servers.pick('pbs', String(p.id || ''));
         if (!hit || !p.id) throw new Error('One of those servers is not connected.');
         const g = (Array.isArray(p.guests) ? p.guests : []).filter((x) => x && /^\d+$/.test(String(x.vmid)) && ['qemu', 'lxc'].includes(x.type) && /^[A-Za-z0-9-]+$/.test(String(x.node || '')) && x.server);
         return { id: hit.spec.id, name: hit.spec.name, kind: hit.spec.kind, local: servers.dockerVia(hit.spec.id) === 'socket', state: 'waiting', detail: '', from: p.from || null, to: p.to || null, guests: g.map((x) => ({ server: String(x.server), node: x.node, type: x.type, vmid: Number(x.vmid), name: String(x.name || x.vmid).slice(0, 80) })) };

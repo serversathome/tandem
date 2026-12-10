@@ -114,6 +114,8 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   - *Jobs*: prune, clean-up (garbage collection) and verification with plain-language schedules
     and retention; run one now, change it, or add a missing one.
   - *Activity*: what the backup server has been doing, with logs.
+- **Backup servers are part of Update all**: Health & updates lists their waiting packages,
+  and with shell access set up (the root password once, as for Proxmox) Tandem installs them.
 - **Get single files back from a backup**: on a machine's Backups tab, open a backup that is
   stored on a Proxmox Backup Server, go through its folders and download a file, or a folder
   as a zip, without restoring the whole machine.
@@ -204,7 +206,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.25.0` | Exactly that release. Never changes |
+| `0.26.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
