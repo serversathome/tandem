@@ -1798,3 +1798,8 @@ button.tag.update-tag:hover, button.tag.update-tag:focus-visible { background: v
 @media (max-width: 640px) { .plan-row { grid-template-columns: auto minmax(0, 1fr); } .plan-side { grid-column: 2; justify-content: flex-start; } }
 
 .server-filter { padding: 7px 10px; border-radius: 10px; border: 1px solid var(--glass-border); background: var(--glass-soft); color: var(--ink); font: inherit; font-size: 13.5px; }
+
+/* an address stays on one line; a long column title may take two instead */
+table.t td.nowrap { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+table.t th.wrap, table.t th.wrap .th-sort { white-space: normal; text-align: left; }
+table.t th.wrap { min-width: 92px; }

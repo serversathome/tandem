@@ -38,9 +38,9 @@ const TN_NAV = [
   ['/tn/system', 'System & updates', 'system'],
 ];
 // Pages that can show every server of their kind together.
-const COMBINED = ['/pve/guests', '/pve/storage', '/pve/backups', '/pve/tasks', '/tn/storage', '/tn/datasets', '/tn/files', '/tn/shares', '/tn/protection', '/tn/apps', '/tn/docker', '/tn/machines', '/tn/alerts'];
+const COMBINED = ['/pve/guests', '/pve/storage', '/pve/backups', '/pve/tasks', '/tn/storage', '/tn/datasets', '/tn/files', '/tn/shares', '/tn/protection', '/tn/apps', '/tn/docker', '/tn/machines', '/tn/cron', '/tn/alerts'];
 // Sidebar pages that work on one server at a time. With "All servers" chosen they first ask which one.
-const ONE_SERVER = ['/pve/node', '/tn/cron', '/tn/network', '/tn/services', '/tn/system'];
+const ONE_SERVER = ['/pve/node', '/tn/network', '/tn/services', '/tn/system'];
 const navOn = (href, route) => {
   const base = href.replace(/s$/, '');
   return route === href || route.startsWith(href + '/') || (href !== '/' && route.startsWith(base + '/')) || (href === '/tn/datasets' && route.startsWith('/tn/snapshots'));
@@ -67,7 +67,7 @@ function resolve(route, allPve, allTn) {
     if (b === 'snapshots') return <T.Snapshots dataset={rest.join('/')} />;
     if (b === 'files') return allTn && !rest.length ? <Stacked kind="tn" title="Files" lede="Start browsing on any TrueNAS. Opening a folder continues on that server." render={() => <T.Files path="" />} /> : <T.Files path={rest.join('/')} />;
     if (b === 'machines') return allTn ? <Stacked kind="tn" title="Virtual machines & containers" lede="The machines every TrueNAS runs." render={() => <T.Machines />} /> : <T.Machines />;
-    if (b === 'cron') return <Cron />;
+    if (b === 'cron') return allTn ? <Stacked kind="tn" title="Scheduled tasks" lede="The commands and scripts every TrueNAS runs by itself." render={() => <Cron />} /> : <Cron />;
     if (b === 'network') return <Network />;
     if (b === 'shares') return allTn ? <Stacked kind="tn" title="Shares" lede="Every folder shared from every TrueNAS." render={() => <T.Shares />} /> : <T.Shares />;
     if (b === 'protection') return allTn ? <Stacked kind="tn" title="Data protection" lede="Snapshots, replication, cloud sync and error checks on every TrueNAS." render={() => <T.Protection />} /> : <T.Protection />;

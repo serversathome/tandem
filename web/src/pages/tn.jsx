@@ -2008,8 +2008,8 @@ export function Machines() {
             { key: 'state', head: 'Status', cell: (r) => <Status tone={r.running ? 'good' : r.state === 'STOPPED' ? 'off' : 'warn'}>{r.running ? 'Running' : r.state === 'STOPPED' ? 'Stopped' : String(r.state || '').charAt(0) + String(r.state || '').slice(1).toLowerCase()}</Status> },
             { key: 'cpu', head: 'Processor', cls: 'num', cell: (r) => (r.cpus ? `${r.cpus} core${String(r.cpus) === '1' ? '' : 's'}` : <span className="muted" title="No limit set: it can use all of them">all</span>) },
             { key: 'mem', head: 'Memory', cls: 'num', sort: (r) => r.mem || null, cell: (r) => (r.mem ? bytes(r.mem) : <span className="muted" title="No limit set">no limit</span>) },
-            { key: 'addr', head: 'Address', cls: 'mono', cell: (r) => r.addr || <span className="muted">-</span> },
-            { key: 'auto', head: 'Starts with TrueNAS', cell: (r) => (r.autostart ? 'Yes' : 'No') },
+            { key: 'addr', head: 'Address', cls: 'mono nowrap', cell: (r) => r.addr || <span className="muted">-</span> },
+            { key: 'auto', head: 'Starts with TrueNAS', wrapHead: true, cell: (r) => (r.autostart ? 'Yes' : 'No') },
             {
               key: 'act', head: '', right: true,
               cell: (r) => (
