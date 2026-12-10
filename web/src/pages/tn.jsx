@@ -2310,7 +2310,7 @@ export function System() {
           {updJob ? (
             <div className="panel">
               <div className="panel-title">Installing the update</div>
-              <Meter label={(updJob.progress && updJob.progress.description) || 'Working'} value={(updJob.progress && updJob.progress.percent) || 0} />
+              <Meter progress label={(updJob.progress && updJob.progress.description) || 'Working'} value={(updJob.progress && updJob.progress.percent) || 0} />
               <p className="muted small" style={{ marginTop: 10 }}>Leave this running. TrueNAS restarts by itself when it is done, and this page reconnects a few minutes later.</p>
             </div>
           ) : upd.data == null ? (

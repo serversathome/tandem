@@ -206,7 +206,7 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
         ) : phase === 'running' ? (
           <>
             <p>{backup ? 'The schedule is saved. Running the first backup to' : 'Copying to'} <b>{target}</b> on {dest.name}. {backup ? 'You can close this window; it carries on.' : move ? 'Keep this window open: the original is only removed once the copy has been checked. If you close it, the copy still finishes and the original stays.' : `You can close this window; the copy carries on, and shows under System, Recent jobs on ${run.runOn === from.id ? from.name : dest.name}.`}</p>
-            <Meter label={(job && job.progress && job.progress.description) || 'Starting'} value={pct} text={`${Math.round(pct)}%`} />
+            <Meter progress label={(job && job.progress && job.progress.description) || 'Starting'} value={pct} text={`${Math.round(pct)}%`} />
           </>
         ) : phase === 'removing' ? (
           <p>The copy has arrived. Checking it on {dest.name}, then removing the original from {from.name}…</p>
@@ -523,7 +523,7 @@ export function CopyFolder({ path, from, others, close }) {
         ) : phase === 'running' ? (
           <>
             <p>Copying to <b>{target}</b> on {dest.name}. Keep this window open until it finishes.</p>
-            <Meter label={(job && job.progress && job.progress.description) || 'Copying'} value={pct} text={pct ? `${Math.round(pct)}%` : ''} />
+            <Meter progress label={(job && job.progress && job.progress.description) || 'Copying'} value={pct} text={pct ? `${Math.round(pct)}%` : ''} />
           </>
         ) : phase === 'done' ? (
           <>

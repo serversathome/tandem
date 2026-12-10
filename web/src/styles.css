@@ -1840,3 +1840,6 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 .form-step .field.check { margin-top: 12px; }
 .form-step .wiz-grid .field:nth-child(-n+2) { margin-top: 0; }
 .form-note { margin: 16px 0 0; }
+
+/* a job's progress bar: one calm color all the way to 100% */
+.meter.progress .meter-bar i, .pve-scope .meter.progress .meter-bar i, .tn-scope .meter.progress .meter-bar i { background: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); }

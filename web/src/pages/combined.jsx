@@ -57,7 +57,7 @@ export function AllGuests() {
       danger: verb !== 'start',
     });
     if (!ok) return;
-    const res = await Promise.allSettled(todo.map((g) => pveOf(g.server.id).post(`/nodes/${g.node}/${g.type}/${g.vmid}/status/${verb}`)));
+    const res = await Promise.allSettled(todo.map((g) => pveOf(g.server.id).post(`/nodes/${g.node}/${g.type}/${g.vmid}/status/${verb}`, verb === 'shutdown' ? { timeout: 300 } : undefined)));
     const failed = res.filter((r) => r.status === 'rejected').length;
     ui.toast(failed ? `${todo.length - failed} of ${todo.length} ${verb === 'start' ? 'starting' : 'shutting down'}; ${failed} refused.` : `${todo.length} machine${todo.length === 1 ? '' : 's'} ${verb === 'start' ? 'starting' : 'shutting down'}.`, failed ? 'bad' : 'good');
     setPicked(new Set());
@@ -70,7 +70,8 @@ export function AllGuests() {
       const ok = await ui.confirm({ title: `Force stop ${name} on ${g.server.name}?`, body: 'This is like pulling the power cord. Anything not saved inside it is lost. Use Shut down when you can.', action: 'Force stop', danger: true });
       if (!ok) return;
     }
-    await ui.act(() => pveOf(g.server.id).post(`/nodes/${g.node}/${g.type}/${g.vmid}/status/${verb}`), `${name} on ${g.server.name}: ${done}`);
+    // shutdown and restart get five minutes: TrueNAS, Windows and the like need more than Proxmox's default one
+    await ui.act(() => pveOf(g.server.id).post(`/nodes/${g.node}/${g.type}/${g.vmid}/status/${verb}`, verb === 'shutdown' || verb === 'reboot' ? { timeout: 300 } : undefined).catch((e) => { throw new Error(/can't lock file/.test(String(e.message)) ? `Proxmox is still busy with an earlier action on ${name}. Wait for it to finish, then try again.` : e.message); }), `${name} on ${g.server.name}: ${done}`);
     setTimeout(st.reload, 2500);
     setTimeout(st.reload, 8000);
   };

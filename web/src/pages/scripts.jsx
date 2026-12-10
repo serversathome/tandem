@@ -188,7 +188,7 @@ export function Scripts() {
           {d.error && <div className="banner bad"><strong>Could not load the catalog:</strong> {d.error}. Tandem needs to reach github.com for this page.</div>}
           {d.loading && (
             <div className="panel" style={{ marginBottom: 14 }}>
-              <Meter label={`Reading the script list from GitHub and community-scripts.org (${d.done} of ${d.total || '…'})`} value={d.total ? (d.done / d.total) * 100 : 3} />
+              <Meter progress label={`Reading the script list from GitHub and community-scripts.org (${d.done} of ${d.total || '…'})`} value={d.total ? (d.done / d.total) * 100 : 3} />
             </div>
           )}
           <div className="toolbar">

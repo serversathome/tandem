@@ -1,6 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { StatusCtx } from '../ctx.js';
-import { pve } from '../api.js';
+import { pve, serverOf } from '../api.js';
 import { snap, useApi } from '../scope.jsx';
 import { MigrateGuest } from './transfer.jsx';
 import { askShell } from './servers.jsx';
@@ -48,6 +48,8 @@ export function KindBadge({ type, label = true }) {
 // Most Proxmox actions return a task id (UPID). Wait for it to finish and
 // turn a failed task into an error.
 // Wait for a Proxmox task to finish, on the server it was started on.
+const busyGuests = new Map(); // "server/type/vmid" -> what is being done to it
+
 export async function waitTaskWith(pve, node, upid, timeoutMs = 120000) {
   if (typeof upid !== 'string' || !upid.startsWith('UPID:')) return;
   const start = Date.now();
@@ -101,17 +103,35 @@ function powerActions(ui, g, reload) {
   const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const base = `/nodes/${g.node}/${g.type}/${g.vmid}/status`;
   const name = g.name || `${KIND_SHORT[g.type]} ${g.vmid}`;
-  const go = (verb, done, body) => async () => {
-    await ui.act(async () => {
-      const upid = await pve.post(`${base}/${verb}`, body);
-      await waitTask(g.node, upid);
-    }, `${name} ${done}`);
+  // One action at a time per machine. A second click while Proxmox is still shutting it
+  // down only produced a confusing "can't lock file" error from Proxmox.
+  const key = `${serverOf('pve')}/${g.type}/${g.vmid}`;
+  const go = (verb, done, body, doing) => async () => {
+    if (busyGuests.has(key)) return ui.toast(`Proxmox is still ${busyGuests.get(key)} ${name}. Give it a moment.`);
+    busyGuests.set(key, doing || 'working on');
+    if (doing) ui.toast(`${doing[0].toUpperCase()}${doing.slice(1)} ${name}. A machine can take a few minutes to shut down.`);
+    try {
+      await ui.act(async () => {
+        try {
+          const upid = await pve.post(`${base}/${verb}`, body);
+          await waitTask(g.node, upid, body && body.timeout ? (body.timeout + 90) * 1000 : undefined);
+        } catch (e) {
+          const m = String(e.message || e);
+          if (/can't lock file/.test(m)) throw new Error(`Proxmox is still busy with an earlier action on ${name}. Wait for it to finish, then try again.`);
+          if (/powerdown failed|got timeout/.test(m) && verb !== 'start') throw new Error(`${name} did not shut down within ${Math.round(((body && body.timeout) || 60) / 60)} minutes${verb === 'reboot' ? ', so it was not started again' : ''}. It may still be shutting down: look at its status, and start it yourself once it has stopped.`);
+          throw e;
+        }
+      }, `${name} ${done}`);
+    } finally {
+      busyGuests.delete(key);
+    }
     reload();
   };
   return {
     start: go('start', 'started'),
-    shutdown: go('shutdown', 'shut down'),
-    reboot: go('reboot', 'restarted'),
+    // TrueNAS, Windows and the like often need more than Proxmox's default minute to power off.
+    shutdown: go('shutdown', 'shut down', { timeout: 300 }, 'shutting down'),
+    reboot: go('reboot', 'restarted', { timeout: 300 }, 'restarting'),
     stop: async () => {
       const ok = await ui.confirm({
         title: `Force stop ${name}?`,
