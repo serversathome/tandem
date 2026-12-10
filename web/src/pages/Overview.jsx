@@ -5,11 +5,11 @@ import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct } from '../format.js';
 import { Loading, Meter, Page, Section, Status, Table } from '../ui.jsx';
 import { nasDependents, pendingRestart } from '../links.js';
-import { AreaChart, Ring, memLegend, memParts } from '../charts.jsx';
+import { AreaChart, Ring, memParts } from '../charts.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
 import { ALERT_TONE } from './tn.jsx';
-import { loadPbs, pbsTrouble, usageHistory } from './pbs.jsx';
+import { loadPbs, pbsTrouble, scheduleWords, usageHistory } from './pbs.jsx';
 
 function Attention({ items, allClear }) {
   if (!items.length) {
@@ -177,9 +177,16 @@ function TrueNASHost({ server, useDocker }) {
         </div>
         <div className="rings">
           <a className="plain jump" href="#/tn/system" title="Open the system page">{cpuPct != null ? <Ring label="Processor" size={112} value={cpuPct} sub={`${d.info.cores} threads`} /> : <Ring label="Load" size={112} value={pct(d.info.loadavg ? d.info.loadavg[0] : 0, d.info.cores)} text={d.info.loadavg ? d.info.loadavg[0].toFixed(2) : '-'} sub={`${d.info.cores} threads`} />}</a>
-          {mp && <a className="plain jump" href="#/tn/system" title="Open the system page"><Ring label="Memory" size={112} value={pct(mp.used, mp.total)} extra={pct(mp.cache, mp.total)} legend={memLegend(mp, bytes)} hint={`Memory: ${bytes(mp.used)} in use by apps and the system, ${bytes(mp.cache)} ZFS cache (given back when something needs it), ${bytes(mp.free)} free, ${bytes(mp.total)} in all`} /></a>}
+          {mp && <a className="plain jump" href="#/tn/system" title="Open the system page"><Ring label="Memory" size={112} value={pct(mp.used, mp.total)} extra={pct(mp.cache, mp.total)} sub={`${bytes(mp.used)} / ${bytes(mp.total)}`} hint={`Memory: ${bytes(mp.used)} in use by apps and the system, ${bytes(mp.cache)} ZFS cache (given back when something needs it), ${bytes(mp.free)} free, ${bytes(mp.total)} in all`} /></a>}
           <a className="plain jump" href="#/tn/storage" title="Open pools and disks"><Ring label="Storage" size={112} value={pct(poolUsed, poolTotal)} sub={`${bytes(poolUsed)} / ${bytes(poolTotal)}`} /></a>
         </div>
+        {mp && (
+          <div className="mem-row num" title="Memory in use by apps and the system, the ZFS cache (given back the moment something needs it), and what is free">
+            <span><i className={`mem-used ${pct(mp.used, mp.total) >= 92 ? 'bad' : pct(mp.used, mp.total) >= 80 ? 'warn' : pct(mp.used, mp.total) >= 60 ? 'mid' : 'low'}`} />{bytes(mp.used)} in use</span>
+            <span><i className="mem-cache" />{bytes(mp.cache)} ZFS cache</span>
+            <span><i className="mem-free" />{bytes(mp.free)} free</span>
+          </div>
+        )}
         <a className="plain jump block" href="#/tn/system" title="Open the system page for more graphs">
         <AreaChart title="Processor, live" times={d.hist.map((x) => x.t)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: d.hist.map((x) => x.cpu) }]} />
         <AreaChart title="Network, live" times={d.hist.map((x) => x.t)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: d.hist.map((x) => x.rx) }, { name: 'Out', color: 'var(--m-net-out)', values: d.hist.map((x) => x.tx) }]} />
@@ -266,6 +273,18 @@ function BackupHost({ server }) {
     ];
     const bad = trouble.some((t) => t.tone === 'bad');
     const hist = ok[0] ? usageHistory(ok[0]) : null;
+    // extra detail for the wide layout: the jobs, the newest backups, and the machines that have gone longest without one
+    const house = [
+      ...d.prune.map((j) => ({ key: `p${j.id}`, what: `Prune ${j.store}`, schedule: j.schedule, state: j['last-run-state'], end: j['last-run-endtime'] })),
+      ...ok.filter((x) => x.gc && x.gc.schedule).map((x) => ({ key: `g${x.store}`, what: `Clean-up ${x.store}`, schedule: x.gc.schedule, state: x.gc['last-run-state'], end: x.gc['last-run-endtime'] })),
+      ...d.verify.map((j) => ({ key: `v${j.id}`, what: `Verification ${j.store}`, schedule: j.schedule, state: j['last-run-state'], end: j['last-run-endtime'] })),
+      ...d.sync.map((j) => ({ key: `s${j.id}`, what: `Sync ${j.store}`, schedule: j.schedule, state: j['last-run-state'], end: j['last-run-endtime'] })),
+    ];
+    const allSnaps = ok.flatMap((x) => x.snaps);
+    const latest = [...allSnaps].sort((a, b) => b['backup-time'] - a['backup-time']).slice(0, 5);
+    const byMachine = new Map();
+    for (const b of allSnaps) { const k = `${b['backup-type']}/${b['backup-id']}`; const g = byMachine.get(k) || { key: k, t: 0, n: 0, name: k }; g.n += 1; if (b['backup-time'] >= g.t) { g.t = b['backup-time']; g.name = b.comment || k; } byMachine.set(k, g); }
+    const stale = [...byMachine.values()].sort((a, b) => a.t - b.t).slice(0, 5);
     body = (
       <>
         <div className="host-head">
@@ -281,11 +300,29 @@ function BackupHost({ server }) {
           <a className="plain jump" href="#/pbs/backups" title="See every machine's backups"><Ring label="Checked" metric="mem" better size={112} value={pct(good, snaps)} sub={`${good} of ${snaps} readable`} hint={`${good} of ${snaps} backups have been read back and are intact`} /></a>
           <a className="plain jump" href="#/pbs/overview" title="Open the backup server"><Ring label="Storage" size={112} value={pct(used, total)} sub={`${bytes(used)} / ${bytes(total)}`} /></a>
         </div>
-        {hist && hist.enough && (
-          <a className="plain jump block" href="#/pbs/overview" title="Open the backup server">
-            <AreaChart title={`Space used, last ${hist.days} days`} format={bytes} times={hist.times} series={[{ name: 'Used', color: 'var(--m-disk)', values: hist.values }]} />
-          </a>
-        )}
+        <a className="plain jump block" href="#/pbs/overview" title="Open the backup server">
+          {hist && hist.enough && <AreaChart title={`Space used, last ${hist.days} days`} format={bytes} times={hist.times} series={[{ name: 'Used', color: 'var(--m-disk)', values: hist.values }]} />}
+          <div className="u-only mini">
+            <div className="mini-title">Housekeeping</div>
+            <ul className="mini-list">
+              {house.map((j) => (<li key={j.key}><span className="mini-main">{j.what}<i>{scheduleWords(j.schedule)}</i></span><Status tone={!j.state ? 'off' : j.state === 'OK' ? 'good' : /abort|shutdown/i.test(String(j.state)) ? 'warn' : 'bad'}>{!j.state ? 'Not run yet' : j.state === 'OK' ? `Went fine ${ago(j.end)}` : /abort|shutdown/i.test(String(j.state)) ? `Cut short ${ago(j.end)}` : `Failed ${ago(j.end)}`}</Status></li>))}
+              {house.length === 0 && <li><span className="muted">No prune, clean-up or verification is scheduled.</span></li>}
+            </ul>
+          </div>
+          <div className="u-only mini">
+            <div className="mini-title">Latest backups</div>
+            <ul className="mini-list">
+              {latest.map((b) => (<li key={`${b['backup-type']}/${b['backup-id']}/${b['backup-time']}`}><span className="mini-main">{b.comment || `${b['backup-type']}/${b['backup-id']}`}<i>{ago(b['backup-time'])} · {bytes(b.size || 0)}</i></span><Status tone={!b.verification ? 'off' : b.verification.state === 'ok' ? 'good' : 'bad'}>{!b.verification ? 'Not checked yet' : b.verification.state === 'ok' ? 'Readable' : 'FAILED'}</Status></li>))}
+              {latest.length === 0 && <li><span className="muted">No backups yet.</span></li>}
+            </ul>
+          </div>
+          <div className="u-only mini">
+            <div className="mini-title">Machines whose newest backup is oldest</div>
+            <ul className="mini-list">
+              {stale.map((g) => (<li key={g.key}><span className="mini-main">{g.name}<i>{g.n} backup{g.n === 1 ? '' : 's'}</i></span><Status tone={Date.now() / 1000 - g.t > 7 * 86400 ? 'warn' : 'off'}>{ago(g.t)}</Status></li>))}
+            </ul>
+          </div>
+        </a>
         <div style={{ height: 14 }} />
         <div className="figures">
           <a className="figure" href="#/pbs/backups"><b>{snaps}</b><span>backup{snaps === 1 ? '' : 's'}</span></a>

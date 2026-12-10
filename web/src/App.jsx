@@ -128,7 +128,7 @@ function ThemePanel() {
   const applySkin = (s) => {
     setSkinState(s.id);
     setSkin(s.id);
-    applyPal(s.pal); // each theme starts with the colors that suit it; change them below
+    applyPal('health'); // every theme starts with colors by health level; change them below
   };
   const applyMode = (id) => {
     setMode(id);
@@ -388,11 +388,14 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
   const openTheme = () => ui.view({ title: 'Appearance', content: <ThemePanel /> });
   const groups = [
     hasPve && { prefix: '/pve', title: 'Proxmox', items: PVE_NAV },
+    status.servers.some((x) => x.kind === 'pbs') && { prefix: '/pbs', kind: 'pbs', title: 'Backup server', items: PBS_NAV },
     hasTn && { prefix: '/tn', title: 'TrueNAS', items: tnNav },
   ].filter(Boolean);
+  // the backup server's first page answers to /pbs as well
+  const navRoute = route === '/pbs' ? '/pbs/overview' : route;
   const hit = [...PVE_NAV, ...TN_NAV].find(([href]) => navOn(href, route));
   const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/fleet' ? 'Health & updates' : route.startsWith('/pbs') ? (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] === 'Overview' ? 'Backup server' : (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] : hit ? hit[1] : 'Tandem';
-  const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
+  const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/pbs') ? 'Backup server' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
   useEffect(() => {
     const m = document.querySelector('.main');
     if (m) m.scrollTop = 0;
@@ -410,7 +413,8 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
   };
   const hasBar = ['gnome', 'macos', 'terminal'].includes(skin);
   // UniFi layout: the icon rail picks the section, a second sidebar lists its pages by name.
-  const sideGroup = skin === 'unifi' ? groups.find((g) => g.items.some(([href]) => navOn(href, route))) : null;
+  const sideGroup = skin === 'unifi' ? groups.find((g) => g.items.some(([href]) => navOn(href, navRoute))) : null;
+  const sideKind = sideGroup ? sideGroup.kind || (sideGroup.prefix === '/pve' ? 'pve' : 'tn') : null;
 
   return (
       <div className="desk">
@@ -455,10 +459,10 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
           </aside>
           {sideGroup && (
             <aside className="u-side" aria-label={`${sideGroup.title} pages`}>
-              <div className="u-side-head">{sideGroup.title}<i>{subOf(sideGroup.prefix === '/pve' ? 'pve' : 'tn')}</i></div>
-              <ServerChips kind={sideGroup.prefix === '/pve' ? 'pve' : 'tn'} status={status} />
+              <div className="u-side-head">{sideGroup.title}<i>{subOf(sideKind)}</i></div>
+              <ServerChips kind={sideKind} status={status} />
               {sideGroup.items.map(([href, label, icon]) => (
-                <a key={href} href={`#${href}`} className={navOn(href, route) ? 'on' : ''}>
+                <a key={href} href={`#${href}`} className={navOn(href, navRoute) ? 'on' : ''}>
                   <Ico name={icon} size={16} />
                   <span>{label}</span>
                 </a>

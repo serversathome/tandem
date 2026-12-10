@@ -1874,3 +1874,23 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 .setup-steps ol.steps-roomy li { margin-bottom: 16px; }
 .setup-steps ol.steps-roomy li:last-child { margin-bottom: 2px; }
 .setup-steps ol.steps-roomy li > .btn { margin-top: 4px; }
+
+/* memory broken down under the rings of a TrueNAS card */
+.mem-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; font-size: 11.5px; color: var(--muted); margin: 8px 0 2px; }
+.mem-row span { white-space: nowrap; }
+.mem-row i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.mem-row i.mem-used { background: var(--m-mem); }
+:root[data-palette='health'] .mem-row i.mem-used.low { background: var(--lvl-low); }
+:root[data-palette='health'] .mem-row i.mem-used.mid { background: var(--lvl-mid); }
+.mem-row i.mem-used.warn { background: var(--warn); }
+.mem-row i.mem-used.bad { background: var(--bad); }
+.mem-row i.mem-cache { background: var(--m-cache); }
+.mem-row i.mem-free { background: var(--rule-strong); }
+/* small lists that fill the wide layout of a card */
+.mini-title { font-size: 12.5px; font-weight: 650; color: var(--muted); margin-bottom: 6px; }
+.mini-list { list-style: none; margin: 0; padding: 0; }
+.mini-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 12.5px; }
+.mini-list li:last-child { border-bottom: 0; }
+.mini-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-main i { font-style: normal; color: var(--muted); margin-left: 8px; font-size: 11.5px; }
+.mini-list .status { white-space: nowrap; font-size: 12px; }
