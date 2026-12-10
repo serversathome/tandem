@@ -72,54 +72,60 @@ function ServerForm({ kind, old, hasDocker, close }) {
       <div className="dlg-body">
         <h2>{old ? `Change ${old.name}` : `Add a ${KIND[kind]} server`}</h2>
         {!old && (
-          <div className="setup-steps">
-            <div className="panel-title">First, create a key on the server</div>
-            <ol>{STEPS[kind].map((s, i) => <li key={i}>{s}</li>)}</ol>
-          </div>
+          <section className="form-step">
+            <div className="form-step-head"><span className="form-step-n">1</span>Create a key on the server</div>
+            <ol className="steps-list">{STEPS[kind].map((s, i) => <li key={i}>{s}</li>)}</ol>
+          </section>
         )}
-        <div className="wiz-grid">
-          <F label="Address" help={kind === 'pve' ? 'What you type to open Proxmox, for example https://192.168.1.10:8006' : 'What you type to open TrueNAS. It must start with https, for example https://192.168.1.20'}>
-            <Txt value={v.url} onChange={set('url')} placeholder={kind === 'pve' ? 'https://192.168.1.10:8006' : 'https://192.168.1.20'} autoFocus={!old} />
-          </F>
-          <F label="Name" help="What Tandem calls this server. Leave empty to use its address.">
-            <Txt value={v.name} onChange={set('name')} placeholder={kind === 'pve' ? 'pve' : 'truenas'} />
-          </F>
-          {kind === 'pve' ? (
-            <>
-              <F label="Token ID" help={keep || 'Looks like root@pam!tandem'}>
-                <Txt value={v.tokenId} onChange={set('tokenId')} placeholder="root@pam!tandem" />
+        <section className="form-step">
+          <div className="form-step-head">{!old && <span className="form-step-n">2</span>}{old ? 'Connection' : 'Enter it here'}</div>
+          <div className="wiz-grid">
+            <F label="Address" help={kind === 'pve' ? 'For example https://192.168.1.10:8006' : 'Must start with https, for example https://192.168.1.20'}>
+              <Txt value={v.url} onChange={set('url')} placeholder={kind === 'pve' ? 'https://192.168.1.10:8006' : 'https://192.168.1.20'} autoFocus={!old} />
+            </F>
+            <F label="Name" help="What Tandem calls it. Empty uses the address.">
+              <Txt value={v.name} onChange={set('name')} placeholder={kind === 'pve' ? 'pve' : 'truenas'} />
+            </F>
+            {kind === 'pve' ? (
+              <>
+                <F label="Token ID" help={keep || 'Looks like root@pam!tandem'}>
+                  <Txt value={v.tokenId} onChange={set('tokenId')} placeholder="root@pam!tandem" />
+                </F>
+                <F label="Secret" help={keep || 'The long code Proxmox showed once'}>
+                  <input type="password" value={v.secret} autoComplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" onChange={(e) => set('secret')(e.target.value)} />
+                </F>
+              </>
+            ) : (
+              <>
+                <F label="API key" help={keep || 'The key TrueNAS showed once'}>
+                  <input type="password" value={v.apiKey} autoComplete="off" placeholder="1-xxxxxxxxxxxxxxxxxxxxxxxx" onChange={(e) => set('apiKey')(e.target.value)} />
+                </F>
+                <F label="User the key belongs to" help="For example truenas_admin or root">
+                  <Txt value={v.username} onChange={set('username')} placeholder="truenas_admin" />
+                </F>
+              </>
+            )}
+          </div>
+        </section>
+        <section className="form-step">
+          <div className="form-step-head">{!old && <span className="form-step-n">3</span>}Options</div>
+          {kind === 'pve' && !old && (
+            <div className="wiz-grid">
+              <F label="Root password (optional)" wide help="Lets Tandem open the host shell, run library scripts and install updates. It is used once to add Tandem's own key to the server, then forgotten. You can also do this later from the Servers page.">
+                <input type="password" value={v.rootPassword} autoComplete="new-password" placeholder="Used once, never saved" onChange={(e) => set('rootPassword')(e.target.value)} />
               </F>
-              <F label="Secret" help={keep || 'The long code Proxmox showed once'}>
-                <input type="password" value={v.secret} autoComplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" onChange={(e) => set('secret')(e.target.value)} />
-              </F>
-            </>
-          ) : (
-            <>
-              <F label="API key" help={keep || 'The key TrueNAS showed once'}>
-                <input type="password" value={v.apiKey} autoComplete="off" placeholder="1-xxxxxxxxxxxxxxxxxxxxxxxx" onChange={(e) => set('apiKey')(e.target.value)} />
-              </F>
-              <F label="User the key belongs to" help="For example truenas_admin or root. Needed from TrueNAS 28, harmless before.">
-                <Txt value={v.username} onChange={set('username')} placeholder="truenas_admin" />
-              </F>
-            </>
+            </div>
           )}
-        </div>
-        {kind === 'pve' && !old && (
-          <div className="setup-steps" style={{ marginTop: 6 }}>
-            <div className="panel-title">Optional: let Tandem open shells and install updates</div>
-            <p style={{ margin: '6px 0 10px' }}>Proxmox does not let an API token open a root shell or install updates. Type this server's <b>root password</b> once and Tandem adds its own key to the server, then forgets the password. After that the script library, the host shell and updates work without signing in. You can also do this later from the Servers page.</p>
-            <input type="password" value={v.rootPassword} autoComplete="new-password" placeholder="root password (optional, used once, never saved)" onChange={(e) => set('rootPassword')(e.target.value)} style={{ width: '100%' }} />
-          </div>
-        )}
-        {kind === 'tn' && hasDocker && (
-          <Chk checked={v.docker} onChange={set('docker')} label="Tandem is running on this TrueNAS" help="Shows every Docker container on it under Apps, through the Docker socket you mounted. Only one server can be this one." />
-        )}
-        {kind === 'tn' && (
-          <Chk checked={v.configCopies} onChange={set('configCopies')} label="Keep a daily copy of this server's configuration" help="If its boot disk dies, a fresh TrueNAS with this file uploaded is back to how it was. The newest 14 are kept in Tandem's data folder (config-copies). The file contains this server's secrets, so Tandem never offers it for download: collect it from the folder." />
-        )}
-        <Chk checked={v.verifyTls} onChange={set('verifyTls')} label="Check the server's certificate" help="Leave off unless the server has a certificate your network trusts. Most home servers use a self-signed one, which would be refused." />
-        {result && <div className={`banner ${result.ok ? 'good' : 'bad'}`} style={{ marginTop: 12 }}>{result.text}</div>}
-        <p className="muted small" style={{ marginTop: 12 }}>The key is stored on the machine running Tandem and is never sent back to a browser. Tandem has no login, so anyone who can open this page can use these servers: keep it on your home network.</p>
+          {kind === 'tn' && hasDocker && (
+            <Chk checked={v.docker} onChange={set('docker')} label="Tandem is running on this TrueNAS" help="Shows its Docker containers under Apps, through the Docker socket you mounted. Only one server can be this one." />
+          )}
+          {kind === 'tn' && (
+            <Chk checked={v.configCopies} onChange={set('configCopies')} label="Keep a daily copy of this server's configuration" help="Upload one to a fresh TrueNAS to get every setting back. The newest 14 are kept in Tandem's data folder, under config-copies. To download one made right now, use Download configuration on the server's System & updates page." />
+          )}
+          <Chk checked={v.verifyTls} onChange={set('verifyTls')} label="Check the server's certificate" help="Leave off for a self-signed certificate, which most home servers have." />
+        </section>
+        {result && <div className={`banner ${result.ok ? 'good' : 'bad'}`} style={{ marginTop: 14 }}>{result.text}</div>}
+        <p className="muted small form-note">Keys stay on the machine running Tandem and are never sent back to a browser. Tandem has no login, so keep it on your home network.</p>
       </div>
       <div className="dlg-foot">
         <button type="button" className="btn" onClick={() => close(null)}>Cancel</button>

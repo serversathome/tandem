@@ -2153,6 +2153,31 @@ export function System() {
   const h = hist.data || [];
   const ht = h.map((x) => x.t);
   const lastH = h[h.length - 1] || {};
+  // The settings file to restore this TrueNAS from. It is fetched now and saved by the browser.
+  const [savingConfig, setSavingConfig] = useState(false);
+  const saveConfig = async () => {
+    const ok = await ui.confirm({
+      title: `Download the configuration of ${i ? i.hostname : 'this TrueNAS'}?`,
+      body: 'You get one .tar file with every setting. Upload it to a freshly installed TrueNAS (System, General settings, Manage configuration) to get this server back as it is now. Your data is not in it.',
+      warning: 'The file contains this server\'s passwords and keys. Keep it somewhere private.',
+      action: 'Download',
+    });
+    if (!ok) return;
+    setSavingConfig(true);
+    try {
+      const r = await fetch(`/api/config?server=${encodeURIComponent(status.curTn.id)}`, { headers: { 'x-tandem': '1' } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not fetch the configuration');
+      const name = (/filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '') || [])[1] || 'truenas-config.tar';
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      ui.toast(`Saved as ${name}`);
+    } catch (e) {
+      ui.toast(e.message, 'bad');
+    }
+    setSavingConfig(false);
+  };
   const sysMem = lastH.memTotal && lastH.mem != null ? memParts(lastH.memTotal, lastH.memTotal - lastH.mem, lastH.arc) : null;
   const i = info.data;
   const newV = upd.data && upd.data.status && upd.data.status.new_version;
@@ -2250,7 +2275,7 @@ export function System() {
       eyebrow="TrueNAS"
       title="System & updates"
       lede="The TrueNAS machine itself."
-      actions={<>{status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `Shell: ${i ? i.hostname : 'TrueNAS'}`, content: <Term params={{ target: 'tn' }} /> })}>Open shell</Btn>}<Btn onClick={() => power('system.reboot', 'Restart')}>Restart</Btn><Btn kind="danger" onClick={() => power('system.shutdown', 'Shut down')}>Shut down</Btn></>}
+      actions={<>{status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `Shell: ${i ? i.hostname : 'TrueNAS'}`, content: <Term params={{ target: 'tn' }} /> })}>Open shell</Btn>}{!status.demo && !status.readOnly && status.curTn && <Btn onClick={saveConfig} disabled={savingConfig}>{savingConfig ? 'Fetching…' : 'Download configuration'}</Btn>}<Btn onClick={() => power('system.reboot', 'Restart')}>Restart</Btn><Btn kind="danger" onClick={() => power('system.shutdown', 'Shut down')}>Shut down</Btn></>}
     >
       <div className="panel-grid">
         <div className="panel wide">

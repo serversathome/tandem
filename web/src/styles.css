@@ -1828,3 +1828,15 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 .mem-legend span { white-space: nowrap; }
 .mem-legend i, .mem-legend svg { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
 .mem-legend i.mem-cache { background: var(--m-cache); }
+
+/* ---------- a form in numbered steps (adding a server) ---------- */
+.form-step { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--rule); }
+.dlg-body h2 + .form-step { margin-top: 6px; padding-top: 0; border-top: 0; }
+.form-step-head { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 650; margin-bottom: 10px; }
+.form-step-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 12.5px; font-weight: 700; color: var(--accent); border: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.steps-list { list-style: none; counter-reset: st; margin: 0; padding: 0; display: grid; gap: 9px; }
+.steps-list li { counter-increment: st; position: relative; padding-left: 34px; line-height: 1.5; }
+.steps-list li::before { content: counter(st) '.'; position: absolute; left: 10px; top: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.form-step .field.check { margin-top: 12px; }
+.form-step .wiz-grid .field:nth-child(-n+2) { margin-top: 0; }
+.form-note { margin: 16px 0 0; }

@@ -14,6 +14,8 @@ const settle = (list, fn) => Promise.all(list.map((s) => fn(s).then((data) => ({
 const Tag = ({ s }) => <span className={`tag kind-${s.kind}`}>{s.name}</span>;
 
 /* ---------- everything, at a glance: updates and what is not protected ---------- */
+const x_problem = (s) => s.problem || 'no answer';
+
 export function Fleet() {
   const status = useContext(StatusCtx);
   const hosts = status.servers.filter((x) => x.kind === 'pve' && !x.problem);
@@ -39,6 +41,40 @@ export function Fleet() {
     });
     return [...p, ...t];
   }, [], 120000);
+
+  // What is wrong right now, on any server: the things the Overview flags, in one list.
+  const trouble = useLive(async () => {
+    const out = [];
+    for (const s of status.servers.filter((x) => x.problem)) out.push({ s, tone: 'bad', text: `Tandem cannot reach it: ${String(x_problem(s)).slice(0, 140)}`, path: '/servers' });
+    const p = await settle(hosts, async (s) => {
+      const api = pveOf(s.id);
+      const [res, nodes, tasks] = await Promise.all([api.get('/cluster/resources'), api.get('/nodes'), api.get('/cluster/tasks').catch(() => [])]);
+      const list = [];
+      nodes.filter((n) => n.status !== 'online').forEach((n) => list.push({ tone: 'bad', text: `Host ${n.node} is offline`, path: '/pve/node' }));
+      const seen = new Set();
+      res.filter((r) => r.type === 'storage' && r.status !== 'available').forEach((x) => { if (seen.has(x.storage)) return; seen.add(x.storage); list.push({ tone: 'bad', text: `Storage ${x.storage} is unavailable${String(x.content || '').split(',').includes('backup') ? ', so backups to it cannot run' : ''}`, path: '/pve/storage' }); });
+      res.filter((r) => r.type === 'storage' && r.status === 'available' && r.maxdisk && r.disk / r.maxdisk >= 0.85).forEach((x) => { if (seen.has(x.storage)) return; seen.add(x.storage); list.push({ tone: 'warn', text: `Storage ${x.storage} is ${Math.round((x.disk / x.maxdisk) * 100)}% full`, path: '/pve/storage' }); });
+      const dayAgo = Date.now() / 1000 - 86400;
+      const failed = tasks.filter((t) => t.endtime && t.endtime > dayAgo && t.status && t.status !== 'OK' && !/^WARNINGS/.test(t.status));
+      const backups = failed.filter((t) => t.type === 'vzdump');
+      if (backups.length) list.push({ tone: 'bad', text: `${backups.length === 1 ? 'A backup job' : `${backups.length} backup jobs`} failed in the last 24 hours`, path: '/pve/tasks' });
+      const rest = failed.length - backups.length;
+      if (rest > 0) list.push({ tone: 'bad', text: `${rest} ${backups.length ? 'other ' : ''}task${rest === 1 ? '' : 's'} failed in the last 24 hours`, path: '/pve/tasks' });
+      return list;
+    });
+    const t = await settle(nas, async (s) => {
+      const tn = tnOf(s.id);
+      const [pools, alerts] = await Promise.all([tn('pool.query').catch(() => []), tn('alert.list').catch(() => [])]);
+      const list = [];
+      pools.filter((x) => !(x.status === 'ONLINE' && x.healthy)).forEach((x) => list.push({ tone: 'bad', text: `Pool ${x.name} is ${String(x.status).toLowerCase()}${x.status === 'ONLINE' ? ' but not healthy' : ''}`, path: '/tn/storage' }));
+      const serious = alerts.filter((a) => !a.dismissed && !/^(INFO|NOTICE)$/.test(String(a.level)));
+      serious.slice(0, 3).forEach((a) => list.push({ tone: /CRIT|ALERT|EMERG|ERROR/.test(String(a.level)) ? 'bad' : 'warn', text: String(a.formatted).split('\n')[0].slice(0, 160), path: '/tn/alerts' }));
+      if (serious.length > 3) list.push({ tone: 'warn', text: `and ${serious.length - 3} more warnings`, path: '/tn/alerts' });
+      return list;
+    });
+    for (const r of [...p, ...t]) for (const it of r.data || []) out.push({ s: r.s, ...it });
+    return out.sort((a, b) => (a.tone === 'bad' ? 0 : 1) - (b.tone === 'bad' ? 0 : 1));
+  }, [], 30000);
 
   // What has no safety net.
   const prot = useLive(async () => {
@@ -132,7 +168,7 @@ export function Fleet() {
   const bareSets = prot.data ? prot.data.sets.flatMap((x) => (x.data || []).filter((r) => !r.snaps || !r.copy).map((r) => ({ ...r, s: x.s }))) : [];
 
   return (
-    <Page title="Health & updates" lede="Every server in one list: what can be updated, what a restart would interrupt, and what has no backup.">
+    <Page title="Health & updates" lede="Every server in one place: what needs attention, what can be updated, what a restart would interrupt, and what has no backup.">
       {run && (
         <Section
           title={run.status === 'running' ? 'Updating your servers' : run.status === 'done' ? 'Update run finished' : 'Update run stopped'}
@@ -152,6 +188,23 @@ export function Fleet() {
           />
         </Section>
       )}
+      <Section title="Needs attention" hint="Problems on any server, most serious first. Click one to go to it.">
+        <Loading state={trouble}>
+          {trouble.data && trouble.data.length === 0 ? (
+            <ul className="list"><li><Status tone="good">Nothing needs you right now</Status></li></ul>
+          ) : (
+            <div className="table-wrap"><ul className="list attention-list">
+              {(trouble.data || []).map((it, k) => (
+                <li key={k} className="click" role="link" tabIndex={0} onClick={() => go(it.s, it.path)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(it.s, it.path); } }}>
+                  <span className="grow"><Status tone={it.tone}><span style={{ whiteSpace: 'normal' }}>{it.text}</span></Status></span>
+                  <Tag s={it.s} />
+                </li>
+              ))}
+            </ul></div>
+          )}
+        </Loading>
+      </Section>
+
       <Section title="Updates" hint="Choose a server to update it on its own page. Restart a TrueNAS only when the machines that keep their disks on it can pause." actions={<>{ready.length > 0 && !(run && run.status === 'running') && <Btn kind="primary" onClick={startAll}>Update all TrueNAS ({ready.length})</Btn>}{readyPve.length > 0 && !(run && run.status === 'running') && <Btn kind="primary" onClick={startPve}>Update all Proxmox ({readyPve.length})</Btn>}<Btn onClick={upd.reload}>Check again</Btn></>}>
         <Loading state={upd}>
           <Table

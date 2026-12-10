@@ -15,7 +15,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.22.0';
+const VERSION = '0.22.1';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -273,6 +273,26 @@ async function handleFileGet(req, res, q) {
     send(res, 502, e.message || 'Could not fetch that file');
   }
 }
+// A TrueNAS configuration file, fetched from the server right now and handed to the browser.
+// It holds that server's secrets, so the page has to ask with Tandem's own header (a plain
+// link from another site cannot), and it is off in read-only and demo mode.
+async function handleConfigGet(req, res, q) {
+  if (req.headers['x-tandem'] !== '1' || !sameOrigin(req)) return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  if (config.demo) return send(res, 403, { error: 'This is the demo: there is no real server to take a configuration from.' });
+  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  const hit = servers.pick('tn', q.get('server') || '');
+  if (!hit || !hit.client || !q.get('server')) return send(res, 404, { error: 'That TrueNAS is not connected.' });
+  try {
+    const buf = await hit.client.download('config.save', [{ secretseed: true }], 'tandem-config.tar');
+    const name = `${hit.spec.name.replace(/[^A-Za-z0-9._-]+/g, '-') || 'truenas'}-config-${new Date().toISOString().slice(0, 10)}.tar`;
+    audit(req, `truenas ${hit.spec.name}`, 'download configuration file', 'ok');
+    res.writeHead(200, { 'Content-Type': 'application/x-tar', 'Content-Disposition': `attachment; filename="${name}"`, 'Content-Length': buf.length, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+    res.end(buf);
+  } catch (e) {
+    audit(req, `truenas ${hit.spec.name}`, 'download configuration file', 'failed: ' + e.message);
+    send(res, 502, { error: e.message || 'Could not fetch the configuration' });
+  }
+}
 async function handleFilePut(req, res, q) {
   if (req.headers['x-tandem'] !== '1' || !sameOrigin(req)) return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
   if (!config.fileTransfer) return send(res, 403, { error: 'File upload is switched off (FILE_TRANSFER=false).' });
@@ -447,6 +467,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/servers' && req.method === 'POST') return handleServers(req, res);
   if (pathname === '/api/transfer' && req.method === 'POST') return handleTransfer(req, res);
   if (pathname === '/api/fleet' && req.method === 'POST') return handleFleet(req, res);
+  if (pathname === '/api/config' && req.method === 'GET') return handleConfigGet(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname === '/api/file' && req.method === 'GET') return handleFileGet(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname === '/api/file' && req.method === 'POST') return handleFilePut(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname.startsWith('/api/')) return send(res, 404, { error: 'Not found' });

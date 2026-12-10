@@ -106,6 +106,9 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   Tandem asks first: replace it, keep both, or skip. `FILE_TRANSFER=false` switches both off.
 - **Update the images of compose stacks**: Tandem runs the stack's own compose file on the
   server to pull newer images and recreate what changed.
+- **Health & updates lists what needs attention** on every server: storage that is unavailable,
+  failed backups and tasks, unhealthy pools and TrueNAS warnings.
+- **Download a TrueNAS configuration file** from its System & updates page.
 - **A search bar across the top** (Ctrl+K): machines, datasets, apps, shares and storage on
   every server, narrowed down as you type.
 - **Honest memory figures for TrueNAS**: what apps and the system really hold, the ZFS cache
@@ -188,7 +191,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.22.0` | Exactly that release. Never changes |
+| `0.22.1` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
