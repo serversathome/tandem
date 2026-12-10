@@ -2,8 +2,9 @@ import http from 'node:http';
 import https from 'node:https';
 
 // Thin client for the Proxmox VE REST API, authenticated with an API token
-// ("user@realm!tokenid=secret").
-export function makeProxmox({ url, token, verifyTls }) {
+// ("user@realm!tokenid=secret"). Proxmox Backup Server speaks the same dialect with a
+// different header, so it uses this too (auth and product say which).
+export function makeProxmox({ url, token, verifyTls, auth, product = 'Proxmox' }) {
   const base = new URL(url);
   const secure = base.protocol === 'https:';
   const lib = secure ? https : http;
@@ -21,7 +22,7 @@ export function makeProxmox({ url, token, verifyTls }) {
       } else {
         payload = JSON.stringify(body || {});
       }
-      const headers = { Authorization: 'PVEAPIToken=' + token, Accept: 'application/json' };
+      const headers = { Authorization: auth || 'PVEAPIToken=' + token, Accept: 'application/json' };
       if (payload != null) {
         headers['Content-Type'] = 'application/json';
         headers['Content-Length'] = Buffer.byteLength(payload);
@@ -46,19 +47,20 @@ export function makeProxmox({ url, token, verifyTls }) {
               json = JSON.parse(text);
             } catch {}
             if (res.statusCode >= 200 && res.statusCode < 300) return resolve(json ? json.data : null);
-            let msg = res.statusMessage || 'Proxmox request failed';
+            let msg = res.statusMessage || `${product} request failed`;
             if (json && json.errors) {
               msg += ': ' + Object.entries(json.errors).map(([k, v]) => `${k}: ${String(v).trim()}`).join('; ');
             }
-            if (res.statusCode === 401) msg = 'Proxmox rejected the API token (401). Check that the token was copied completely and has not expired.';
+            if (res.statusCode === 401) msg = `${product} rejected the API token (401). Check that the token was copied completely and has not expired.`;
+            if (res.statusCode === 403) msg = `${product} says this token may not see that (403). Give the token the permission described in Tandem's setup steps.`;
             const err = new Error(msg);
             err.status = res.statusCode;
             reject(err);
           });
         }
       );
-      req.on('timeout', () => req.destroy(new Error('Proxmox did not answer in time')));
-      req.on('error', (e) => reject(new Error('Cannot reach Proxmox: ' + e.message)));
+      req.on('timeout', () => req.destroy(new Error(`${product} did not answer in time`)));
+      req.on('error', (e) => reject(new Error(`Cannot reach ${product}: ` + e.message)));
       if (payload != null) req.write(payload);
       req.end();
     });

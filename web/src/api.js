@@ -33,6 +33,9 @@ export const pve = {
   del: (...a) => pveOf(current.pve).del(...a),
 };
 
+// Proxmox Backup Server REST API, read only (paths are relative to /api2/json).
+export const pbsOf = (server) => ({ get: (path, params) => call({ target: 'pbs', server, method: 'GET', path, body: params }) });
+
 // TrueNAS middleware method call, e.g. tn('pool.query').
 export const tnOf = (server) => (method, ...params) => call({ target: 'tn', server, method, params });
 export const tn = (method, ...params) => tnOf(current.tn)(method, ...params);

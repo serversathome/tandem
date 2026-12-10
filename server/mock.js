@@ -1,3 +1,4 @@
+import { makeMockPbs } from './mockpbs.js';
 // Demo mode: an in-memory fake Proxmox and TrueNAS, shaped like the real API
 // answers. Actions change this fake state only.
 
@@ -868,6 +869,7 @@ export function makeMock({ second = false } = {}) {
 
   const delay = (v) => new Promise((r) => setTimeout(() => r(v), 60 + Math.random() * 120));
   return {
+    pbs: second ? null : makeMockPbs(),
     pve: { request: async (method, path, body) => delay(pveRequest(method, path, body)) },
     docker: { readOps: new Set(['info', 'list', 'stats', 'inspect', 'logs']), ops: Object.fromEntries(Object.entries(dockerOps).map(([k, f]) => [k, async (a) => delay(f(a || {}))])) },
     tn: {

@@ -13,6 +13,7 @@ import { Servers } from './pages/servers.jsx';
 import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
 import { ServerScope } from './scope.jsx';
 import { Fleet, TopSearch } from './pages/fleet.jsx';
+import { BackupServers } from './pages/pbs.jsx';
 import { BottomChrome, Ico, Mark, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PVE_NAV = [
@@ -79,6 +80,7 @@ function resolve(route, allPve, allTn) {
   if (a === 'docker') return <DockerApps scope="" />;
   if (a === 'servers') return <Servers add={b === 'add' ? rest[0] : null} />;
   if (a === 'fleet') return <Fleet />;
+  if (a === 'pbs') return <BackupServers />;
   return (
     <div className="empty">
       <strong>Page not found</strong>
@@ -380,7 +382,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
     hasTn && { prefix: '/tn', title: 'TrueNAS', items: tnNav },
   ].filter(Boolean);
   const hit = [...PVE_NAV, ...TN_NAV].find(([href]) => navOn(href, route));
-  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/fleet' ? 'Health & updates' : hit ? hit[1] : 'Tandem';
+  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/fleet' ? 'Health & updates' : route === '/pbs' ? 'Backup server' : hit ? hit[1] : 'Tandem';
   const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
   useEffect(() => {
     const m = document.querySelector('.main');
@@ -420,6 +422,12 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <a href="#/fleet" className={route === '/fleet' ? 'on' : ''} title="Health & updates">
                   <span className="nav-ico"><Ico name="protection" /></span>
                   <span className="nav-lbl">Health & updates</span>
+                </a>
+              )}
+              {status.servers.some((x) => x.kind === 'pbs') && (
+                <a href="#/pbs" className={route === '/pbs' ? 'on' : ''} title="Backup server">
+                  <span className="nav-ico"><Ico name="backups" /></span>
+                  <span className="nav-lbl">Backup server</span>
                 </a>
               )}
               <a href="#/servers" className={route.startsWith('/servers') ? 'on' : ''} title="Servers">

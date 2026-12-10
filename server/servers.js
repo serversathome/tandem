@@ -11,29 +11,34 @@ import { newKeyPair, sshExec } from './ssh.js';
 // by Tandem. API keys never leave the server: the browser is only ever told a
 // server's id, name, kind and address.
 //
-// kind 'pve' = a Proxmox VE host or cluster · kind 'tn' = a TrueNAS
+// kind 'pve' = a Proxmox VE host or cluster · kind 'tn' = a TrueNAS · kind 'pbs' = a Proxmox Backup Server (read only)
 
 const clean = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 
 function validate(input, old) {
-  const kind = old ? old.kind : input.kind === 'pve' || input.kind === 'tn' ? input.kind : null;
-  if (!kind) throw new Error('Choose Proxmox or TrueNAS.');
+  const kind = old ? old.kind : ['pve', 'tn', 'pbs'].includes(input.kind) ? input.kind : null;
+  if (!kind) throw new Error('Choose Proxmox, TrueNAS or Proxmox Backup Server.');
   let url = clean(input.url != null ? input.url : old && old.url, 300).replace(/\/+$/, '');
   if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
   let u;
   try {
     u = new URL(url);
   } catch {
-    throw new Error('That address is not valid. It should look like https://192.168.1.10' + (kind === 'pve' ? ':8006' : ''));
+    throw new Error('That address is not valid. It should look like https://192.168.1.10' + (kind === 'pve' ? ':8006' : kind === 'pbs' ? ':8007' : ''));
   }
   if (kind === 'tn' && u.protocol !== 'https:') throw new Error('The TrueNAS address must start with https:// (TrueNAS revokes any API key it sees used over plain http).');
   if (kind === 'pve' && !u.port && u.protocol === 'https:') url = `${u.protocol}//${u.hostname}:8006`;
+  else if (kind === 'pbs' && !u.port && u.protocol === 'https:') url = `${u.protocol}//${u.hostname}:8007`;
   else url = `${u.protocol}//${u.host}`;
   const s = { kind, url, name: clean(input.name != null ? input.name : old && old.name, 60) || new URL(url).hostname, verifyTls: input.verifyTls != null ? !!input.verifyTls : !!(old && old.verifyTls) };
   if (kind === 'pve') {
     s.token = clean(input.token, 300) || (old && old.token) || '';
     if (old && old.ssh) s.ssh = old.ssh;
     if (!/^[^@\s]+@[^!\s]+![^=\s]+=\S+$/.test(s.token)) throw new Error('The Proxmox API token should look like root@pam!tandem=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (user, an exclamation mark, the token name, an equals sign, then the secret).');
+  } else if (kind === 'pbs') {
+    // PBS writes its tokens as user@realm!name:secret; people also paste the Proxmox VE form with "=".
+    s.token = (clean(input.token, 300) || (old && old.token) || '').replace(/^([^@\s]+@[^!\s]+![^=:\s]+)=/, '$1:');
+    if (!/^[^@\s]+@[^!\s]+![^:\s]+:\S+$/.test(s.token)) throw new Error('The backup server API token should look like root@pam!tandem:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (user, an exclamation mark, the token name, a colon, then the secret).');
   } else {
     s.apiKey = clean(input.apiKey, 300) || (old && old.apiKey) || '';
     if (!s.apiKey) throw new Error('Paste the TrueNAS API key.');
@@ -45,6 +50,7 @@ function validate(input, old) {
 }
 
 function build(s) {
+  if (s.kind === 'pbs') return makeProxmox({ url: s.url, auth: 'PBSAPIToken=' + s.token, verifyTls: s.verifyTls, product: 'The backup server' });
   return s.kind === 'pve' ? makeProxmox({ url: s.url, token: s.token, verifyTls: s.verifyTls }) : makeTrueNAS({ url: s.url, apiKey: s.apiKey, username: s.username, verifyTls: s.verifyTls });
 }
 
@@ -56,6 +62,11 @@ async function probe(s) {
       const v = await c.request('GET', '/version');
       const nodes = await c.request('GET', '/nodes').catch(() => []);
       return { version: v && v.version, detail: nodes.length > 1 ? `Cluster of ${nodes.length} nodes` : nodes[0] ? `Node ${nodes[0].node}` : '' };
+    }
+    if (s.kind === 'pbs') {
+      const v = await c.request('GET', '/version');
+      const stores = await c.request('GET', '/admin/datastore');
+      return { version: v && v.version, detail: `${stores.length} datastore${stores.length === 1 ? '' : 's'}` };
     }
     const i = await c.call('system.info');
     return { version: i && i.version, detail: i && i.hostname ? `Host name ${i.hostname}` : '' };
@@ -76,7 +87,9 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       { id: 'demo-pve2', kind: 'pve', name: 'pve2', url: 'https://pve2.demo:8006' },
       { id: 'demo-nas', kind: 'tn', name: 'truenas', url: 'https://nas.demo', docker: true },
       { id: 'demo-nas2', kind: 'tn', name: 'truenas-backup', url: 'https://nas2.demo' },
+      { id: 'demo-pbs', kind: 'pbs', name: 'pbs', url: 'https://pbs.demo:8007' },
     ];
+    clients.set('demo-pbs', { client: mock.pbs });
     clients.set('demo-pve', { client: mock.pve });
     clients.set('demo-nas', { client: mock.tn });
     clients.set('demo-pve2', { client: mock2.pve });
@@ -84,7 +97,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
   } else {
     try {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (Array.isArray(saved)) list = saved.filter((s) => s && s.id && (s.kind === 'pve' || s.kind === 'tn'));
+      if (Array.isArray(saved)) list = saved.filter((s) => s && s.id && ['pve', 'tn', 'pbs'].includes(s.kind));
     } catch (e) {
       if (e.code !== 'ENOENT') console.error(`Could not read ${file}: ${e.message}`);
     }

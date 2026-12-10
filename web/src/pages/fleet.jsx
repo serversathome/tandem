@@ -8,6 +8,7 @@ import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
 import { askShell } from './servers.jsx';
 import { editSnapSchedule } from './tn.jsx';
 import { CopyDataset } from './transfer.jsx';
+import { loadPbs, pbsTrouble } from './pbs.jsx';
 
 const INTERNAL = /(^|\/)(\.system|\.ix-virt|ix-apps|ix-applications)(\/|$)/;
 const settle = (list, fn) => Promise.all(list.map((s) => fn(s).then((data) => ({ s, data }), (e) => ({ s, error: e.message }))));
@@ -20,7 +21,7 @@ export function Fleet() {
   const status = useContext(StatusCtx);
   const hosts = status.servers.filter((x) => x.kind === 'pve' && !x.problem);
   const nas = status.servers.filter((x) => x.kind === 'tn' && !x.problem);
-  const go = (s, path) => { status.select(s.kind, s.id); window.location.hash = path; };
+  const go = (s, path) => { if (s.kind !== 'pbs') status.select(s.kind, s.id); window.location.hash = path; };
 
   // What each server could update to, and what would feel a restart.
   const upd = useLive(async () => {
@@ -72,7 +73,8 @@ export function Fleet() {
       if (serious.length > 3) list.push({ tone: 'warn', text: `and ${serious.length - 3} more warnings`, path: '/tn/alerts' });
       return list;
     });
-    for (const r of [...p, ...t]) for (const it of r.data || []) out.push({ s: r.s, ...it });
+    const b = await settle(status.servers.filter((x) => x.kind === 'pbs' && !x.problem), async (s) => pbsTrouble(await loadPbs(s.id)).map((x) => ({ ...x, path: '/pbs' })));
+    for (const r of [...p, ...t, ...b]) for (const it of r.data || []) out.push({ s: r.s, ...it });
     return out.sort((a, b) => (a.tone === 'bad' ? 0 : 1) - (b.tone === 'bad' ? 0 : 1));
   }, [], 30000);
 
@@ -413,7 +415,7 @@ export function TopSearch() {
             const res = await pveOf(s.id).get('/cluster/resources');
             res.filter((r) => r.type === 'qemu' || r.type === 'lxc').forEach((g) => out.push({ s, kind: g.type === 'qemu' ? 'Virtual machine' : 'Container', name: g.name || `ID ${g.vmid}`, sub: `ID ${g.vmid} · ${g.status}`, path: `/pve/guest/${g.node}/${g.type}/${g.vmid}` }));
             res.filter((r) => r.type === 'storage').forEach((x) => out.push({ s, kind: 'Storage', name: x.storage, sub: `on ${x.node}`, path: `/pve/storage/${x.node}/${x.storage}` }));
-          } else {
+          } else if (s.kind === 'tn') {
             const tn = tnOf(s.id);
             const [ds, apps, smb, nfs] = await Promise.all([tn('pool.dataset.query', [], { extra: { flat: true, properties: [] } }).catch(() => []), tn('app.query').catch(() => []), tn('sharing.smb.query').catch(() => []), tn('sharing.nfs.query').catch(() => [])]);
             ds.filter((d) => !INTERNAL.test(d.id)).forEach((d) => out.push({ s, kind: d.id.includes('/') ? 'Dataset' : 'Pool', name: d.id, sub: '', path: `/tn/snapshots/${d.id}` }));
@@ -444,7 +446,7 @@ export function TopSearch() {
     return items.filter((i) => { const hay = `${i.name} ${i.sub} ${i.kind} ${i.s.name}`.toLowerCase(); return words.every((w) => hay.includes(w)); }).slice(0, 30);
   }, [q, items]);
   useEffect(() => { setAt(0); }, [q]);
-  const go = (i) => { status.select(i.s.kind, i.s.id); window.location.hash = i.path; setOpen(false); setQ(''); if (box.current) box.current.blur(); };
+  const go = (i) => { if (i.s.kind !== 'pbs') status.select(i.s.kind, i.s.id); window.location.hash = i.path; setOpen(false); setQ(''); if (box.current) box.current.blur(); };
   const onKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setAt((k) => Math.min(k + 1, Math.max(0, hits.length - 1))); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((k) => Math.max(k - 1, 0)); }

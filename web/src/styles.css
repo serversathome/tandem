@@ -1850,3 +1850,7 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 @media (max-width: 1340px) { table.t th.hide-below-1340, table.t td.hide-below-1340 { display: none; } }
 @media (max-width: 1220px) { table.t th.hide-below-1220, table.t td.hide-below-1220 { display: none; } }
 @media (max-width: 1080px) { table.t td[class*='hide-below-'] { display: block; } }
+
+/* Proxmox Backup Server */
+.tag.kind-pbs { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.stacked-tag { margin: 0 0 12px; }

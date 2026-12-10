@@ -15,7 +15,7 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 
-const VERSION = '0.22.6';
+const VERSION = '0.23.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -144,6 +144,15 @@ async function handleCall(req, res) {
     return send(res, 400, { error: e.message });
   }
   try {
+    if (body.target === 'pbs') {
+      // Proxmox Backup Server: Tandem only reads from it.
+      const hit = servers.pick('pbs', body.server);
+      if (!hit || !hit.client || !body.server) return send(res, 503, { error: (hit && hit.problem) || 'That backup server is not connected. Add it under Servers.' });
+      const p = String(body.path || '');
+      if (String(body.method || 'GET').toUpperCase() !== 'GET') return send(res, 403, { error: 'Tandem only reads from a backup server.' });
+      if (!p.startsWith('/') || /[?#\s]/.test(p) || p.split('/').includes('..')) return send(res, 400, { error: 'Bad path' });
+      return send(res, 200, { data: await hit.client.request('GET', p, body.body && typeof body.body === 'object' ? body.body : undefined) });
+    }
     if (body.target === 'pve') {
       const hit = servers.pick('pve', body.server);
       if (!hit || !hit.client) return send(res, 503, { error: (hit && hit.problem) || 'That Proxmox server is not connected. Add it under Servers.' });
