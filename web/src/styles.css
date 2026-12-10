@@ -1894,3 +1894,10 @@ table.t th.c .th-sort { text-align: center; justify-content: center; }
 .mini-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-main i { font-style: normal; color: var(--muted); margin-left: 8px; font-size: 11.5px; }
 .mini-list .status { white-space: nowrap; font-size: 12px; }
+
+/* the version, for themes whose sidebar foot is hidden */
+.rail-ver { display: none; }
+:root[data-skin='unifi'] .rail-ver, :root[data-skin='xp'] .rail-ver, :root[data-skin='terminal'] .rail-ver { display: block; margin-top: auto; padding: 10px 2px 8px; text-align: center; font: 9.5px/1.2 var(--mono, monospace); color: var(--muted); opacity: 0.7; text-decoration: none; letter-spacing: 0; overflow-wrap: anywhere; }
+:root[data-skin='unifi'] .rail-ver:hover, :root[data-skin='xp'] .rail-ver:hover, :root[data-skin='terminal'] .rail-ver:hover { opacity: 1; }
+.rail-ver.new { color: var(--accent); opacity: 1; }
+:root[data-skin='xp'] .rail-ver, :root[data-skin='terminal'] .rail-ver { text-align: left; padding-left: 12px; font-size: 11px; }
