@@ -14,8 +14,9 @@ import { makeVersionCheck } from './version.js';
 import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
+import { makeNotify } from './notify.js';
 
-const VERSION = '0.29.4';
+const VERSION = '0.30.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -42,7 +43,10 @@ if (config.demo) {
 // Every Proxmox and TrueNAS that Tandem manages. Added in the web interface.
 const servers = makeServers({ dataDir: config.dataDir, demo: config.demo, mock, mock2: config.demo ? makeMock({ second: true }) : null, localDocker: docker });
 const transfer = makeTransfer({ servers, demo: config.demo });
-const fleet = makeFleet({ servers, dataDir: config.dataDir, demo: config.demo });
+// notifications (notify.js) hear when an update run ends
+let notify = null;
+const fleet = makeFleet({ servers, dataDir: config.dataDir, demo: config.demo, onEnd: (run) => notify && notify.updateRunEnded(run) });
+notify = makeNotify({ servers, dataDir: config.dataDir, demo: config.demo, versionCheck });
 
 // TrueNAS methods that only read. Used when READ_ONLY=true.
 const TN_READ = /(^tandem\.(?!smarttest))|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions|listdir|stat|getacl|attachments)$)|(_choices$)/;
@@ -402,6 +406,38 @@ async function handleFleet(req, res) {
   }
 }
 
+// Notifications through Apprise (see notify.js).
+async function handleNotify(req, res) {
+  if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
+    return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  }
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+  const what = String(body.action || 'status');
+  if (what === 'status') return send(res, 200, { data: notify.status() });
+  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  try {
+    let data;
+    if (what === 'add') data = await notify.add({ name: body.name, url: body.url });
+    else if (what === 'remove') data = notify.remove(String(body.id || ''));
+    else if (what === 'update') data = notify.update({ id: String(body.id || ''), name: body.name, on: body.on });
+    else if (what === 'events') data = notify.events(body.events || {});
+    else if (what === 'test') data = await notify.test(body.id ? String(body.id) : null);
+    else if (what === 'check') data = notify.checkNow();
+    else return send(res, 400, { error: 'Unknown action' });
+    // never the URL itself: it usually holds a token
+    if (what !== 'events' && what !== 'check') audit(req, 'notify', `${what} ${body.name || body.id || ''}`.trim(), 'ok');
+    return send(res, 200, { data });
+  } catch (e) {
+    if (what !== 'events') audit(req, 'notify', what, 'failed: ' + e.message);
+    return send(res, 422, { error: e.message || 'That did not work' });
+  }
+}
+
 // Copy things from one server to another (see transfer.js).
 async function handleTransfer(req, res) {
   if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
@@ -532,6 +568,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/servers' && req.method === 'POST') return handleServers(req, res);
   if (pathname === '/api/transfer' && req.method === 'POST') return handleTransfer(req, res);
   if (pathname === '/api/fleet' && req.method === 'POST') return handleFleet(req, res);
+  if (pathname === '/api/notify' && req.method === 'POST') return handleNotify(req, res);
   if (pathname === '/api/restore-file' && req.method === 'GET') return handleRestoreFile(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname === '/api/config' && req.method === 'GET') return handleConfigGet(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname === '/api/file' && req.method === 'GET') return handleFileGet(req, res, new URL(req.url, 'http://x').searchParams);

@@ -20,6 +20,8 @@ LABEL org.opencontainers.image.title="Tandem" \
       org.opencontainers.image.source="https://github.com/serversathome/tandem" \
       org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
+# Apprise sends the notifications (ntfy, Gotify, Discord, email and 100+ more). Alpine packages it.
+RUN apk add --no-cache apprise && apprise --version | head -1
 # The list of servers you add is kept here. Mount a volume on it.
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data

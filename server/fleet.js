@@ -16,7 +16,7 @@ import { sshExec } from './ssh.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fatal = (msg) => Object.assign(new Error(msg), { fatal: true });
 
-export function makeFleet({ servers, dataDir, demo }) {
+export function makeFleet({ servers, dataDir, demo, onEnd }) {
   const file = path.join(dataDir, 'update-run.json');
   let run = null;
   let working = false;
@@ -236,12 +236,14 @@ export function makeFleet({ servers, dataDir, demo }) {
           run.status = 'stopped';
           run.steps.filter((x) => x.state === 'waiting').forEach((x) => { x.detail = 'Not started, because an earlier server failed.'; });
           save();
+          if (onEnd) onEnd(run);
           return;
         }
       }
       run.status = 'done';
       run.finishedAt = Date.now();
       save();
+      if (onEnd) onEnd(run);
     } finally {
       working = false;
     }

@@ -132,6 +132,13 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
 - **Health & updates lists what needs attention** on every server: storage that is unavailable,
   failed backups and tasks, unhealthy pools and TrueNAS warnings.
 - **Download a TrueNAS configuration file** from its System & updates page.
+- **Notifications through Apprise**, built in: add an address for ntfy, Gotify, Discord,
+  Telegram, email, Pushover, Home Assistant or any of the 100+ services Apprise speaks to, and
+  tick what you want to hear about: a server that stops answering, a node offline or lost
+  quorum, storage unavailable or nearly full, a degraded pool, new TrueNAS alerts, failed
+  backups or verifications, a failing disk, finished update runs, waiting updates and new
+  Tandem releases. Tandem watches in the background with no browser open, sends each problem
+  once, and (if you want) once more when it clears.
 - **A search bar across the top** (Ctrl+K): machines, datasets, apps, shares, backups, scheduled tasks and storage on
   every server, narrowed down as you type.
 - **Honest memory figures for TrueNAS**: what apps and the system really hold, the ZFS cache
@@ -232,7 +239,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.29.4` | Exactly that release. Never changes |
+| `0.30.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update
@@ -288,6 +295,7 @@ on purpose.
 | `PORT` | Port inside the container (default 8080) |
 
 Servers, their keys and whether to check their certificates are set in the web interface under **Servers**, not here.
+Notifications are set up under **Notifications** in the web interface. Their addresses are kept in `notify.json` in the data folder (readable by the container only), and never shown again in full. `APPRISE_BIN` points Tandem at a different Apprise program if you build your own image.
 
 
 ## Security: read this
@@ -348,6 +356,9 @@ Everything is in the data folder (`./tandem-data` in the example):
 - `config-copies/`: a daily copy of each TrueNAS's configuration (newest 14), if you leave
   that option ticked for the server. These files contain that server's secrets. Tandem never
   serves them to a browser; collect them from the folder when you need one.
+- `notify.json`: your notification addresses, which usually hold a token or password, and
+  which notifications you ticked. `notify-state.json`: what has already been reported, and the
+  last 40 messages sent.
 
 Protect that folder like a password file.
 

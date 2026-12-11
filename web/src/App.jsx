@@ -10,6 +10,7 @@ import { DockerApps } from './pages/docker.jsx';
 import { Cron, Network } from './pages/tn2.jsx';
 import { Scripts } from './pages/scripts.jsx';
 import { Servers } from './pages/servers.jsx';
+import { Notifications } from './pages/notify.jsx';
 import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
 import { ServerScope } from './scope.jsx';
 import { Fleet, TopSearch } from './pages/fleet.jsx';
@@ -86,6 +87,7 @@ function resolve(route, allPve, allTn) {
   if (a === 'docker') return <DockerApps scope="" />;
   if (a === 'servers') return <Servers add={b === 'add' ? rest[0] : null} />;
   if (a === 'fleet') return <Fleet />;
+  if (a === 'notifications') return <Notifications />;
   if (a === 'pbs') return b === 'backups' ? <PbsBackups /> : b === 'jobs' ? <PbsJobs /> : b === 'tasks' ? <PbsTasks /> : <PbsOverview />;
   return (
     <div className="empty">
@@ -396,7 +398,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
   // the backup server's first page answers to /pbs as well
   const navRoute = route === '/pbs' ? '/pbs/overview' : route;
   const hit = [...PVE_NAV, ...TN_NAV].find(([href]) => navOn(href, route));
-  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/fleet' ? 'Health & updates' : route.startsWith('/pbs') ? (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] === 'Overview' ? 'Backup server' : (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] : hit ? hit[1] : 'Tandem';
+  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/notifications' ? 'Notifications' : route === '/fleet' ? 'Health & updates' : route.startsWith('/pbs') ? (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] === 'Overview' ? 'Backup server' : (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] : hit ? hit[1] : 'Tandem';
   const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/pbs') ? 'Backup server' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
   useEffect(() => {
     const m = document.querySelector('.main');
@@ -442,6 +444,10 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
               <a href="#/servers" className={route.startsWith('/servers') ? 'on' : ''} title="Servers">
                 <span className="nav-ico"><Ico name="node" /></span>
                 <span className="nav-lbl">Servers</span>
+              </a>
+              <a href="#/notifications" className={route === '/notifications' ? 'on' : ''} title="Notifications">
+                <span className="nav-ico"><Ico name="alerts" /></span>
+                <span className="nav-lbl">Notifications</span>
               </a>
             </nav>
             {hasPve && <NavGroup cls="pve" title="Proxmox" sub={subOf('pve')} items={PVE_NAV} route={route} status={status} all={status.allPve} />}
