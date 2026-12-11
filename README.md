@@ -419,6 +419,8 @@ hand-written CSS and hand-drawn SVG charts (no UI or chart library).
 | ![Backup server jobs](docs/screenshots/feat-pbs-jobs.png) | ![TrueNAS machines](docs/screenshots/feat-machines.png) |
 | **Search everything from the top bar** | **Move a machine to another node or server** |
 | ![Search bar](docs/screenshots/feat-search.png) | ![Move a machine](docs/screenshots/feat-move.png) |
+| **Notifications through Apprise** | |
+| ![Notifications](docs/screenshots/feat-notify.png) | |
 
 ### Several servers
 
