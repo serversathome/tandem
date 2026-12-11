@@ -16,7 +16,7 @@ import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 import { makeNotify } from './notify.js';
 
-const VERSION = '0.30.0';
+const VERSION = '0.30.1';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });

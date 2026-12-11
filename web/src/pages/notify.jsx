@@ -115,7 +115,7 @@ export function Notifications() {
                       <Txt value={name} onChange={setName} placeholder="Phone" />
                     </F>
                     <F label="Apprise URL" help={<>Where to send, written the Apprise way. <button type="button" className="linkish" onClick={() => setExamples((v) => !v)}>{examples ? 'Hide examples' : 'Show examples'}</button> or see <a href="https://github.com/caronc/apprise/wiki" target="_blank" rel="noreferrer noopener">every service Apprise supports</a>.</>}>
-                      <input type="password" value={url} placeholder="ntfys://ntfy.sh/my-topic" autoComplete="off" spellCheck={false} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && url.trim()) add(); }} />
+                      <input type="text" value={url} placeholder="ntfys://ntfy.sh/my-topic" autoComplete="off" spellCheck={false} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && url.trim()) add(); }} />
                     </F>
                   </div>
                   {examples && (
