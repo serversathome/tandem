@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fleetAction, pbsOf, pveOf, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
-import { ago } from '../format.js';
+import { ago, cloudFolders } from '../format.js';
 import { nasDependents, pendingRestart } from '../links.js';
 import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
 import { askShell } from './servers.jsx';
@@ -117,8 +117,11 @@ export function Fleet() {
       // a schedule on a dataset inside this one counts as partly covered, so only fully bare ones are listed
       const touched = (d, roots) => roots.some((r) => under(d, r.root, r.rec) || r.root.startsWith(d + '/'));
       const snapRoots = snaps.filter((t) => t.enabled).map((t) => ({ root: t.dataset, rec: t.recursive }));
-      const copyRoots = [...repl.filter((t) => t.enabled).flatMap((t) => t.source_datasets.map((d) => ({ root: d, rec: t.recursive !== false }))), ...cloud.filter((t) => t.enabled && t.direction === 'PUSH' && t.path).map((t) => ({ root: String(t.path).replace(/^\/mnt\//, ''), rec: true }))];
-      return ds.filter((d) => d.id.split('/').length === 2 && !INTERNAL.test(d.id)).map((d) => ({ id: d.id, snaps: touched(d.id, snapRoots), copy: touched(d.id, copyRoots) }));
+      const copyRoots = [...repl.filter((t) => t.enabled).flatMap((t) => t.source_datasets.map((d) => ({ root: d, rec: t.recursive !== false }))), ...cloud.filter((t) => t.enabled && t.direction === 'PUSH' && t.path).flatMap((t) => cloudFolders(t).map((f) => ({ root: f.replace(/^\/mnt\//, ''), rec: true })))];
+      // a dataset that replication writes into is itself the copy, not data that needs one
+      const targets = repl.map((t) => t.target_dataset).filter(Boolean);
+      const isCopy = (d) => targets.some((t) => under(d, t, true));
+      return ds.filter((d) => d.id.split('/').length === 2 && !INTERNAL.test(d.id) && !isCopy(d.id)).map((d) => ({ id: d.id, snaps: touched(d.id, snapRoots), copy: touched(d.id, copyRoots) }));
     });
     return { guests, sets };
   }, [], 300000);
@@ -277,7 +280,7 @@ export function Fleet() {
       )}
 
       {nas.length > 0 && (
-        <Section title="Datasets with no safety net" hint="Top-level datasets that have no snapshot schedule, or no copy leaving the server (replication or cloud sync). A snapshot protects against mistakes; only a copy elsewhere protects against losing the server." actions={<Pick kind="tn" />}>
+        <Section title="Datasets with no safety net" hint="Top-level datasets that have no snapshot schedule, or no copy leaving the server (replication or cloud sync). A snapshot protects against mistakes; only a copy elsewhere protects against losing the server. Datasets that replication copies into are the copies themselves, so they are not listed." actions={<Pick kind="tn" />}>
           <Loading state={prot}>
             <Table
               rows={bareSets.filter(mine)}

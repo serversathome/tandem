@@ -4,7 +4,7 @@ import { nasDependents } from '../links.js';
 import { tn } from '../api.js';
 import { snap, useApi } from '../scope.jsx';
 import { useLive } from '../hooks.js';
-import { ago, bytes, duration, pct, toDate, when } from '../format.js';
+import { ago, bytes, duration, pct, toDate, when, cloudFolders } from '../format.js';
 import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, Table, copyText, useUI } from '../ui.jsx';
 
 import { AreaChart, DriveBays, Ring, SERIES, StackBar, memLegend, memParts } from '../charts.jsx';
@@ -1803,7 +1803,7 @@ export function Protection() {
             empty="No cloud sync"
             emptyHint="Nothing is copied off-site by TrueNAS."
             cols={[
-              { key: 'desc', head: 'Name', cls: 'name', cell: (t) => (<>{t.description || `Task ${t.id}`}<span className="sub">{t.path}</span></>) },
+              { key: 'desc', head: 'Name', cls: 'name', cell: (t) => (<>{t.description || `Task ${t.id}`}<span className="sub" title={t.include && t.include.length ? `${t.path}, only: ${t.include.join(', ')}` : undefined}>{cloudFolders(t).join(', ')}</span></>) },
               { key: 'dir', head: 'Direction', cell: (t) => `${t.direction === 'PUSH' ? 'Upload to' : 'Download from'} ${(t.credentials && t.credentials.name) || 'cloud'}` },
               { key: 'schedule', head: 'When', cell: (t) => cronWords(t.schedule) },
               { key: 'state', head: 'Last run', cell: (t) => (<><JobState state={t.job && t.job.state} />{t.job && t.job.time_finished && <span className="sub">{ago(t.job.time_finished)}</span>}</>) },

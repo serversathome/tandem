@@ -53,3 +53,20 @@ export function ago(v) {
   if (s < 172800) return `${Math.round(s / 3600)} h ago`;
   return `${Math.round(s / 86400)} days ago`;
 }
+
+// The folders a TrueNAS cloud sync task really copies. A task can point at a whole pool
+// (/mnt/tank) and then limit itself with "include" patterns (/configs/**), so the path alone
+// overstates what is copied.
+export function cloudFolders(t) {
+  const base = String((t && t.path) || '').replace(/\/+$/, '');
+  const inc = Array.isArray(t && t.include) ? t.include.filter(Boolean) : [];
+  if (!inc.length) return [base];
+  const out = inc.map((p) => {
+    const s = String(p).startsWith('/') ? String(p) : `/${p}`;
+    const lit = s.split(/[*?[{]/)[0];
+    // up to the last whole folder before any wildcard
+    const dir = lit === s ? s.replace(/\/+$/, '') : lit.endsWith('/') ? lit.slice(0, -1) : lit.slice(0, lit.lastIndexOf('/'));
+    return `${base}${dir}`;
+  });
+  return [...new Set(out)];
+}
