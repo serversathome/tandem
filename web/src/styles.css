@@ -1950,9 +1950,7 @@ table.t .row-actions { flex-wrap: nowrap; }
 .disk-alerts li .linkish { font-weight: 600; }
 table.t td .sub.disk-why { display: block; max-width: 260px; margin-top: 3px; font-size: 12px; line-height: 1.35; white-space: normal; }
 
-/* an app's web page: a plain link, not a badge */
-.ports { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
-.port-link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); text-decoration: none; font-weight: 500; white-space: nowrap; }
-.port-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.port-link .port-num { color: var(--muted); font-family: var(--mono, monospace); font-size: 0.9em; font-weight: 400; }
-.port-link svg { flex: none; opacity: 0.8; }
+/* an app's web page: just its port, as a link */
+.ports { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; }
+.port-link { color: var(--accent); text-decoration: none; font-family: var(--mono, monospace); font-size: 13px; white-space: nowrap; }
+.port-link:hover, .port-link:focus-visible { text-decoration: underline; text-underline-offset: 3px; }

@@ -267,7 +267,7 @@ function StackCard({ title, plain, items, stats, reload, host, app, hasDocker, o
             cell: (c) => {
               const pub = [...new Set((c.Ports || []).filter((p) => p.PublicPort && p.Type === 'tcp').map((p) => p.PublicPort))].sort((a, b) => a - b).slice(0, 4);
               if (!pub.length) return <span className="muted">-</span>;
-              return (<span className="ports">{pub.map((p) => (<a key={p} className="port-link" href={`http://${host}:${p}`} target="_blank" rel="noreferrer noopener" title={`Open http://${host}:${p} in a new tab`} onClick={(e) => e.stopPropagation()}>Open<span className="port-num">:{p}</span><svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M4.5 2.5h5v5M9.5 2.5 3 9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></a>))}</span>);
+              return (<span className="ports">{pub.map((p) => (<a key={p} className="port-link" href={`http://${host}:${p}`} target="_blank" rel="noreferrer noopener" title={`Open http://${host}:${p} in a new tab`} onClick={(e) => e.stopPropagation()}>:{p}</a>))}</span>);
             },
           },
           {
