@@ -1,14 +1,14 @@
 import React, { useContext, useState } from 'react';
-import { pveOf, tnOf } from '../api.js';
+import { pveOf, setServer, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, bytes, duration, pct, toDate } from '../format.js';
 import { Btn, EmbedCtx, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
-import { ServerScope } from '../scope.jsx';
+import { ApiScope, ServerScope } from '../scope.jsx';
 import { MigrateGuest } from './transfer.jsx';
 import { Ring } from '../charts.jsx';
 import { KindBadge, guestTone, guestWord } from './pve.jsx';
-import { ALERT_TONE, POOL_WORD, poolTone, scrubLine, smartVerdict } from './tn.jsx';
+import { ALERT_TONE, POOL_WORD, poolTone, scrubLine, smartVerdict, SmartDetails } from './tn.jsx';
 
 // "All servers" pages: one list across every server of a kind, so nobody has
 // to click through each server to see the whole picture. Opening anything
@@ -153,6 +153,12 @@ export function AllPools() {
   const smartOf = (sid, name) => { const hit = smart.data && smart.data.ok.find((x) => x.s.id === sid); return hit ? hit.data.find((m) => m.name === name) : null; };
   // Pools and disks are managed on this same page for one server, so opening one switches the view to that server.
   const go = (s, path) => { status.select('tn', s.id); window.location.hash = path; };
+  // A disk opens its health report here, talking to the server it belongs to.
+  const ui = useUI();
+  const disk = (d) => {
+    setServer('tn', d.server.id); // the self-test buttons inside start from the current server
+    ui.view({ title: `Disk ${d.name} on ${d.server.name}`, content: <ApiScope tn={d.server}><SmartDetails name={d.name} onDone={smart.reload} /></ApiScope> });
+  };
   const pools = st.data ? st.data.ok.flatMap((x) => x.data.pools.map((p) => ({ ...p, server: x.s }))) : [];
   const disks = st.data ? st.data.ok.flatMap((x) => x.data.disks.map((d) => ({ ...d, server: x.s }))).sort((a, b) => a.server.name.localeCompare(b.server.name) || a.name.localeCompare(b.name, undefined, { numeric: true })) : [];
   const size = pools.reduce((a, p) => a + (p.size || 0), 0);
@@ -180,7 +186,7 @@ export function AllPools() {
           <Table
             rows={disks}
             rowKey={(d) => `${d.server.id}/${d.identifier || d.name}`}
-            onRow={(d) => go(d.server, '/tn/storage')}
+            onRow={disk}
             empty="No disks found"
             cols={[
               { key: 'name', head: 'Disk', cls: 'name', cell: (d) => (<>{d.name}<span className="sub">{d.model || 'Unknown model'}</span></>) },

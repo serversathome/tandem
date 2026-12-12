@@ -20,6 +20,13 @@ export function useApi() {
 // start, so a long job keeps talking to the server it began on.
 export const snap = () => ({ pve: pveOf(serverOf('pve')), tn: tnOf(serverOf('tn')), docker: dockerOf(serverOf('tn')) });
 
+// Only the API part of a scope, for a dialog that belongs to one server on an "All
+// servers" page: what is inside talks to that server, and nothing else changes.
+export function ApiScope({ pve, tn, children }) {
+  const value = useMemo(() => ({ pve: pve ? pve.id : serverOf('pve'), tn: tn ? tn.id : serverOf('tn') }), [pve && pve.id, tn && tn.id]);
+  return <ScopeCtx.Provider value={value}>{children}</ScopeCtx.Provider>;
+}
+
 // Everything inside belongs to these servers. Touching anything inside also
 // makes them the "current" pair, which is what dialogs and menus opened from
 // here use.

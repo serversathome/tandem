@@ -189,7 +189,7 @@ async function runSmartTest(ui, name, kind) {
   return started;
 }
 
-function SmartDetails({ name, onDone }) {
+export function SmartDetails({ name, onDone }) {
   const { tn, pve, docker } = useApi();
   const ui = useUI();
   const st = useLive(() => tn('tandem.smart'), [name], 20000);
