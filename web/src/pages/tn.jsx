@@ -2329,7 +2329,7 @@ export function System() {
     <Page
       scope="tn"
       eyebrow="TrueNAS"
-      title="System & updates"
+      title="Host & updates"
       lede="The TrueNAS machine itself."
       actions={<>{status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `Shell: ${i ? i.hostname : 'TrueNAS'}`, content: <Term params={{ target: 'tn' }} /> })}>Open shell</Btn>}{!status.demo && !status.readOnly && status.curTn && <Btn onClick={saveConfig} disabled={savingConfig}>{savingConfig ? 'Fetching…' : 'Download configuration'}</Btn>}<Btn onClick={() => power('system.reboot', 'Restart')}>Restart</Btn><Btn kind="danger" onClick={() => power('system.shutdown', 'Shut down')}>Shut down</Btn></>}
     >

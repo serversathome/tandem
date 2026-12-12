@@ -45,7 +45,7 @@ const TN_NAV = [
   ['/tn/network', 'Network', 'network'],
   ['/tn/services', 'Services', 'services'],
   ['/tn/alerts', 'Alerts', 'alerts'],
-  ['/tn/system', 'System & updates', 'system'],
+  ['/tn/system', 'Host & updates', 'node'],
 ];
 // Pages that can show every server of their kind together.
 const COMBINED = ['/pve/guests', '/pve/storage', '/pve/backups', '/pve/tasks', '/tn/storage', '/tn/datasets', '/tn/files', '/tn/shares', '/tn/protection', '/tn/apps', '/tn/docker', '/tn/machines', '/tn/cron', '/tn/alerts', '/pve/cron', '/pbs/backups', '/pbs/jobs', '/pbs/tasks', '/pbs/cron', '/pbs/host'];

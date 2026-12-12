@@ -126,7 +126,7 @@ function ServerForm({ kind, old, hasDocker, close }) {
             <Chk checked={v.docker} onChange={set('docker')} label="Tandem is running on this TrueNAS" help="Shows its Docker containers under Apps, through the Docker socket you mounted. Only one server can be this one." />
           )}
           {kind === 'tn' && (
-            <Chk checked={v.configCopies} onChange={set('configCopies')} label="Keep a daily copy of this server's configuration" help="Upload one to a fresh TrueNAS to get every setting back. The newest 14 are kept in Tandem's data folder, under config-copies. To download one made right now, use Download configuration on the server's System & updates page." />
+            <Chk checked={v.configCopies} onChange={set('configCopies')} label="Keep a daily copy of this server's configuration" help="Upload one to a fresh TrueNAS to get every setting back. The newest 14 are kept in Tandem's data folder, under config-copies. To download one made right now, use Download configuration on the server's Host & updates page." />
           )}
           <Chk checked={v.verifyTls} onChange={set('verifyTls')} label="Check the server's certificate" help="Leave off for a self-signed certificate, which most home servers have." />
         </section>

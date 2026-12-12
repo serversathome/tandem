@@ -144,7 +144,7 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   for looking only). Tandem never deletes a backup.
 - **Health & updates lists what needs attention** on every server: storage that is unavailable,
   failed backups and tasks, unhealthy pools and TrueNAS warnings.
-- **Download a TrueNAS configuration file** from its System & updates page.
+- **Download a TrueNAS configuration file** from its Host & updates page.
 - **Notifications through Apprise**, built in: add an address for ntfy, Gotify, Discord,
   Telegram, email, Pushover, Home Assistant or any of the 100+ services Apprise speaks to, and
   tick what you want to hear about: a server that stops answering, a node offline or lost
@@ -252,7 +252,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.33.0` | Exactly that release. Never changes |
+| `0.33.1` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update

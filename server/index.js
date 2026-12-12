@@ -18,7 +18,7 @@ import { makeNotify } from './notify.js';
 import { makeHostCron } from './hostcron.js';
 import { makeHostSmart } from './hostsmart.js';
 
-const VERSION = '0.33.0';
+const VERSION = '0.33.1';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
