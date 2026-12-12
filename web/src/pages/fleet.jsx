@@ -6,7 +6,7 @@ import { ago, cloudFolders } from '../format.js';
 import { nasDependents, pendingRestart } from '../links.js';
 import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
 import { askShell } from './servers.jsx';
-import { editSnapSchedule } from './tn.jsx';
+import { diskReason, editSnapSchedule, smartVerdict } from './tn.jsx';
 import { CopyDataset } from './transfer.jsx';
 import { loadPbs, pbsTrouble, scheduleWords } from './pbs.jsx';
 
@@ -73,8 +73,14 @@ export function Fleet() {
     });
     const t = await settle(nas, async (s) => {
       const tn = tnOf(s.id);
-      const [pools, alerts] = await Promise.all([tn('pool.query').catch(() => []), tn('alert.list').catch(() => [])]);
+      // disk health goes through the server's shell (it needs root or passwordless sudo); without it, nothing is said
+      const [pools, alerts, smart] = await Promise.all([tn('pool.query').catch(() => []), tn('alert.list').catch(() => []), tn('tandem.smart').catch(() => null)]);
       const list = [];
+      for (const m of Array.isArray(smart) ? smart : []) {
+        const v = smartVerdict(m);
+        if (v.tone !== 'bad' && v.tone !== 'warn') continue;
+        list.push({ tone: v.tone, text: `Disk ${m.name}${m.serial ? ` (${m.serial})` : ''} ${v.tone === 'bad' ? 'is failing' : 'needs watching'}: ${diskReason(v)}`, path: '/tn/storage' });
+      }
       pools.filter((x) => !(x.status === 'ONLINE' && x.healthy)).forEach((x) => list.push({ tone: 'bad', text: `Pool ${x.name} is ${String(x.status).toLowerCase()}${x.status === 'ONLINE' ? ' but not healthy' : ''}`, path: '/tn/storage' }));
       const serious = alerts.filter((a) => !a.dismissed && !/^(INFO|NOTICE)$/.test(String(a.level)));
       serious.slice(0, 3).forEach((a) => list.push({ tone: /CRIT|ALERT|EMERG|ERROR/.test(String(a.level)) ? 'bad' : 'warn', text: String(a.formatted).split('\n')[0].slice(0, 160), path: '/tn/alerts' }));

@@ -8,7 +8,7 @@ import { nasDependents, pendingRestart } from '../links.js';
 import { AreaChart, Ring, memParts } from '../charts.jsx';
 
 const rate = (v) => `${bytes(v)}/s`;
-import { ALERT_TONE } from './tn.jsx';
+import { ALERT_TONE, diskReason, smartVerdict } from './tn.jsx';
 import { loadPbs, pbsTrouble, scheduleWords, usageHistory } from './pbs.jsx';
 
 function Attention({ items, allClear }) {
@@ -143,6 +143,9 @@ function TrueNASHost({ server, useDocker }) {
     return { info, pools, alerts, rt, apps, hist: hist || [], containers: info2 ? info2.running : null };
   }, [], 6000);
   const d = st.data;
+  // disk health, read through the server's shell and refreshed every few minutes
+  const sm = useLive(() => tnOf(server.id)('tandem.smart').catch(() => null), [server.id], 180000);
+  const sickDisks = (Array.isArray(sm.data) ? sm.data : []).map((m) => ({ m, v: smartVerdict(m) })).filter((x) => x.v.tone === 'bad' || x.v.tone === 'warn');
 
   let body = null;
   if (d) {
@@ -159,6 +162,7 @@ function TrueNASHost({ server, useDocker }) {
     const poolTotal = d.pools.reduce((a, x) => a + (x.size || 0), 0);
     const healthy = d.pools.every((p) => p.status === 'ONLINE' && p.healthy);
     const attention = [
+      ...sickDisks.map(({ m, v }) => ({ tone: v.tone, text: `Disk ${m.name}${m.serial ? ` (${m.serial})` : ''} ${v.tone === 'bad' ? 'is failing' : 'needs watching'}: ${diskReason(v)}`, href: '#/tn/storage' })),
       ...d.pools.filter((p) => !(p.status === 'ONLINE' && p.healthy)).map((p) => ({ tone: 'bad', text: `Pool ${p.name} is ${String(p.status).toLowerCase()}`, href: '#/tn/storage' })),
       ...d.pools.filter((p) => pct(p.allocated, p.size) >= 80 && !active.some((a) => String(a.formatted).includes(`"${p.name}"`) && /space|usage|full/i.test(a.formatted))).map((p) => ({ tone: 'warn', text: `Pool ${p.name} is ${pct(p.allocated, p.size).toFixed(0)}% full. ZFS slows down above 80%.`, href: '#/tn/storage' })),
       ...serious.slice(0, 4).map((a) => ({ tone: ALERT_TONE[a.level] || 'warn', text: String(a.formatted).split('\n')[0].slice(0, 160), href: '#/tn/alerts' })),
