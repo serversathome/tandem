@@ -97,16 +97,14 @@ export function Fleet() {
     const t = await settle(nas, async (s) => {
       const tn = tnOf(s.id);
       // disk health goes through the server's shell (it needs root or passwordless sudo); without it, nothing is said
-      const [pools, alerts, smart, jobs, cron, cloud, repl] = await Promise.all([
+      const [pools, alerts, smart, jobs, cron] = await Promise.all([
         tn('pool.query').catch(() => []), tn('alert.list').catch(() => []), tn('tandem.smart').catch(() => null),
-        tn('core.get_jobs', [['method', 'in', WATCHED_JOBS]], { order_by: ['-id'], limit: 300 }).catch(() => []),
-        tn('cronjob.query').catch(() => []), tn('cloudsync.query').catch(() => []), tn('replication.query').catch(() => []),
+        tn('core.get_jobs', [['method', 'in', WATCHED_JOBS]], { order_by: ['-id'], limit: 100 }).catch(() => []),
+        tn('cronjob.query').catch(() => [])
       ]);
       const list = [];
       failingJobs(jobs, {
         cron: Object.fromEntries(cron.map((c) => [c.id, c.description || c.command])),
-        cloud: Object.fromEntries(cloud.map((c) => [c.id, c.description || c.path])),
-        repl: Object.fromEntries(repl.map((r) => [r.id, r.name])),
       }).forEach((x) => list.push({ tone: x.tone, text: x.text, path: x.path }));
       for (const m of Array.isArray(smart) ? smart : []) {
         const v = smartVerdict(m);

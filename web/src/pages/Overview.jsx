@@ -145,11 +145,11 @@ function TrueNASHost({ server, useDocker }) {
   const d = st.data;
   // disk health, read through the server's shell and refreshed every few minutes
   const sm = useLive(() => tnOf(server.id)('tandem.smart').catch(() => null), [server.id], 180000);
-  // scheduled tasks, cloud syncs and replications whose last run failed (TrueNAS raises no alert for these)
+  // scheduled tasks whose last run failed (TrueNAS raises no alert for these)
   const jb = useLive(async () => {
     const t = tnOf(server.id);
-    const [jobs, cron, cloud, repl] = await Promise.all([t('core.get_jobs', [['method', 'in', WATCHED_JOBS]], { order_by: ['-id'], limit: 300 }), t('cronjob.query').catch(() => []), t('cloudsync.query').catch(() => []), t('replication.query').catch(() => [])]);
-    return failingJobs(jobs, { cron: Object.fromEntries(cron.map((c) => [c.id, c.description || c.command])), cloud: Object.fromEntries(cloud.map((c) => [c.id, c.description || c.path])), repl: Object.fromEntries(repl.map((r) => [r.id, r.name])) });
+    const [jobs, cron] = await Promise.all([t('core.get_jobs', [['method', 'in', WATCHED_JOBS]], { order_by: ['-id'], limit: 100 }), t('cronjob.query').catch(() => [])]);
+    return failingJobs(jobs, { cron: Object.fromEntries(cron.map((c) => [c.id, c.description || c.command])) });
   }, [server.id], 60000);
   const sickDisks = (Array.isArray(sm.data) ? sm.data : []).map((m) => ({ m, v: smartVerdict(m) })).filter((x) => x.v.tone === 'bad' || x.v.tone === 'warn');
 

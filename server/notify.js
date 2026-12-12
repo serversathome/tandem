@@ -27,7 +27,7 @@ export const EVENTS = [
   { id: 'pools', group: 'problems', on: true, label: 'A TrueNAS pool is degraded or unhealthy', help: 'A failed or missing disk, or errors found by a scrub.' },
   { id: 'alerts', group: 'problems', on: true, label: 'New TrueNAS alerts', help: 'Every alert TrueNAS raises at warning level or above, as it appears.' },
   { id: 'backups', group: 'problems', on: true, label: 'Backups fail, or a backup fails its verification', help: 'Proxmox backup jobs that end in an error, and backup server jobs or backups that fail.' },
-  { id: 'jobs', group: 'problems', on: true, label: 'A TrueNAS scheduled task, cloud sync, replication or rsync task fails', help: 'TrueNAS raises no alert for these, it only records a failed job. Sent once when its latest run fails, and once more when it runs fine again.' },
+  { id: 'jobs', group: 'problems', on: true, label: 'A TrueNAS scheduled task (cron job) fails', help: 'TrueNAS raises no alert for these, it only records a failed job. Sent once when its latest run fails, and once more when it runs fine again. Failed cloud syncs, replications and rsync tasks come as TrueNAS alerts.' },
   { id: 'tasks', group: 'problems', on: false, label: 'Any other Proxmox task fails', help: 'Starts, stops, migrations and the rest. Can be chatty.' },
   { id: 'disks', group: 'problems', on: true, label: 'A disk looks like it is failing', help: 'On TrueNAS and Proxmox hosts: a disk fails its health check, or its reallocated, pending or unreadable sector count goes up. Checked every 6 hours. On TrueNAS this needs the API key\'s user to be root or have passwordless sudo.' },
   { id: 'cleared', group: 'problems', on: true, label: 'Also tell me when a problem clears', help: 'A short "back to normal" message for each of the above that goes away.' },
@@ -183,12 +183,12 @@ export function makeNotify({ servers, dataDir, demo, versionCheck }) {
             }
           }
           // jobs whose most recent run failed (TrueNAS raises no alert for these)
-          const WATCH = ['cronjob.run', 'cloudsync.sync', 'replication.run', 'rsynctask.run'];
-          const [jobs, cron, cloud, repl] = await Promise.all([
-            c.call('core.get_jobs', [[['method', 'in', WATCH]], { order_by: ['-id'], limit: 300 }]).catch(() => []),
-            c.call('cronjob.query').catch(() => []), c.call('cloudsync.query').catch(() => []), c.call('replication.query').catch(() => []),
+          const WATCH = ['cronjob.run']; // the others raise TrueNAS alerts of their own
+          const [jobs, cron] = await Promise.all([
+            c.call('core.get_jobs', [[['method', 'in', WATCH]], { order_by: ['-id'], limit: 100 }]).catch(() => []),
+            c.call('cronjob.query').catch(() => []),
           ]);
-          const names = { 'cronjob.run': Object.fromEntries(cron.map((x) => [x.id, x.description || x.command])), 'cloudsync.sync': Object.fromEntries(cloud.map((x) => [x.id, x.description || x.path])), 'replication.run': Object.fromEntries(repl.map((x) => [x.id, x.name])), 'rsynctask.run': {} };
+          const names = { 'cronjob.run': Object.fromEntries(cron.map((x) => [x.id, x.description || x.command])) };
           const word = { 'cronjob.run': 'Scheduled task', 'cloudsync.sync': 'Cloud sync', 'replication.run': 'Replication', 'rsynctask.run': 'Rsync task' };
           const seenJob = new Set();
           for (const j of jobs) {

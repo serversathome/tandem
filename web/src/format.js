@@ -71,10 +71,11 @@ export function cloudFolders(t) {
   return [...new Set(out)];
 }
 
-// TrueNAS records a failed scheduled task, cloud sync, replication or rsync run as a failed
-// job but raises no alert for it. This finds the ones whose most recent run failed.
-// jobs: core.get_jobs (newest first); names: { cron, cloud, repl, rsync } maps of id -> label.
-export const WATCHED_JOBS = ['cronjob.run', 'cloudsync.sync', 'replication.run', 'rsynctask.run'];
+// TrueNAS records a failed scheduled task (cron job) as a failed job but raises no alert for
+// it, unlike cloud sync, replication and rsync, which raise their own alerts (already shown).
+// This finds the scheduled tasks whose most recent run failed.
+// jobs: core.get_jobs (newest first); names: { cron } map of id -> label.
+export const WATCHED_JOBS = ['cronjob.run'];
 const JOB_WORD = { 'cronjob.run': 'Scheduled task', 'cloudsync.sync': 'Cloud sync', 'replication.run': 'Replication', 'rsynctask.run': 'Rsync task' };
 export function failingJobs(jobs, names = {}) {
   const t = (v) => (v && v.$date != null ? v.$date : 0);
