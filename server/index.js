@@ -16,9 +16,10 @@ import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 import { makeNotify } from './notify.js';
 import { makeHostCron } from './hostcron.js';
+import { sshExec } from './ssh.js';
 import { makeHostSmart } from './hostsmart.js';
 
-const VERSION = '0.33.1';
+const VERSION = '0.33.2';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -149,10 +150,6 @@ const PBS_WRITES = [
   ['PUT', /^\/config\/(verify|prune)\/[^/]+$/],
   ['DELETE', /^\/config\/(verify|prune)\/[^/]+$/],
   ['PUT', /^\/config\/datastore\/[^/]+$/],
-  // refresh the list of waiting updates (it only downloads package lists)
-  ['POST', /^\/nodes\/localhost\/apt\/update$/],
-  // restart one of its background services (Host & updates)
-  ['POST', /^\/nodes\/localhost\/services\/[A-Za-z0-9_.@-]+\/restart$/],
 ];
 
 async function handleCall(req, res) {
@@ -433,6 +430,26 @@ async function handleHostCron(req, res) {
     if (what === 'list') return send(res, 200, { data: await hostCron.list(sid) });
     // disk health over the same SSH key
     if (what === 'smart') return send(res, 200, { data: await hostSmart.list(sid, !!body.force) });
+    // refreshing the update list and restarting a service on a backup server need more than
+    // its API token is given, so with shell access they go over SSH instead
+    if (what === 'aptupdate' || what === 'restartsvc') {
+      if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      if (config.demo) return send(res, 200, { data: { done: true, demo: true } });
+      const t = servers.sshTarget(sid);
+      if (!t) return send(res, 422, { error: 'This needs shell access to the server. Set it up on the Servers page.' });
+      let cmd;
+      if (what === 'aptupdate') cmd = 'DEBIAN_FRONTEND=noninteractive apt-get update -q 2>&1 | tail -3; echo "TANDEM_RC=${PIPESTATUS[0]}"';
+      else {
+        const svc = String(body.service || '');
+        if (!/^[A-Za-z0-9_.@-]{1,80}$/.test(svc)) return send(res, 400, { error: 'Bad service name' });
+        cmd = `systemctl restart ${svc} 2>&1; echo "TANDEM_RC=$?"`;
+      }
+      const r = await sshExec(t, `bash -c ${JSON.stringify(cmd).replace(/\$/g, '\\$').replace(/`/g, '\\`')}`, { timeout: 180000 });
+      const rc = /TANDEM_RC=(\d+)/.exec(r.out);
+      audit(req, `host ${hit.spec.name}`, what === 'aptupdate' ? 'refresh update list' : `restart ${body.service}`, rc && rc[1] === '0' ? 'ok' : 'failed');
+      if (!rc || rc[1] !== '0') return send(res, 422, { error: `The server said: ${r.out.replace(/TANDEM_RC=\d+/, '').trim().split('\n').slice(-2).join(' ').slice(0, 240) || 'it did not work'}` });
+      return send(res, 200, { data: { done: true } });
+    }
     if (what === 'smarttest') {
       if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
       const data = await hostSmart.test(sid, String(body.disk || ''), String(body.kind || 'short'));

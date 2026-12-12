@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { fleetAction, pbsOf } from '../api.js';
+import { fleetAction, hostCronAction, pbsOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { fromPbs } from '../smart.js';
@@ -531,17 +531,11 @@ function PbsHostBody({ d, api, server, shell }) {
   const rr = hist.data || [];
   const rt = rr.map((x) => x.time * 1000);
   const pkgs = upd.data || [];
+  // The token from the setup steps may not refresh the package lists (that needs Sys.Modify),
+  // so it goes over shell access; without it, say what is needed.
   const check = async () => {
-    await ui.act(async () => {
-      const upid = await api.post('/nodes/localhost/apt/update', {});
-      // it only downloads package lists; wait for it to finish
-      for (let k = 0; k < 40 && upid; k++) {
-        const t = await api.get(`/nodes/localhost/tasks/${encodeURIComponent(upid)}/status`).catch(() => null);
-        if (!t || t.status === 'stopped') break;
-        await new Promise((r) => setTimeout(r, 1500));
-      }
-    }, 'Update list refreshed');
-    upd.reload();
+    if (!shell) return ui.toast(`Checking needs shell access to ${server.name} (Servers page), because its API token is not allowed to refresh the update list. The backup server also checks by itself once a day.`);
+    if (await ui.act(() => hostCronAction(server.id, 'aptupdate'), 'Update list refreshed')) upd.reload();
   };
   const install = async () => {
     if (!shell) return ui.toast('Set up shell access for this server on the Servers page first: the backup server has no API to install updates.');
@@ -550,7 +544,9 @@ function PbsHostBody({ d, api, server, shell }) {
   };
   const restartSvc = async (x) => {
     const ok = await ui.confirm({ title: `Restart ${x.name}?`, body: x.desc, action: 'Restart service' });
-    if (ok && (await ui.act(() => api.post(`/nodes/localhost/services/${encodeURIComponent(x.service)}/restart`, {}), `${x.name} restarted`))) svc.reload();
+    if (!ok) return;
+    if (!shell) return ui.toast(`Restarting a service needs shell access to ${server.name} (Servers page), because its API token is not allowed to.`);
+    if (await ui.act(() => hostCronAction(server.id, 'restartsvc', { service: x.service }), `${x.name} restarted`)) svc.reload();
   };
   const pctOf = (a, b) => (b ? (a / b) * 100 : 0);
   return (
