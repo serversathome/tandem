@@ -193,7 +193,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     setInterval(() => copyConfigs().catch(() => {}), 3600000).unref();
   }
 
-  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, via: ((c) => (c && c.fellBack && c.fellBack() ? c.liveUrl() : null))((clients.get(s.id) || {}).client), verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), shell: s.kind === 'pve' || s.kind === 'pbs' ? !!(s.ssh && s.ssh.key) : undefined, configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
+  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, via: ((c) => (c && c.fellBack && c.fellBack() ? c.liveUrl() : null))((clients.get(s.id) || {}).client), verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), shell: s.kind === 'pve' || s.kind === 'pbs' ? !!(demo || (s.ssh && s.ssh.key)) : undefined, configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
   const guard = () => {
     if (demo) throw new Error('This is the demo: its sample servers cannot be changed. Install Tandem to add your own.');
   };

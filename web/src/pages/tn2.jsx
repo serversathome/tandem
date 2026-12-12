@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { tn } from '../api.js';
+import React, { useContext, useState } from 'react';
+import { StatusCtx } from '../ctx.js';
+import { hostCronAction, tn } from '../api.js';
 import { snap, useApi } from '../scope.jsx';
 import { useLive } from '../hooks.js';
 import { bytes } from '../format.js';
@@ -116,6 +117,101 @@ export function Cron() {
           ]}
         />
       </Loading>
+    </Page>
+  );
+}
+
+/* ---------- Scheduled tasks on a Proxmox VE or backup server host ---------- */
+// Read and changed over Tandem's SSH key (server/hostcron.js). Tasks made in Tandem and the
+// jobs in root's own crontab can be changed; files that come from installed packages are
+// shown and can be run, but are not changed.
+const specOf = (sch) => `${sch.minute} ${sch.hour} ${sch.dom} ${sch.month} ${sch.dow}`;
+export function HostCron({ server, noun = 'host' }) {
+  const ui = useUI();
+  const st = useLive(() => hostCronAction(server.id, 'list'), [server.id], 30000);
+  const rows = st.data || [];
+  const form = async (job) => {
+    const s = job ? job.schedule : null;
+    const inRoot = job && job.source === 'root crontab';
+    const v = await ui.ask({
+      title: job ? 'Change scheduled task' : 'New scheduled task',
+      body: `The ${noun} runs the command on the schedule you pick, as root unless you say otherwise. Only add commands you understand.${inRoot ? " This task lives in root's own crontab; Tandem keeps a copy of the crontab before saving." : ''}`,
+      fields: [
+        ...(job && !job.managed ? [] : [{ name: 'description', label: 'What it is for', required: true, value: job ? job.description : '', placeholder: 'Nightly cleanup' }]),
+        { name: 'command', label: 'Command', required: true, value: job ? job.command : '', placeholder: '/root/scripts/cleanup.sh' },
+        ...(inRoot ? [] : [{ name: 'user', label: 'Run as user', required: true, value: job ? job.user : 'root' }]),
+        { name: 'when', label: 'How often', type: 'select', value: s ? presetOf(s) : job ? 'custom' : 'daily', options: [['hourly', 'Every hour'], ['daily', 'Every day'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['custom', 'Custom (cron format)']] },
+        { name: 'time', show: (f) => f.when !== 'custom', label: (f) => (f.when === 'hourly' ? 'Minutes past the hour (as 00:MM)' : 'At what time (24-hour, HH:MM)'), value: s && /^\d+$/.test(s.minute) ? `${/^\d+$/.test(s.hour) ? String(s.hour).padStart(2, '0') : '00'}:${String(s.minute).padStart(2, '0')}` : '03:00' },
+        { name: 'dow', show: (f) => f.when === 'weekly', label: 'Day of the week', type: 'select', value: s && /^\d+$/.test(s.dow) ? String(Number(s.dow) % 7) : '1', options: DAYS },
+        { name: 'dom', show: (f) => f.when === 'monthly', label: 'Day of the month', type: 'select', value: s && /^\d+$/.test(s.dom) ? String(Math.min(31, Number(s.dom))) : '1', options: Array.from({ length: 31 }, (_, k) => [String(k + 1), String(k + 1)]) },
+        { name: 'custom', show: (f) => f.when === 'custom', required: true, label: 'Custom schedule (cron format)', value: job ? (s ? specOf(s) : job.spec) : '', placeholder: '0 3 * * 1', help: 'minute hour day-of-month month day-of-week, or @reboot' },
+        { name: 'enabled', type: 'checkbox', label: 'Switched on', value: job ? job.enabled : true },
+      ],
+      action: job ? 'Save' : 'Create task',
+    });
+    if (!v) return;
+    let spec;
+    try {
+      spec = v.when === 'custom' && /^@\w+$/.test(String(v.custom).trim()) ? String(v.custom).trim() : specOf(buildSchedule(v));
+    } catch (e) {
+      return ui.toast(e.message, 'bad');
+    }
+    const data = { description: v.description != null ? v.description.trim() : '', command: v.command.trim(), user: (v.user || 'root').trim(), spec, enabled: !!v.enabled };
+    await ui.act(() => (job ? hostCronAction(server.id, 'update', { id: job.managed ? job.id : job.key, job: data }) : hostCronAction(server.id, 'create', { job: data })), job ? 'Task saved' : 'Task created');
+    st.reload();
+  };
+  const run = async (job) => {
+    const ok = await ui.confirm({ title: 'Run this task now?', body: `${job.command}\n\nIt runs once, right away, in the background on the ${noun}, in addition to its normal schedule. Its output goes to /tmp/tandem-run-${job.key}.log there.`, action: 'Run now' });
+    if (ok) await ui.act(() => hostCronAction(server.id, 'run', { key: job.key }), 'Started');
+  };
+  const remove = async (job) => {
+    const ok = await ui.confirm({ title: 'Delete this task?', body: `${job.command}\n\nIt will not run again. The script or program it ran is not deleted.${job.source === 'root crontab' ? ' A copy of the crontab is kept in /root first.' : ''}`, action: 'Delete task', danger: true });
+    if (ok && (await ui.act(() => hostCronAction(server.id, 'remove', { id: job.managed ? job.id : job.key }), 'Task deleted'))) st.reload();
+  };
+  const toggle = async (job, on) => {
+    await ui.act(() => hostCronAction(server.id, 'update', { id: job.managed ? job.id : job.key, job: { enabled: on } }), on ? 'Switched on' : 'Switched off');
+    st.reload();
+  };
+  const canChange = (j) => j.managed || j.editable;
+  const menuFor = (j) => [
+    canChange(j) && { label: 'Change', onClick: () => form(j) },
+    { label: 'Run now', onClick: () => run(j) },
+    canChange(j) && { label: j.enabled ? 'Switch off' : 'Switch on', onClick: () => toggle(j, !j.enabled) },
+    canChange(j) && '-',
+    canChange(j) && { label: 'Delete', danger: true, onClick: () => remove(j) },
+  ];
+  const where = (j) => (j.managed ? 'Made in Tandem' : j.source === 'root crontab' ? "Root's crontab" : j.source);
+  return (
+    <>
+      <div className="page-actions" style={{ margin: '0 0 12px' }}><Btn kind="primary" onClick={() => form(null)}>New task</Btn></div>
+      <Loading state={st}>
+        <Table
+          rows={rows}
+          rowKey={(j) => j.key}
+          rowClass={(j) => (j.enabled ? '' : 'row-off')}
+          onRow={(j) => (canChange(j) ? form(j) : run(j))}
+          onContext={(j, e) => ui.menu(e, menuFor(j))}
+          empty="No scheduled tasks"
+          emptyHint="Add one to run a script or command automatically."
+          cols={[
+            { key: 'desc', head: 'Task', cls: 'name', cell: (j) => (<>{j.description || <span className="mono" style={{ fontSize: 13 }}>{j.command.length > 90 ? `${j.command.slice(0, 90)}…` : j.command}</span>}{j.description && <span className="sub mono">{j.command}</span>}{!j.enabled && <span className="sub">Switched off</span>}</>) },
+            { key: 'when', head: 'When', cell: (j) => (j.schedule && j.schedule.reboot ? 'When the host starts' : j.schedule ? cronWords(j.schedule) : j.spec) },
+            { key: 'user', head: 'Runs as', cell: (j) => j.user },
+            { key: 'src', head: 'Where it lives', cell: (j) => <span title={canChange(j) ? 'Can be changed here' : 'Comes from an installed package or a file Tandem does not manage: shown and runnable, not changed'}>{where(j)}{!canChange(j) && <span className="sub">View only</span>}</span> },
+            { key: 'act', head: '', right: true, cell: (j) => <div className="row-actions"><Btn sm onClick={() => run(j)}>Run now</Btn></div> },
+          ]}
+        />
+      </Loading>
+    </>
+  );
+}
+
+export function PveCron() {
+  const status = useContext(StatusCtx);
+  const s = status.curPve;
+  return (
+    <Page scope="pve" eyebrow="Proxmox" title="Scheduled tasks" lede="Commands the host runs by itself on a schedule (cron jobs). Proxmox's own backup jobs are under Backups.">
+      {!s ? <div className="banner">No Proxmox server has been added yet.</div> : s.shell ? <HostCron server={s} noun="host" /> : <div className="banner">Tandem needs shell access to {s.name} to read its scheduled tasks, because Proxmox has no API for them. Set it up on the Servers page.</div>}
     </Page>
   );
 }

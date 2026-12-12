@@ -7,14 +7,14 @@ import Overview from './pages/Overview.jsx';
 import * as P from './pages/pve.jsx';
 import * as T from './pages/tn.jsx';
 import { DockerApps } from './pages/docker.jsx';
-import { Cron, Network } from './pages/tn2.jsx';
+import { Cron, Network, PveCron } from './pages/tn2.jsx';
 import { Scripts } from './pages/scripts.jsx';
 import { Servers } from './pages/servers.jsx';
 import { Notifications } from './pages/notify.jsx';
 import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
 import { ServerScope } from './scope.jsx';
 import { Fleet, TopSearch } from './pages/fleet.jsx';
-import { PbsBackups, PbsJobs, PbsOverview, PbsTasks } from './pages/pbs.jsx';
+import { PbsBackups, PbsHost, PbsJobs, PbsOverview, PbsTasks } from './pages/pbs.jsx';
 import { BottomChrome, Ico, Mark, RailLinks, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PBS_NAV = [
@@ -22,6 +22,7 @@ const PBS_NAV = [
   ['/pbs/backups', 'Backups', 'backups'],
   ['/pbs/jobs', 'Jobs', 'protection'],
   ['/pbs/tasks', 'Activity', 'tasks'],
+  ['/pbs/host', 'Host & updates', 'node'],
 ];
 const PVE_NAV = [
   ['/pve/guests', 'Virtual machines & containers', 'guests'],
@@ -29,6 +30,7 @@ const PVE_NAV = [
   ['/pve/storage', 'Storage', 'storage'],
   ['/pve/backups', 'Backups', 'backups'],
   ['/pve/tasks', 'Activity', 'tasks'],
+  ['/pve/cron', 'Scheduled tasks', 'cron'],
   ['/pve/node', 'Host & updates', 'node'],
 ];
 const TN_NAV = [
@@ -67,6 +69,7 @@ function resolve(route, allPve, allTn) {
     if (b === 'storage') return allPve ? <Stacked kind="pve" title="Storage" lede="Where each Proxmox server keeps disks, backups and install images." render={() => <P.Storage />} /> : <P.Storage />;
     if (b === 'backups') return allPve ? <Stacked kind="pve" title="Backups" lede="Backup schedules and recent runs on every Proxmox server." render={() => <P.Backups />} /> : <P.Backups />;
     if (b === 'tasks') return allPve ? <Stacked kind="pve" title="Activity" lede="What every Proxmox server has been doing." render={() => <P.Tasks />} /> : <P.Tasks />;
+    if (b === 'cron') return allPve ? <Stacked kind="pve" title="Scheduled tasks" lede="Commands every Proxmox host runs by itself (cron jobs)." render={() => <PveCron />} /> : <PveCron />;
     if (b === 'node') return <P.Node />;
   }
   if (a === 'tn') {
@@ -88,7 +91,7 @@ function resolve(route, allPve, allTn) {
   if (a === 'servers') return <Servers add={b === 'add' ? rest[0] : null} />;
   if (a === 'fleet') return <Fleet />;
   if (a === 'notifications') return <Notifications />;
-  if (a === 'pbs') return b === 'backups' ? <PbsBackups /> : b === 'jobs' ? <PbsJobs /> : b === 'tasks' ? <PbsTasks /> : <PbsOverview />;
+  if (a === 'pbs') return b === 'backups' ? <PbsBackups /> : b === 'jobs' ? <PbsJobs /> : b === 'tasks' ? <PbsTasks /> : b === 'host' ? <PbsHost /> : <PbsOverview />;
   return (
     <div className="empty">
       <strong>Page not found</strong>

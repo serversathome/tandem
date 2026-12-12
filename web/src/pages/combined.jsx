@@ -8,7 +8,7 @@ import { ApiScope, ServerScope } from '../scope.jsx';
 import { MigrateGuest } from './transfer.jsx';
 import { Ring } from '../charts.jsx';
 import { KindBadge, guestTone, guestWord } from './pve.jsx';
-import { ALERT_TONE, DiskAlerts, POOL_WORD, diskReason, diskRowClass, poolTone, scrubLine, smartVerdict, SmartDetails } from './tn.jsx';
+import { ALERT_TONE, POOL_WORD, diskReason, diskRowClass, poolTone, scrubLine, smartVerdict, SmartDetails } from './tn.jsx';
 
 // "All servers" pages: one list across every server of a kind, so nobody has
 // to click through each server to see the whole picture. Opening anything
@@ -183,7 +183,6 @@ export function AllPools() {
         ))}
         {st.data && pools.length === 0 && <div className="empty"><strong>No pools found</strong></div>}
         <Section title="Disks" hint="Every drive on every server. Health comes from the report each drive keeps about itself (SMART).">
-          {smart.data && <DiskAlerts rows={disks.map((d) => ({ key: `${d.server.id}/${d.identifier || d.name}`, name: d.name, where: d.server.name, v: smartVerdict(smartOf(d.server.id, d.name)), open: () => disk(d) }))} />}
           <Table
             rows={smart.data ? [...disks].sort((x, y) => ({ bad: 0, warn: 1 }[smartVerdict(smartOf(x.server.id, x.name)).tone] ?? 2) - ({ bad: 0, warn: 1 }[smartVerdict(smartOf(y.server.id, y.name)).tone] ?? 2)) : disks}
             rowKey={(d) => `${d.server.id}/${d.identifier || d.name}`}

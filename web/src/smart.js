@@ -231,3 +231,18 @@ export function fromProxmox(d, smart) {
   if (!attrs.length && !text && m.passed == null) { m.ok = false; m.error = 'Proxmox has no health report for this disk.'; }
   return m;
 }
+
+// The backup server lists disks the same way with a few different names. NVMe drives come back
+// as name/value pairs without an id, which read like smartctl's text.
+export function pbsDisk(d) {
+  return { devpath: d.devpath || `/dev/${d.name}`, model: d.model, serial: d.serial, size: d.size, type: d['disk-type'], health: d.status, wearout: d.wearout, used: d.used, rpm: d.rpm }; // wearout: percent of life left, as on Proxmox VE
+}
+export function fromPbs(d, sm) {
+  const disk = pbsDisk(d);
+  const attrs = sm && Array.isArray(sm.attributes) ? sm.attributes : [];
+  const withId = attrs.filter((a) => a.id != null && String(a.id).trim() !== '');
+  const smart = !sm ? null : withId.length
+    ? { health: sm.status, type: 'ata', attributes: withId }
+    : { health: sm.status, type: 'text', text: attrs.map((a) => `${a.name}: ${a.raw != null ? a.raw : a.value}`).join('\n') };
+  return { d: disk, m: fromProxmox(disk, smart) };
+}

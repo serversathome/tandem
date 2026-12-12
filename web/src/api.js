@@ -84,6 +84,17 @@ export async function transferAction(action, body) {
 }
 
 // Update several servers in a row. action: 'status' | 'start' | 'dismiss'.
+export async function hostCronAction(server, action, body) {
+  const r = await fetch('/api/hostcron', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-tandem': '1' },
+    body: JSON.stringify({ server, action, ...(body || {}) }),
+  });
+  const j = await r.json().catch(() => ({ error: r.statusText || 'Request failed' }));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j.data;
+}
+
 export async function notifyAction(action, body) {
   const r = await fetch('/api/notify', {
     method: 'POST',

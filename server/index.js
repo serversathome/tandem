@@ -15,8 +15,10 @@ import { attachShell, shellSessions } from './shell.js';
 import { makeCommunity, makeDemoCommunity } from './community.js';
 import { scriptIcon } from './icons.js';
 import { makeNotify } from './notify.js';
+import { makeHostCron } from './hostcron.js';
+import { makeHostSmart } from './hostsmart.js';
 
-const VERSION = '0.31.0';
+const VERSION = '0.32.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -47,6 +49,8 @@ const transfer = makeTransfer({ servers, demo: config.demo });
 let notify = null;
 const fleet = makeFleet({ servers, dataDir: config.dataDir, demo: config.demo, onEnd: (run) => notify && notify.updateRunEnded(run) });
 notify = makeNotify({ servers, dataDir: config.dataDir, demo: config.demo, versionCheck });
+const hostCron = makeHostCron({ servers, demo: config.demo });
+const hostSmart = makeHostSmart({ servers, demo: config.demo });
 
 // TrueNAS methods that only read. Used when READ_ONLY=true.
 const TN_READ = /(^tandem\.(?!smarttest))|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions|listdir|stat|getacl|attachments)$)|(_choices$)/;
@@ -145,6 +149,8 @@ const PBS_WRITES = [
   ['PUT', /^\/config\/(verify|prune)\/[^/]+$/],
   ['DELETE', /^\/config\/(verify|prune)\/[^/]+$/],
   ['PUT', /^\/config\/datastore\/[^/]+$/],
+  // refresh the list of waiting updates (it only downloads package lists)
+  ['POST', /^\/nodes\/localhost\/apt\/update$/],
 ];
 
 async function handleCall(req, res) {
@@ -406,6 +412,47 @@ async function handleFleet(req, res) {
   }
 }
 
+// Scheduled tasks (cron) on a Proxmox VE or backup server host, over Tandem's SSH key (see hostcron.js).
+async function handleHostCron(req, res) {
+  if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
+    return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  }
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+  const what = String(body.action || 'list');
+  const sid = String(body.server || '');
+  const hit = servers.pick('pve', sid) || servers.pick('pbs', sid);
+  if (!hit) return send(res, 404, { error: 'That server is not in Tandem.' });
+  try {
+    if (what === 'list') return send(res, 200, { data: await hostCron.list(sid) });
+    // disk health over the same SSH key
+    if (what === 'smart') return send(res, 200, { data: await hostSmart.list(sid, !!body.force) });
+    if (what === 'smarttest') {
+      if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      const data = await hostSmart.test(sid, String(body.disk || ''), String(body.kind || 'short'));
+      audit(req, `disk ${hit.spec.name}`, `self-test ${body.kind} ${body.disk}`, 'ok');
+      return send(res, 200, { data });
+    }
+    if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+    let data;
+    if (what === 'create') data = await hostCron.create(sid, body.job || {});
+    else if (what === 'update') data = await hostCron.update(sid, String(body.id || ''), body.job || {});
+    else if (what === 'remove') data = await hostCron.remove(sid, String(body.id || ''));
+    else if (what === 'run') data = await hostCron.run(sid, String(body.key || ''));
+    else return send(res, 400, { error: 'Unknown action' });
+    // the command is left out: it may carry a password
+    audit(req, `cron ${hit.spec.name}`, `${what} ${body.id || body.key || ''}`.trim(), 'ok');
+    return send(res, 200, { data });
+  } catch (e) {
+    if (what !== 'list') audit(req, `cron ${hit.spec.name}`, what, 'failed: ' + e.message);
+    return send(res, 422, { error: e.message || 'That did not work' });
+  }
+}
+
 // Notifications through Apprise (see notify.js).
 async function handleNotify(req, res) {
   if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
@@ -569,6 +616,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/transfer' && req.method === 'POST') return handleTransfer(req, res);
   if (pathname === '/api/fleet' && req.method === 'POST') return handleFleet(req, res);
   if (pathname === '/api/notify' && req.method === 'POST') return handleNotify(req, res);
+  if (pathname === '/api/hostcron' && req.method === 'POST') return handleHostCron(req, res);
   if (pathname === '/api/restore-file' && req.method === 'GET') return handleRestoreFile(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname === '/api/config' && req.method === 'GET') return handleConfigGet(req, res, new URL(req.url, 'http://x').searchParams);
   if (pathname === '/api/file' && req.method === 'GET') return handleFileGet(req, res, new URL(req.url, 'http://x').searchParams);

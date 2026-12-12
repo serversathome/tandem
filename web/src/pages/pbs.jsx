@@ -1,7 +1,10 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { pbsOf } from '../api.js';
+import { fleetAction, pbsOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
+import { fromPbs } from '../smart.js';
+import { HostDisks, withShellReports } from './pve.jsx';
+import { HostCron } from './tn2.jsx';
 import { ago, bytes, duration, when } from '../format.js';
 import { Btn, Facts, HelpDot, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
 import { AreaChart } from '../charts.jsx';
@@ -166,7 +169,7 @@ function PerServer({ server, children }) {
   return (
     <div className="server-scope pbs-block">
       <div className="stacked-tag"><span className="tag kind-pbs">{server.name}</span>{d && <span className="muted" style={{ marginLeft: 12 }}>Proxmox Backup Server {d.version.version}{d.node && d.node.uptime ? ` · up ${duration(d.node.uptime)}` : ''}{d.updates && d.updates.length ? ` · ${d.updates.length} update${d.updates.length === 1 ? '' : 's'} waiting` : ''}</span>}</div>
-      <Loading state={st}>{d && (d.blind ? <Blind /> : children(d, st.reload, pbsOf(server.id)))}</Loading>
+      <Loading state={st}>{d && (d.blind ? <Blind /> : children(d, st.reload, pbsOf(server.id), server))}</Loading>
     </div>
   );
 }
@@ -488,5 +491,80 @@ export function PbsTasks() {
     <PbsPage title="Activity" help="pbs-activity" lede="What the backup server has been doing: backups arriving, restores, verification, pruning and clean-up. Choose a line to read its log.">
       {(d, reload, api) => (<>{!d.seesAll && <div className="banner">This list is incomplete: Tandem's token can only see what it started itself, so backups arriving from Proxmox are missing. To see everything, give the token the role <b>Audit</b> on path <b>/</b> as well (Configuration, Access Control, Permissions, Add, API Token Permission).</div>}<TaskList api={api} /></>)}
     </PbsPage>
+  );
+}
+
+/* ---------- the backup server's own host: disks and scheduled tasks ---------- */
+function PbsDiskList({ api, server, shell }) {
+  const st = useLive(async () => {
+    const list = await api.get('/nodes/localhost/disks/list');
+    const reports = await Promise.all(list.map((d) => api.get('/nodes/localhost/disks/smart', { disk: d.name }).catch(() => null)));
+    return withShellReports(list.map((d, k) => fromPbs(d, reports[k])), server.id, shell);
+  }, [server.id, shell], 300000);
+  return <HostDisks state={st} where={server.name} serverId={server.id} shell={shell} />;
+}
+export function PbsHost() {
+  const status = useContext(StatusCtx);
+  return (
+    <PbsPage title="Host & updates" lede="The machine the backup server runs on: how it is doing, waiting updates, its disks and the commands it runs on a schedule.">
+      {(d, reload, api, server) => <PbsHostBody d={d} api={api} server={server} shell={!!(status.servers.find((x) => x.id === server.id) || {}).shell} />}
+    </PbsPage>
+  );
+}
+function PbsHostBody({ d, api, server, shell }) {
+  const ui = useUI();
+  const upd = useLive(() => api.get('/nodes/localhost/apt/update').catch(() => []), [server.id], 0);
+  const n = d.node || {};
+  const pkgs = upd.data || [];
+  const refresh = async () => {
+    await ui.act(async () => {
+      const upid = await api.post('/nodes/localhost/apt/update', {});
+      // wait for the refresh to finish (it only downloads package lists)
+      for (let k = 0; k < 40 && upid; k++) {
+        const t = await api.get(`/nodes/localhost/tasks/${encodeURIComponent(upid)}/status`).catch(() => null);
+        if (!t || t.status === 'stopped') break;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }, 'Update list refreshed');
+    upd.reload();
+  };
+  const install = async () => {
+    const ok = await ui.confirm({ title: `Install ${pkgs.length} update${pkgs.length === 1 ? '' : 's'} on ${server.name}?`, body: 'Tandem installs them over its shell access, keeping your configuration files. Backups that are running carry on; the web interface may blink for a moment while the backup server restarts its services. Follow it on Health & updates.', action: 'Install updates' });
+    if (ok && (await ui.act(() => fleetAction('start', { servers: [{ id: server.id }], reboot: false }), 'Update started'))) window.location.hash = '/fleet';
+  };
+  return (
+    <>
+      {n.uptime != null && (
+        <Facts items={[
+          ['Version', `Proxmox Backup Server ${d.version.version}${d.version.release ? `.${d.version.release}` : ''}`],
+          ['Up for', duration(n.uptime)],
+          n.cpu != null ? ['Processor', `${Math.round(n.cpu * 100)}%${n.cpuinfo && n.cpuinfo.cpus ? ` of ${n.cpuinfo.cpus} threads` : ''}`] : null,
+          n.memory ? ['Memory', `${bytes(n.memory.used)} of ${bytes(n.memory.total)}`] : null,
+          n.root ? ['System disk', `${bytes(n.root.used)} of ${bytes(n.root.total)}`] : null,
+          d.time && d.time.timezone ? ['Time zone', d.time.timezone] : null,
+        ]} />
+      )}
+      <Section title="Updates" hint="Packages waiting to be installed on the backup server." actions={<><Btn onClick={refresh}>Check for updates</Btn>{pkgs.length > 0 && (shell ? <Btn kind="primary" onClick={install}>Install updates</Btn> : <Btn onClick={() => ui.toast('Set up shell access for this server on the Servers page first: the backup server has no API to install updates.')}>Install updates</Btn>)}</>}>
+        <Loading state={upd}>
+          <Table
+            rows={pkgs}
+            rowKey={(p) => p.Package}
+            empty="Up to date"
+            emptyHint="Nothing is waiting. Check for updates to ask again."
+            cols={[
+              { key: 'Package', head: 'Package', cls: 'name mono' },
+              { key: 'OldVersion', head: 'Installed', cls: 'mono' },
+              { key: 'Version', head: 'Available', cls: 'mono' },
+            ]}
+          />
+        </Loading>
+      </Section>
+      <Section title="Disks" hint="The drives in the backup server, with the health report each one keeps about itself (SMART). Choose a disk for every detail. A backup server inside a container or virtual machine sees its host's disks but usually cannot read their health.">
+        <PbsDiskList api={api} server={server} shell={shell} />
+      </Section>
+      <Section title="Scheduled tasks" hint="Commands the host runs by itself on a schedule (cron jobs). The backup server's own jobs (verification, pruning, clean-up) are under Jobs.">
+        {shell ? <HostCron server={server} noun="backup server" /> : <div className="banner">Tandem needs shell access to {server.name} to read its scheduled tasks, because the backup server has no API for them. Set it up on the Servers page.</div>}
+      </Section>
+    </>
   );
 }

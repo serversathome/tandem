@@ -49,6 +49,28 @@ export function makeMockPbs({ second = false } = {}) {
   routes['/config/verify'] = () => verifyJobs;
   routes['/config/prune'] = () => pruneJobs;
   routes['/access/permissions'] = () => ({ '/': { 'Datastore.Audit': true, 'Datastore.Modify': true, 'Datastore.Verify': true, 'Datastore.Prune': true }, '/datastore': { 'Datastore.Audit': true, 'Datastore.Modify': true, 'Datastore.Verify': true, 'Datastore.Prune': true } });
+  // the host's disks: a boot SSD and four data disks, one of them wearing
+  routes['/nodes/localhost/disks/list'] = () => [
+    { name: 'sda', devpath: '/dev/sda', 'disk-type': 'ssd', model: 'Samsung SSD 870 EVO 250GB', serial: second ? 'S6PENL0T112233' : 'S6PENL0R998877', size: 250059350016, status: 'passed', wearout: 96, used: 'partitions', rpm: null, gpt: true },
+    ...['sdb', 'sdc', 'sdd', 'sde'].map((n, k) => ({ name: n, devpath: `/dev/${n}`, 'disk-type': 'hdd', model: 'WDC WUH721414ALE6L4', serial: `${second ? '9JG' : '8HK'}${k}XQ2V`, size: 14000519643136, status: 'passed', wearout: null, used: 'zfs', rpm: 7200, gpt: true })),
+  ];
+  routes['/nodes/localhost/disks/smart'] = (q) => {
+    const disk = String((q && q.disk) || '');
+    if (disk === 'sda') return { status: 'passed', wearout: 96, attributes: [
+      { id: '9', name: 'Power_On_Hours', value: '99', normalized: 99, worst: 99, threshold: 0, raw: second ? '15220' : '8410', flags: '-O--CK', fail: '-' },
+      { id: '5', name: 'Reallocated_Sector_Ct', value: '100', normalized: 100, worst: 100, threshold: 10, raw: '0', flags: 'PO--CK', fail: '-' },
+      { id: '177', name: 'Wear_Leveling_Count', value: '96', normalized: 96, worst: 96, threshold: 0, raw: '41', flags: 'PO--C-', fail: '-' },
+      { id: '194', name: 'Temperature_Celsius', value: '67', normalized: 67, worst: 52, threshold: 0, raw: '33', flags: '-O---K', fail: '-' },
+    ] };
+    const wearing = !second && disk === 'sdd';
+    return { status: 'passed', attributes: [
+      { id: '5', name: 'Reallocated_Sector_Ct', value: '100', normalized: 100, worst: 100, threshold: 5, raw: wearing ? '16' : '0', flags: 'PO--CK', fail: '-' },
+      { id: '9', name: 'Power_On_Hours', value: '96', normalized: 96, worst: 96, threshold: 0, raw: second ? '31877' : '26554', flags: '-O--C-', fail: '-' },
+      { id: '194', name: 'Temperature_Celsius', value: '55', normalized: 55, worst: 41, threshold: 0, raw: '38', flags: '-O----', fail: '-' },
+      { id: '197', name: 'Current_Pending_Sector', value: '100', normalized: 100, worst: 100, threshold: 0, raw: '0', flags: '-O--C-', fail: '-' },
+      { id: '198', name: 'Offline_Uncorrectable', value: '100', normalized: 100, worst: 100, threshold: 0, raw: '0', flags: '-O--CK', fail: '-' },
+    ] };
+  };
   routes['/nodes/localhost/time'] = () => ({ timezone: 'America/New_York', time: now(), localtime: now() - 18000 });
   const ran = (type, id, status = 'OK') => {
     const t = { upid: upid(type, id + ':' + Math.random().toString(16).slice(2, 8)), worker_type: type, worker_id: id, user: 'root@pam!tandem', starttime: now(), endtime: now() + 4, status, node: 'localhost' };
@@ -88,6 +110,7 @@ export function makeMockPbs({ second = false } = {}) {
       return null;
     }
     if (/^\/config\/datastore\/[^/]+$/.test(path)) { if (body && body['gc-schedule']) gc.schedule = body['gc-schedule']; if (body && [].concat(body.delete || []).includes('gc-schedule')) delete gc.schedule; return null; }
+    if (path === '/nodes/localhost/apt/update' && method === 'POST') return ran('aptupdate', '');
     throw Object.assign(new Error(`demo: ${method} ${path} is not simulated`), { status: 501 });
   };
   return {

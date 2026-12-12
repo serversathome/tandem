@@ -85,31 +85,10 @@ export function smartVerdict(m) {
   return { tone: 'good', word: 'Healthy', why: m.tests ? 'No bad sectors and every recent self-test passed.' : 'No bad sectors, and the drive reports itself healthy.' };
 }
 
-// Disks that are not healthy stand out: a tinted row, the reason under the status, and
-// a box above the table that names them. `rows` are { key, name, where, v, open }.
+// Disks that are not healthy stand out: a tinted row with the reason under the status,
+// sorted to the top of the table.
 export const diskRowClass = (v) => (v.tone === 'bad' ? 'row-bad' : v.tone === 'warn' ? 'row-warn' : '');
 export const diskReason = (v) => String(v.why || '').split('. ')[0].replace(/\.$/, '');
-export function DiskAlerts({ rows }) {
-  const bad = rows.filter((r) => r.v.tone === 'bad');
-  const warn = rows.filter((r) => r.v.tone === 'warn');
-  if (!bad.length && !warn.length) return null;
-  const n = bad.length + warn.length;
-  return (
-    <div className={`banner disk-alerts ${bad.length ? 'bad' : 'warn'}`}>
-      <strong>{n === 1 ? '1 disk needs' : `${n} disks need`} a look.</strong>{' '}
-      {bad.length ? 'A failing disk should be replaced soon; make sure your backups are current.' : 'Not failing yet, but worth watching.'}
-      <ul>
-        {[...bad, ...warn].map((r) => (
-          <li key={r.key}>
-            <button type="button" className="linkish" onClick={r.open}>{r.name}{r.where ? ` on ${r.where}` : ''}</button>
-            <Status tone={r.v.tone}>{r.v.word}</Status>
-            <span className="muted">{diskReason(r.v)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 const healthOrder = (v) => ({ bad: 0, warn: 1, good: 2, off: 3 }[v.tone] ?? 3);
 
 // Add or change the snapshot schedule of one dataset. `task` is the existing schedule, if any.
@@ -497,7 +476,6 @@ export function Pools() {
       <Section title="Disks" hint="Every drive TrueNAS can see, with the health report each drive keeps about itself (SMART). Choose a disk for details and self-tests.">
         {smartErr && <div className="banner">Health reports are unavailable: {smartErr}. They need an API key whose user may open the TrueNAS shell and run smartctl.</div>}
         <Loading state={disks}>
-          {smart.data && disks.data && <DiskAlerts rows={disks.data.map((d) => ({ key: d.identifier || d.name, name: d.name, v: smartVerdict(smartMap[d.name]), open: () => details(d.name) }))} />}
           <Table
             rows={smart.data && disks.data ? [...disks.data].sort((x, y) => healthOrder(smartVerdict(smartMap[x.name])) - healthOrder(smartVerdict(smartMap[y.name]))) : disks.data}
             rowKey={(d) => d.identifier || d.name}
