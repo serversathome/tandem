@@ -163,8 +163,8 @@ export function Notifications() {
                 cols={[
                   { key: 't', head: 'When', cls: 'nowrap', sort: (h) => h.t, cell: (h) => <span title={when(h.t)}>{ago(h.t)}</span> },
                   { key: 'title', head: 'Message', cls: 'name', cell: (h) => (<>{h.title}<span className="sub" style={{ whiteSpace: 'pre-line' }}>{h.body.length > 400 ? `${h.body.slice(0, 400)}…` : h.body}</span></>) },
-                  { key: 'to', head: 'To', cell: (h) => h.to.join(', ') },
-                  { key: 'ok', head: 'Result', cell: (h) => <Status tone={h.ok ? 'good' : 'bad'}>{h.ok ? 'Sent' : `Not sent${h.result ? `: ${h.result}` : ''}`}</Status> },
+                  { key: 'to', head: 'To', cell: (h) => h.to.map((n, k) => <span key={k} style={{ whiteSpace: 'nowrap', overflowWrap: 'normal', wordBreak: 'normal' }}>{n}{k < h.to.length - 1 ? ', ' : ''}</span>) },
+                  { key: 'ok', head: 'Result', cls: 'nowrap', cell: (h) => <Status tone={h.ok ? 'good' : 'bad'}>{h.ok ? 'Sent' : `Not sent${h.result ? `: ${h.result}` : ''}`}</Status> },
                 ]}
               />
             </Section>

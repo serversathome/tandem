@@ -50,6 +50,11 @@ export function makeMockPbs({ second = false } = {}) {
   routes['/config/prune'] = () => pruneJobs;
   routes['/access/permissions'] = () => ({ '/': { 'Datastore.Audit': true, 'Datastore.Modify': true, 'Datastore.Verify': true, 'Datastore.Prune': true }, '/datastore': { 'Datastore.Audit': true, 'Datastore.Modify': true, 'Datastore.Verify': true, 'Datastore.Prune': true } });
   // the host's disks: a boot SSD and four data disks, one of them wearing
+  routes['/nodes/localhost/status'] = () => ({ cpu: 0.03 + Math.random() * 0.02, uptime: 86400 * 41, loadavg: [0.12, 0.18, 0.15], memory: { total: 8 * GB, used: 1.4 * GB, free: 6.6 * GB }, root: { total: 32 * GB, used: 5 * GB, avail: 27 * GB }, kversion: 'Linux 6.17.2-1-pve', 'current-kernel': { release: '6.17.2-1-pve' }, cpuinfo: { cpus: 4, model: 'Intel(R) N100' } });
+  routes['/nodes/localhost/rrd'] = () => Array.from({ length: 70 }, (_, k) => ({ time: now() - (69 - k) * 60, cpu: 0.02 + 0.03 * Math.abs(Math.sin(k / 7)), memused: 1.3 * GB + 0.2 * GB * Math.abs(Math.sin(k / 11)), memtotal: 8 * GB, netin: 20000 + 900000 * (k % 23 === 0 ? 1 : 0.02), netout: 8000 + 15000 * Math.abs(Math.sin(k / 5)) }));
+  routes['/nodes/localhost/services'] = () => [
+    ['proxmox-backup', 'Proxmox Backup API Server'], ['proxmox-backup-proxy', 'Proxmox Backup API Proxy Server'], ['chrony', 'chrony, an NTP client/server'], ['cron', 'Regular background program processing daemon'], ['postfix', 'Postfix Mail Transport Agent'], ['sshd', 'OpenBSD Secure Shell server'], ['syslog', 'System Logging Service'], ['systemd-journald', 'Journal Service'],
+  ].map(([service, desc]) => ({ service, name: service, desc, state: 'running', 'unit-state': 'enabled' }));
   routes['/nodes/localhost/disks/list'] = () => [
     { name: 'sda', devpath: '/dev/sda', 'disk-type': 'ssd', model: 'Samsung SSD 870 EVO 250GB', serial: second ? 'S6PENL0T112233' : 'S6PENL0R998877', size: 250059350016, status: 'passed', wearout: 96, used: 'partitions', rpm: null, gpt: true },
     ...['sdb', 'sdc', 'sdd', 'sde'].map((n, k) => ({ name: n, devpath: `/dev/${n}`, 'disk-type': 'hdd', model: 'WDC WUH721414ALE6L4', serial: `${second ? '9JG' : '8HK'}${k}XQ2V`, size: 14000519643136, status: 'passed', wearout: null, used: 'zfs', rpm: 7200, gpt: true })),
@@ -111,6 +116,7 @@ export function makeMockPbs({ second = false } = {}) {
     }
     if (/^\/config\/datastore\/[^/]+$/.test(path)) { if (body && body['gc-schedule']) gc.schedule = body['gc-schedule']; if (body && [].concat(body.delete || []).includes('gc-schedule')) delete gc.schedule; return null; }
     if (path === '/nodes/localhost/apt/update' && method === 'POST') return ran('aptupdate', '');
+    if (/^\/nodes\/localhost\/services\/[^/]+\/restart$/.test(path)) return ran('srvrestart', path.split('/')[4]);
     throw Object.assign(new Error(`demo: ${method} ${path} is not simulated`), { status: 501 });
   };
   return {

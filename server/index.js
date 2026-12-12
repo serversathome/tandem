@@ -18,7 +18,7 @@ import { makeNotify } from './notify.js';
 import { makeHostCron } from './hostcron.js';
 import { makeHostSmart } from './hostsmart.js';
 
-const VERSION = '0.32.0';
+const VERSION = '0.33.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -151,6 +151,8 @@ const PBS_WRITES = [
   ['PUT', /^\/config\/datastore\/[^/]+$/],
   // refresh the list of waiting updates (it only downloads package lists)
   ['POST', /^\/nodes\/localhost\/apt\/update$/],
+  // restart one of its background services (Host & updates)
+  ['POST', /^\/nodes\/localhost\/services\/[A-Za-z0-9_.@-]+\/restart$/],
 ];
 
 async function handleCall(req, res) {

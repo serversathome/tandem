@@ -14,14 +14,14 @@ import { Notifications } from './pages/notify.jsx';
 import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
 import { ServerScope } from './scope.jsx';
 import { Fleet, TopSearch } from './pages/fleet.jsx';
-import { PbsBackups, PbsHost, PbsJobs, PbsOverview, PbsTasks } from './pages/pbs.jsx';
+import { PbsBackups, PbsCron, PbsHost, PbsJobs, PbsTasks } from './pages/pbs.jsx';
 import { BottomChrome, Ico, Mark, RailLinks, TopChrome, WindowBar, setSkin, useSkin } from './chrome.jsx';
 
 const PBS_NAV = [
-  ['/pbs/overview', 'Overview', 'overview'],
   ['/pbs/backups', 'Backups', 'backups'],
   ['/pbs/jobs', 'Jobs', 'protection'],
   ['/pbs/tasks', 'Activity', 'tasks'],
+  ['/pbs/cron', 'Scheduled tasks', 'cron'],
   ['/pbs/host', 'Host & updates', 'node'],
 ];
 const PVE_NAV = [
@@ -48,7 +48,7 @@ const TN_NAV = [
   ['/tn/system', 'System & updates', 'system'],
 ];
 // Pages that can show every server of their kind together.
-const COMBINED = ['/pve/guests', '/pve/storage', '/pve/backups', '/pve/tasks', '/tn/storage', '/tn/datasets', '/tn/files', '/tn/shares', '/tn/protection', '/tn/apps', '/tn/docker', '/tn/machines', '/tn/cron', '/tn/alerts', '/pbs/overview', '/pbs/backups', '/pbs/jobs', '/pbs/tasks'];
+const COMBINED = ['/pve/guests', '/pve/storage', '/pve/backups', '/pve/tasks', '/tn/storage', '/tn/datasets', '/tn/files', '/tn/shares', '/tn/protection', '/tn/apps', '/tn/docker', '/tn/machines', '/tn/cron', '/tn/alerts', '/pve/cron', '/pbs/backups', '/pbs/jobs', '/pbs/tasks', '/pbs/cron', '/pbs/host'];
 // Sidebar pages that work on one server at a time. With "All servers" chosen they first ask which one.
 const ONE_SERVER = ['/pve/node', '/tn/network', '/tn/services', '/tn/system'];
 const navOn = (href, route) => {
@@ -91,7 +91,7 @@ function resolve(route, allPve, allTn) {
   if (a === 'servers') return <Servers add={b === 'add' ? rest[0] : null} />;
   if (a === 'fleet') return <Fleet />;
   if (a === 'notifications') return <Notifications />;
-  if (a === 'pbs') return b === 'backups' ? <PbsBackups /> : b === 'jobs' ? <PbsJobs /> : b === 'tasks' ? <PbsTasks /> : b === 'host' ? <PbsHost /> : <PbsOverview />;
+  if (a === 'pbs') return b === 'backups' ? <PbsBackups /> : b === 'jobs' ? <PbsJobs /> : b === 'tasks' ? <PbsTasks /> : b === 'cron' ? <PbsCron /> : <PbsHost />;
   return (
     <div className="empty">
       <strong>Page not found</strong>
@@ -399,7 +399,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
     hasTn && { prefix: '/tn', title: 'TrueNAS', items: tnNav },
   ].filter(Boolean);
   // the backup server's first page answers to /pbs as well
-  const navRoute = route === '/pbs' ? '/pbs/overview' : route;
+  const navRoute = route === '/pbs' || route === '/pbs/overview' ? '/pbs/host' : route;
   const hit = [...PVE_NAV, ...TN_NAV].find(([href]) => navOn(href, route));
   const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/notifications' ? 'Notifications' : route === '/fleet' ? 'Health & updates' : route.startsWith('/pbs') ? (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] === 'Overview' ? 'Backup server' : (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] : hit ? hit[1] : 'Tandem';
   const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/pbs') ? 'Backup server' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
@@ -455,7 +455,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
             </nav>
             {hasPve && <NavGroup cls="pve" title="Proxmox" sub={subOf('pve')} items={PVE_NAV} route={route} status={status} all={status.allPve} />}
             {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={subOf('tn')} items={tnNav} route={route} status={status} all={status.allTn} />}
-            {status.servers.some((x) => x.kind === 'pbs') && <NavGroup cls="pbs" title="Backup server" sub={subOf('pbs')} items={PBS_NAV} route={route === '/pbs' ? '/pbs/overview' : route} status={status} all={status.allPbs} />}
+            {status.servers.some((x) => x.kind === 'pbs') && <NavGroup cls="pbs" title="Backup server" sub={subOf('pbs')} items={PBS_NAV} route={route === '/pbs' || route === '/pbs/overview' ? '/pbs/host' : route} status={status} all={status.allPbs} />}
             {!hasTn && hasDocker && <NavGroup cls="tn" title="Docker" items={[['/docker', 'Apps']]} route={route} />}
             <div className="rail-foot">
               <ThemeButton />

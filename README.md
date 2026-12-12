@@ -106,8 +106,9 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   access: every job in root's crontab, `/etc/crontab` and `/etc/cron.d`. Add, change, switch
   off and delete tasks in root's crontab (a copy is kept first) or Tandem's own
   `/etc/cron.d/tandem`; files that come from packages are shown and can be run, not changed.
-- **A Host & updates page for the backup server**: status, waiting updates (installed over
-  shell access), its disks with their health, and its scheduled tasks.
+- **The backup server is laid out like Proxmox and TrueNAS**: Backups, Jobs, Activity,
+  Scheduled tasks and Host & updates. Host & updates has the same charts, facts, updates,
+  disks and services as Proxmox's, plus its datastores.
 - **Disk self-tests on Proxmox and backup server hosts** when shell access is set up, with
   the full report and test history from smartctl, like on TrueNAS.
 - **Live figures for machines on TrueNAS**: processor, memory, address and disk use for each
@@ -251,7 +252,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.32.0` | Exactly that release. Never changes |
+| `0.33.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update

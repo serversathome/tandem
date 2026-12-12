@@ -7,7 +7,7 @@ import { HostDisks, withShellReports } from './pve.jsx';
 import { HostCron } from './tn2.jsx';
 import { ago, bytes, duration, when } from '../format.js';
 import { Btn, Facts, HelpDot, Loading, Meter, Page, Search, Section, Status, Table, useUI } from '../ui.jsx';
-import { AreaChart } from '../charts.jsx';
+import { AreaChart, Ring } from '../charts.jsx';
 
 // Proxmox Backup Server: what Proxmox VE never tells you about your backups. Whether they
 // have been checked and still read back, whether old ones are being cleaned up, how much
@@ -186,59 +186,60 @@ function PbsPage({ title, lede, help, children }) {
 }
 
 /* ---------- Overview ---------- */
-export function PbsOverview() {
+// The backup server's datastores: space, how much is checked and readable, deduplication,
+// when it fills up, and the gaps in its housekeeping. Part of Host & updates.
+function Datastores({ d }) {
+  const gaps = [
+    ...d.stores.filter((s) => !s.error && !d.prune.some((j) => j.store === s.store)).map((s) => ({ tone: 'warn', text: `Nothing removes old backups from ${s.store}, so it only ever grows. (Proxmox VE may still be pruning it from its own backup job.)` })),
+    ...d.stores.filter((s) => !s.error && !d.verify.some((j) => j.store === s.store)).map((s) => ({ tone: 'warn', text: `Backups in ${s.store} are never verified. A backup that cannot be read back is only discovered when you need it.` })),
+    ...d.stores.filter((s) => !s.error && !(s.gc && s.gc.schedule)).map((s) => ({ tone: 'warn', text: `No clean-up is scheduled for ${s.store}, so removed backups keep taking space.` })),
+    ...(d.sync.length ? [] : [{ tone: 'off', text: 'No copy is sent to a second backup server. If this one is lost, so are the backups.' }]),
+  ];
+  const cut = [...d.stores.map((s) => s.gc).filter(Boolean), ...d.prune, ...d.verify].filter((j) => j['last-run-state'] && j['last-run-state'] !== 'OK').length;
   return (
-    <PbsPage title="Backup server" lede="Whether your backups can be trusted: checked and readable, cleaned up on time, and with room to grow.">
-      {(d) => {
-        const gaps = [
-          ...d.stores.filter((s) => !s.error && !d.prune.some((j) => j.store === s.store)).map((s) => ({ tone: 'warn', text: `Nothing removes old backups from ${s.store}, so it only ever grows. (Proxmox VE may still be pruning it from its own backup job.)` })),
-          ...d.stores.filter((s) => !s.error && !d.verify.some((j) => j.store === s.store)).map((s) => ({ tone: 'warn', text: `Backups in ${s.store} are never verified. A backup that cannot be read back is only discovered when you need it.` })),
-          ...d.stores.filter((s) => !s.error && !(s.gc && s.gc.schedule)).map((s) => ({ tone: 'warn', text: `No clean-up is scheduled for ${s.store}, so removed backups keep taking space.` })),
-          ...(d.sync.length ? [] : [{ tone: 'off', text: 'No copy is sent to a second backup server. If this one is lost, so are the backups.' }]),
-        ];
-        const cut = [...d.stores.map((s) => s.gc).filter(Boolean), ...d.prune, ...d.verify].filter((j) => j['last-run-state'] && j['last-run-state'] !== 'OK').length;
-        return (
-          <>
-            <div className="panel-grid">
-              {d.stores.map((s) => {
-                const gc = s.gc || {};
-                const dedup = gc['disk-bytes'] ? gc['index-data-bytes'] / gc['disk-bytes'] : null;
-                const full = s['estimated-full-date'];
-                return (
-                  <div className="panel wide" key={s.store}>
-                    <div className="panel-title">Datastore {s.store}<HelpDot label="Datastore" /></div>
-                    {s.error ? <div className="banner bad" style={{ marginTop: 10 }}>This datastore cannot be read: {s.error}</div> : (
-                      <>
-                        <Meter label="Space used" metric="disk" value={s.total ? (s.used / s.total) * 100 : 0} text={`${bytes(s.used)} of ${bytes(s.total)}`} />
-                        <div style={{ height: 16 }} />
-                        <Facts items={[
-                          ['Backups kept', `${s.snaps.length.toLocaleString()} of ${s.machines} machine${s.machines === 1 ? '' : 's'}`],
-                          ['Checked and readable', `${s.verified.ok.toLocaleString()} of ${s.snaps.length.toLocaleString()}${s.verified.failed ? `, ${s.verified.failed} FAILED` : ''}${s.verified.none ? `, ${s.verified.none} not checked yet` : ''}`],
-                          ['Saved by storing identical data once', dedup ? `${dedup.toFixed(1)}x: ${bytes(gc['index-data-bytes'])} of backups fit in ${bytes(gc['disk-bytes'])}` : null],
-                          ['Expected to be full', full && full > Date.now() / 1000 ? `${new Date(full * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'long' })} at the current pace` : 'Not at the current pace'],
-                          ['Waiting for the next clean-up', gc['pending-bytes'] ? `${bytes(gc['pending-bytes'])} of removed backups` : null],
-                        ]} />
-                        {usageHistory(s).enough && (
-                          <div style={{ marginTop: 14 }}>
-                            <AreaChart title={`Space used, last ${usageHistory(s).days} days`} height={90} format={bytes} times={usageHistory(s).times} series={[{ name: 'Used', color: 'var(--m-disk)', values: usageHistory(s).values }]} />
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                );
-              })}
+    <>
+      <div className="panel-grid">
+        {d.stores.map((s) => {
+          const gc = s.gc || {};
+          const dedup = gc['disk-bytes'] ? gc['index-data-bytes'] / gc['disk-bytes'] : null;
+          const full = s['estimated-full-date'];
+          return (
+            <div className="panel wide" key={s.store}>
+              <div className="panel-title">Datastore {s.store}<HelpDot label="Datastore" /></div>
+              {s.error ? <div className="banner bad" style={{ marginTop: 10 }}>This datastore cannot be read: {s.error}</div> : (
+                <>
+                  <Meter label="Space used" metric="disk" value={s.total ? (s.used / s.total) * 100 : 0} text={`${bytes(s.used)} of ${bytes(s.total)}`} />
+                  <div style={{ height: 16 }} />
+                  <Facts items={[
+                    ['Backups kept', `${s.snaps.length.toLocaleString()} of ${s.machines} machine${s.machines === 1 ? '' : 's'}`],
+                    ['Checked and readable', `${s.verified.ok.toLocaleString()} of ${s.snaps.length.toLocaleString()}${s.verified.failed ? `, ${s.verified.failed} FAILED` : ''}${s.verified.none ? `, ${s.verified.none} not checked yet` : ''}`],
+                    ['Saved by storing identical data once', dedup ? `${dedup.toFixed(1)}x: ${bytes(gc['index-data-bytes'])} of backups fit in ${bytes(gc['disk-bytes'])}` : null],
+                    ['Expected to be full', full && full > Date.now() / 1000 ? `${new Date(full * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'long' })} at the current pace` : 'Not at the current pace'],
+                    ['Waiting for the next clean-up', gc['pending-bytes'] ? `${bytes(gc['pending-bytes'])} of removed backups` : null],
+                  ]} />
+                  {usageHistory(s).enough && (
+                    <div style={{ marginTop: 14 }}>
+                      <AreaChart title={`Space used, last ${usageHistory(s).days} days`} height={90} format={bytes} times={usageHistory(s).times} series={[{ name: 'Used', color: 'var(--m-disk)', values: usageHistory(s).values }]} />
+                    </div>
+                  )}
+                </>
+              )}
             </div>
-            <ul className="list" style={{ margin: '4px 0 18px' }}>
-              {gaps.map((g, k) => <li key={k}><Status tone={g.tone}><span style={{ whiteSpace: 'normal' }}>{g.text}</span></Status></li>)}
-              <li className="click" role="link" tabIndex={0} onClick={() => (window.location.hash = '/pbs/jobs')}><Status tone={cut ? 'warn' : 'good'}>{cut ? `${cut} housekeeping job${cut === 1 ? '' : 's'} did not finish properly last time. Open Jobs to run ${cut === 1 ? 'it' : 'them'} again.` : 'Every housekeeping job finished properly last time.'}</Status></li>
-              {d.stores.some((s) => s.bad.length > 0) && <li className="click" role="link" tabIndex={0} onClick={() => (window.location.hash = '/pbs/backups')}><Status tone="bad">{d.stores.reduce((a, s) => a + s.bad.length, 0)} backup(s) failed verification. Open Backups to see which.</Status></li>}
-            </ul>
-          </>
-        );
-      }}
-    </PbsPage>
+          );
+        })}
+      </div>
+      <ul className="list" style={{ margin: '4px 0 18px' }}>
+        {gaps.map((g, k) => <li key={k}><Status tone={g.tone}><span style={{ whiteSpace: 'normal' }}>{g.text}</span></Status></li>)}
+        <li className="click" role="link" tabIndex={0} onClick={() => (window.location.hash = '/pbs/jobs')}><Status tone={cut ? 'warn' : 'good'}>{cut ? `${cut} housekeeping job${cut === 1 ? '' : 's'} did not finish properly last time. Open Jobs to run ${cut === 1 ? 'it' : 'them'} again.` : 'Every housekeeping job finished properly last time.'}</Status></li>
+        {d.stores.some((s) => s.bad.length > 0) && <li className="click" role="link" tabIndex={0} onClick={() => (window.location.hash = '/pbs/backups')}><Status tone="bad">{d.stores.reduce((a, s) => a + s.bad.length, 0)} backup(s) failed verification. Open Backups to see which.</Status></li>}
+      </ul>
+    </>
   );
+}
+
+// The old Overview address still works: it shows Host & updates.
+export function PbsOverview() {
+  return <PbsHost />;
 }
 
 /* ---------- Jobs ---------- */
@@ -506,20 +507,34 @@ function PbsDiskList({ api, server, shell }) {
 export function PbsHost() {
   const status = useContext(StatusCtx);
   return (
-    <PbsPage title="Host & updates" lede="The machine the backup server runs on: how it is doing, waiting updates, its disks and the commands it runs on a schedule.">
+    <PbsPage title="Host & updates" lede="The machine the backup server runs on, and the datastores where it keeps backups.">
       {(d, reload, api, server) => <PbsHostBody d={d} api={api} server={server} shell={!!(status.servers.find((x) => x.id === server.id) || {}).shell} />}
     </PbsPage>
   );
 }
+export function PbsCron() {
+  const status = useContext(StatusCtx);
+  return (
+    <PbsPage title="Scheduled tasks" lede="Commands the backup server's host runs by itself on a schedule (cron jobs). Its own housekeeping (verification, pruning, clean-up) is under Jobs.">
+      {(d, reload, api, server) => ((status.servers.find((x) => x.id === server.id) || {}).shell ? <HostCron server={server} noun="backup server" /> : <div className="banner">Tandem needs shell access to {server.name} to read its scheduled tasks, because the backup server has no API for them. Set it up on the Servers page.</div>)}
+    </PbsPage>
+  );
+}
+const rate = (v) => `${bytes(v)}/s`;
 function PbsHostBody({ d, api, server, shell }) {
   const ui = useUI();
+  const st = useLive(() => api.get('/nodes/localhost/status'), [server.id], 6000);
+  const hist = useLive(() => api.get('/nodes/localhost/rrd', { timeframe: 'hour', cf: 'AVERAGE' }).catch(() => []), [server.id], 30000);
   const upd = useLive(() => api.get('/nodes/localhost/apt/update').catch(() => []), [server.id], 0);
-  const n = d.node || {};
+  const svc = useLive(() => api.get('/nodes/localhost/services').catch(() => []), [server.id], 20000);
+  const s = st.data;
+  const rr = hist.data || [];
+  const rt = rr.map((x) => x.time * 1000);
   const pkgs = upd.data || [];
-  const refresh = async () => {
+  const check = async () => {
     await ui.act(async () => {
       const upid = await api.post('/nodes/localhost/apt/update', {});
-      // wait for the refresh to finish (it only downloads package lists)
+      // it only downloads package lists; wait for it to finish
       for (let k = 0; k < 40 && upid; k++) {
         const t = await api.get(`/nodes/localhost/tasks/${encodeURIComponent(upid)}/status`).catch(() => null);
         if (!t || t.status === 'stopped') break;
@@ -529,41 +544,83 @@ function PbsHostBody({ d, api, server, shell }) {
     upd.reload();
   };
   const install = async () => {
+    if (!shell) return ui.toast('Set up shell access for this server on the Servers page first: the backup server has no API to install updates.');
     const ok = await ui.confirm({ title: `Install ${pkgs.length} update${pkgs.length === 1 ? '' : 's'} on ${server.name}?`, body: 'Tandem installs them over its shell access, keeping your configuration files. Backups that are running carry on; the web interface may blink for a moment while the backup server restarts its services. Follow it on Health & updates.', action: 'Install updates' });
     if (ok && (await ui.act(() => fleetAction('start', { servers: [{ id: server.id }], reboot: false }), 'Update started'))) window.location.hash = '/fleet';
   };
+  const restartSvc = async (x) => {
+    const ok = await ui.confirm({ title: `Restart ${x.name}?`, body: x.desc, action: 'Restart service' });
+    if (ok && (await ui.act(() => api.post(`/nodes/localhost/services/${encodeURIComponent(x.service)}/restart`, {}), `${x.name} restarted`))) svc.reload();
+  };
+  const pctOf = (a, b) => (b ? (a / b) * 100 : 0);
   return (
     <>
-      {n.uptime != null && (
-        <Facts items={[
-          ['Version', `Proxmox Backup Server ${d.version.version}${d.version.release ? `.${d.version.release}` : ''}`],
-          ['Up for', duration(n.uptime)],
-          n.cpu != null ? ['Processor', `${Math.round(n.cpu * 100)}%${n.cpuinfo && n.cpuinfo.cpus ? ` of ${n.cpuinfo.cpus} threads` : ''}`] : null,
-          n.memory ? ['Memory', `${bytes(n.memory.used)} of ${bytes(n.memory.total)}`] : null,
-          n.root ? ['System disk', `${bytes(n.root.used)} of ${bytes(n.root.total)}`] : null,
-          d.time && d.time.timezone ? ['Time zone', d.time.timezone] : null,
-        ]} />
-      )}
-      <Section title="Updates" hint="Packages waiting to be installed on the backup server." actions={<><Btn onClick={refresh}>Check for updates</Btn>{pkgs.length > 0 && (shell ? <Btn kind="primary" onClick={install}>Install updates</Btn> : <Btn onClick={() => ui.toast('Set up shell access for this server on the Servers page first: the backup server has no API to install updates.')}>Install updates</Btn>)}</>}>
+      <Loading state={st}>
+        {s && (
+          <>
+            <div className="panel-grid">
+              <div className="panel wide">
+                <div className="rings" style={{ padding: 0 }}>
+                  <Ring label="Processor" value={(s.cpu || 0) * 100} sub={s.cpuinfo ? `${s.cpuinfo.cpus} threads` : ''} size={118} />
+                  <Ring label="Memory" value={pctOf(s.memory.used, s.memory.total)} sub={`${bytes(s.memory.used)} / ${bytes(s.memory.total)}`} size={118} />
+                  {s.root && <Ring label="System disk" value={pctOf(s.root.used, s.root.total)} sub={`${bytes(s.root.used)} / ${bytes(s.root.total)}`} size={118} />}
+                </div>
+              </div>
+              <div className="panel"><AreaChart title="Processor, last hour" times={rt} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: rr.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} /></div>
+              <div className="panel"><AreaChart title="Memory, last hour" times={rt} max={s.memory.total} format={bytes} series={[{ name: 'Memory', color: 'var(--m-mem)', values: rr.map((x) => x.memused) }]} /></div>
+              <div className="panel"><AreaChart title="Network, last hour" times={rt} format={rate} series={[{ name: 'In', color: 'var(--m-net-in)', values: rr.map((x) => x.netin) }, { name: 'Out', color: 'var(--m-net-out)', values: rr.map((x) => x.netout) }]} /></div>
+            </div>
+            <Facts
+              items={[
+                ['Name', server.name],
+                ['Backup server version', `${d.version.version}${d.version.release ? `.${d.version.release}` : ''}`],
+                ['Kernel', (s['current-kernel'] && s['current-kernel'].release) || s.kversion],
+                ['Processor', s.cpuinfo && `${s.cpuinfo.model || 'Processor'} (${s.cpuinfo.cpus} threads)`],
+                ['Running for', s.uptime != null ? duration(s.uptime) : null],
+                ['Load', s.loadavg && s.loadavg.join('  ')],
+              ]}
+            />
+          </>
+        )}
+      </Loading>
+      <Section title="Datastores" hint="Where the backup server keeps backups: whether they can be trusted (checked and readable), cleaned up on time, and with room to grow.">
+        <Datastores d={d} />
+      </Section>
+      <Section
+        title="Updates"
+        hint="Packages waiting to be installed on the backup server. Tandem installs them over its shell access and tells you how it went on Health & updates."
+        actions={<><Btn onClick={check}>Check for updates</Btn>{pkgs.length > 0 && <Btn kind="primary" onClick={install}>Install {pkgs.length} update{pkgs.length === 1 ? '' : 's'}</Btn>}</>}
+      >
         <Loading state={upd}>
           <Table
             rows={pkgs}
             rowKey={(p) => p.Package}
             empty="Up to date"
-            emptyHint="Nothing is waiting. Check for updates to ask again."
+            emptyHint="No updates are waiting, as of the last check."
             cols={[
-              { key: 'Package', head: 'Package', cls: 'name mono' },
+              { key: 'Package', head: 'Package', cls: 'name', cell: (p) => (<>{p.Package}{p.Title && <span className="sub">{p.Title}</span>}</>) },
               { key: 'OldVersion', head: 'Installed', cls: 'mono' },
               { key: 'Version', head: 'Available', cls: 'mono' },
+              { key: 'kind', head: '', right: true, cell: (p) => (/kernel/.test(p.Package) ? <span className="tag">Needs a restart</span> : null) },
             ]}
           />
         </Loading>
       </Section>
-      <Section title="Disks" hint="The drives in the backup server, with the health report each one keeps about itself (SMART). Choose a disk for every detail. A backup server inside a container or virtual machine sees its host's disks but usually cannot read their health.">
+      <Section title="Disks" hint="The drives in this host, with the health report each one keeps about itself (SMART). Choose a disk for every detail. A backup server inside a container or virtual machine sees its host's disks but usually cannot read their health.">
         <PbsDiskList api={api} server={server} shell={shell} />
       </Section>
-      <Section title="Scheduled tasks" hint="Commands the host runs by itself on a schedule (cron jobs). The backup server's own jobs (verification, pruning, clean-up) are under Jobs.">
-        {shell ? <HostCron server={server} noun="backup server" /> : <div className="banner">Tandem needs shell access to {server.name} to read its scheduled tasks, because the backup server has no API for them. Set it up on the Servers page.</div>}
+      <Section title="Services" hint="The background programs that make the backup server work. You should rarely need to touch these.">
+        <Loading state={svc}>
+          <Table
+            rows={(svc.data || []).filter((x) => x['unit-state'] !== 'not-found' && x['unit-state'] !== 'masked')}
+            rowKey={(x) => x.service}
+            cols={[
+              { key: 'name', head: 'Service', cls: 'name', cell: (x) => (<>{x.name}<span className="sub">{x.desc}</span></>) },
+              { key: 'state', head: 'Status', cell: (x) => <Status tone={x.state === 'running' ? 'good' : x['unit-state'] === 'disabled' ? 'off' : 'bad'}>{x.state === 'running' ? 'Running' : x['unit-state'] === 'disabled' ? 'Off' : 'Stopped'}</Status> },
+              { key: 'act', head: '', right: true, cell: (x) => (x.state === 'running' ? <Btn sm onClick={() => restartSvc(x)}>Restart</Btn> : null) },
+            ]}
+          />
+        </Loading>
       </Section>
     </>
   );

@@ -1761,6 +1761,24 @@ export function Protection() {
     await ui.act(() => (t ? tn('pool.scrub.update', t.id, body) : tn('pool.scrub.create', { ...body, pool: Number(v.pool), enabled: true })), t ? 'Scrub schedule saved' : 'Scrub scheduled');
     scrub.reload();
   };
+  // Run (or stop) a scrub of this pool right now, outside its schedule.
+  const scrubNow = async (t) => {
+    const p = (await tn('pool.query', [['name', '=', t.pool_name]]).catch(() => []))[0];
+    const running = p && p.scan && p.scan.function === 'SCRUB' && p.scan.state === 'SCANNING';
+    const ok = await ui.confirm(
+      running
+        ? { title: `Stop the check on ${t.pool_name}?`, body: 'A scrub of this pool is running now. You can start it again later; nothing is harmed by stopping.', action: 'Stop check' }
+        : { title: `Check ${t.pool_name} for errors now?`, body: 'A scrub reads every block in the pool and repairs anything damaged. It can take hours and makes the disks busy, so things may feel slower until it finishes. The schedule carries on as before.', action: 'Start check' }
+    );
+    if (!ok) return;
+    await ui.act(() => tn('pool.scrub.scrub', t.pool_name, running ? 'STOP' : 'START'), running ? 'Check stopped' : 'Check started. Follow it on Pools & disks.');
+  };
+  const scrubMenu = (t) => [
+    { label: 'Scrub now', onClick: () => scrubNow(t) },
+    { label: 'Change', onClick: () => editScrub(t) },
+    '-',
+    { label: 'Remove schedule', danger: true, onClick: () => removeScrub(t) },
+  ];
   const removeScrub = async (t) => {
     const ok = await ui.confirm({ title: `Stop scrubbing ${t.pool_name} on a schedule?`, body: 'The pool is no longer checked automatically. You can still run a check by hand from Pools & disks, or schedule one again.', action: 'Remove schedule', danger: true });
     if (!ok) return;
@@ -1846,6 +1864,8 @@ export function Protection() {
           <Table
             rows={scrub.data}
             rowKey={(t) => t.id}
+            onRow={(t) => editScrub(t)}
+            onContext={(t, e) => ui.menu(e, scrubMenu(t))}
             empty="No scheduled scrubs"
             cols={[
               { key: 'pool', head: 'Pool', cls: 'name', cell: (t) => t.pool_name },

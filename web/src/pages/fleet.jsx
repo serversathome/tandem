@@ -110,7 +110,7 @@ export function Fleet() {
       if (serious.length > 3) list.push({ tone: 'warn', text: `and ${serious.length - 3} more warnings`, path: '/tn/alerts' });
       return list;
     });
-    const b = await settle(status.servers.filter((x) => x.kind === 'pbs' && !x.problem), async (s) => pbsTrouble(await loadPbs(s.id)).map((x) => ({ path: '/pbs/overview', ...x })));
+    const b = await settle(status.servers.filter((x) => x.kind === 'pbs' && !x.problem), async (s) => pbsTrouble(await loadPbs(s.id)).map((x) => ({ path: '/pbs/host', ...x })));
     for (const r of [...p, ...t, ...b]) for (const it of r.data || []) out.push({ s: r.s, ...it });
     return out.sort((a, b) => (a.tone === 'bad' ? 0 : 1) - (b.tone === 'bad' ? 0 : 1));
   }, [], 30000);
@@ -257,11 +257,11 @@ export function Fleet() {
           <Table
             rows={upd.data || []}
             rowKey={(r) => r.s.id}
-            onRow={(r) => go(r.s, r.s.kind === 'pve' ? '/pve/node' : r.s.kind === 'pbs' ? '/pbs/overview' : '/tn/system')}
+            onRow={(r) => go(r.s, r.s.kind === 'pve' ? '/pve/node' : r.s.kind === 'pbs' ? '/pbs/host' : '/tn/system')}
             onContext={(r, e) => ui.menu(e, [
               canUpdate(r) && { label: r.s.kind !== 'tn' ? `Update ${r.s.name} (${r.data.packages} package${r.data.packages === 1 ? '' : 's'})` : `Update ${r.s.name} to ${r.data.next}`, onClick: () => startOne(r) },
               canUpdate(r) && '-',
-              { label: `Open ${r.s.name}`, onClick: () => go(r.s, r.s.kind === 'pve' ? '/pve/node' : r.s.kind === 'pbs' ? '/pbs/overview' : '/tn/system') },
+              { label: `Open ${r.s.name}`, onClick: () => go(r.s, r.s.kind === 'pve' ? '/pve/node' : r.s.kind === 'pbs' ? '/pbs/host' : '/tn/system') },
               r.s.kind === 'tn' && r.data && r.data.apps > 0 && { label: 'See its app updates', onClick: () => go(r.s, '/tn/apps') },
             ])}
             empty="No servers yet"
@@ -282,7 +282,7 @@ export function Fleet() {
               },
               { key: 'apps', head: 'App updates', sort: (r) => (r.data && r.data.apps) || 0, cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.apps ? `${r.data.apps} app${r.data.apps === 1 ? '' : 's'}` : <span className="muted">None</span>) : '-') },
               { key: 'deps', head: 'A restart would pause', cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.running.length ? <Status tone="warn"><span style={{ whiteSpace: 'normal' }}>{r.data.running.length} running machine{r.data.running.length === 1 ? '' : 's'}: {r.data.running.slice(0, 4).join(', ')}{r.data.running.length > 4 ? '…' : ''}</span></Status> : <span className="muted">Nothing on Proxmox</span>) : r.s.kind === 'pve' ? <span className="muted">Its own machines</span> : '-') },
-              { key: 'act', head: '', right: true, cell: (r) => (<div className="row-actions">{canUpdate(r) && <Btn sm kind="primary" onClick={() => startOne(r)}>Update</Btn>}<Btn sm onClick={() => go(r.s, r.s.kind === 'pve' ? '/pve/node' : r.s.kind === 'pbs' ? '/pbs/overview' : '/tn/system')}>Open</Btn></div>) },
+              { key: 'act', head: '', right: true, cell: (r) => (<div className="row-actions">{canUpdate(r) && <Btn sm kind="primary" onClick={() => startOne(r)}>Update</Btn>}<Btn sm onClick={() => go(r.s, r.s.kind === 'pve' ? '/pve/node' : r.s.kind === 'pbs' ? '/pbs/host' : '/tn/system')}>Open</Btn></div>) },
             ]}
           />
         </Loading>
@@ -466,7 +466,7 @@ export function TopSearch() {
             const stores = await api.get('/admin/datastore').catch(() => []);
             const [prune, verify, sync] = await Promise.all([api.get('/admin/prune').catch(() => []), api.get('/admin/verify').catch(() => []), api.get('/admin/sync').catch(() => [])]);
             for (const st of stores) {
-              out.push({ s, kind: 'Datastore', name: st.store, sub: st.comment || '', path: '/pbs/overview' });
+              out.push({ s, kind: 'Datastore', name: st.store, sub: st.comment || '', path: '/pbs/host' });
               // the machine's name is only on its backups (as their note), so read those and group them
               const snaps = await api.get(`/admin/datastore/${encodeURIComponent(st.store)}/snapshots`).catch(() => []);
               const groups = new Map();

@@ -256,8 +256,8 @@ function BackupHost({ server }) {
   if (d && d.blind) {
     body = (
       <>
-        <div className="host-head"><div><div className="eyebrow pve">Proxmox Backup Server</div><h2><a className="plain" href="#/pbs/overview">{server.name}</a></h2></div><Status tone="warn">No permissions</Status></div>
-        <ul className="list"><li className="click" role="link" tabIndex={0} onClick={() => (window.location.hash = '/pbs/overview')}><Status tone="warn"><span style={{ whiteSpace: 'normal' }}>Its API token has no permissions yet, so Tandem cannot see its datastores. Open it for the two steps to fix that.</span></Status></li></ul>
+        <div className="host-head"><div><div className="eyebrow pve">Proxmox Backup Server</div><h2><a className="plain" href="#/pbs/host">{server.name}</a></h2></div><Status tone="warn">No permissions</Status></div>
+        <ul className="list"><li className="click" role="link" tabIndex={0} onClick={() => (window.location.hash = '/pbs/host')}><Status tone="warn"><span style={{ whiteSpace: 'normal' }}>Its API token has no permissions yet, so Tandem cannot see its datastores. Open it for the two steps to fix that.</span></Status></li></ul>
       </>
     );
   } else if (d) {
@@ -271,7 +271,7 @@ function BackupHost({ server }) {
     const cut = [...ok.map((x) => x.gc).filter(Boolean), ...d.prune, ...d.verify, ...d.sync].filter((j) => j['last-run-state'] && j['last-run-state'] !== 'OK').length;
     const trouble = pbsTrouble(d);
     const attention = [
-      ...trouble.map((t) => ({ tone: t.tone, text: t.text, href: `#${t.path || '/pbs/overview'}` })),
+      ...trouble.map((t) => ({ tone: t.tone, text: t.text, href: `#${t.path || '/pbs/host'}` })),
       ...(cut && !trouble.some((t) => /cut short|failed in the last/.test(t.text)) ? [{ tone: 'warn', text: `${cut} housekeeping job${cut === 1 ? '' : 's'} did not finish properly last time`, href: '#/pbs/jobs' }] : []),
       ...(d.updates && d.updates.length ? [{ tone: 'off', text: `${d.updates.length} update${d.updates.length === 1 ? '' : 's'} waiting`, href: '#/fleet' }] : []),
     ];
@@ -294,17 +294,17 @@ function BackupHost({ server }) {
         <div className="host-head">
           <div>
             <div className="eyebrow pve">Proxmox Backup Server</div>
-            <h2><a className="plain" href="#/pbs/overview" title="Open the backup server">{server.name}</a></h2>
+            <h2><a className="plain" href="#/pbs/host" title="Open the backup server">{server.name}</a></h2>
             <div className="host-meta">version {d.version.version}{d.node && d.node.uptime ? ` · up ${duration(d.node.uptime)}` : ''}</div>
           </div>
-          <a className="plain" href="#/pbs/overview"><Status tone={bad ? 'bad' : trouble.length || cut ? 'warn' : 'good'}>{bad ? 'Problem' : trouble.length || cut ? 'Needs a look' : 'Healthy'}</Status></a>
+          <a className="plain" href="#/pbs/host"><Status tone={bad ? 'bad' : trouble.length || cut ? 'warn' : 'good'}>{bad ? 'Problem' : trouble.length || cut ? 'Needs a look' : 'Healthy'}</Status></a>
         </div>
         <div className="rings">
-          {d.node && d.node.cpu != null && <a className="plain jump" href="#/pbs/overview" title="Open the backup server"><Ring label="Processor" size={112} value={d.node.cpu * 100} sub={d.node.cpuinfo ? `${d.node.cpuinfo.cpus} threads` : ''} /></a>}
+          {d.node && d.node.cpu != null && <a className="plain jump" href="#/pbs/host" title="Open the backup server"><Ring label="Processor" size={112} value={d.node.cpu * 100} sub={d.node.cpuinfo ? `${d.node.cpuinfo.cpus} threads` : ''} /></a>}
           <a className="plain jump" href="#/pbs/backups" title="See every machine's backups"><Ring label="Checked" metric="mem" better size={112} value={pct(good, snaps)} sub={`${good} of ${snaps} readable`} hint={`${good} of ${snaps} backups have been read back and are intact`} /></a>
-          <a className="plain jump" href="#/pbs/overview" title="Open the backup server"><Ring label="Storage" size={112} value={pct(used, total)} sub={`${bytes(used)} / ${bytes(total)}`} /></a>
+          <a className="plain jump" href="#/pbs/host" title="Open the backup server"><Ring label="Storage" size={112} value={pct(used, total)} sub={`${bytes(used)} / ${bytes(total)}`} /></a>
         </div>
-        <a className="plain jump block" href="#/pbs/overview" title="Open the backup server">
+        <a className="plain jump block" href="#/pbs/host" title="Open the backup server">
           {hist && hist.enough && <AreaChart title={`Space used, last ${hist.days} days`} format={bytes} times={hist.times} series={[{ name: 'Used', color: 'var(--m-disk)', values: hist.values }]} />}
           <div className="u-only mini">
             <div className="mini-title">Housekeeping</div>
@@ -338,7 +338,7 @@ function BackupHost({ server }) {
         <div className="subhead">Datastores</div>
         <ul className="list">
           {d.stores.map((x) => (
-            <li key={x.store} className="click" onClick={() => (window.location.hash = '/pbs/overview')} title="Open the backup server">
+            <li key={x.store} className="click" onClick={() => (window.location.hash = '/pbs/host')} title="Open the backup server">
               <span style={{ width: 130, fontWeight: 600 }}>{x.store}</span>
               <span className="grow">{x.error ? <Status tone="bad">Cannot be read</Status> : <Meter compact metric="disk" value={pct(x.used, x.total)} text={`${bytes(x.used)} / ${bytes(x.total)}`} />}</span>
             </li>
