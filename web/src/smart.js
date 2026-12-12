@@ -177,3 +177,57 @@ export function smartIssues(m) {
   if (!(m.attrs || []).length) stats.filter((s) => s.st.tone === 'warn').forEach((s) => warn.push(`${s.name.toLowerCase()}: ${s.shown}`));
   return { bad, warn };
 }
+
+// Proxmox reports disks through its own API (/nodes/{node}/disks/list and .../disks/smart),
+// in a different shape than smartctl's JSON. This turns one disk into the same shape the
+// TrueNAS reader produces, so the same verdicts and report work for both.
+const NV_TEXT = {
+  'critical warning': 'critical_warning', temperature: 'temperature', 'available spare': 'available_spare',
+  'available spare threshold': 'available_spare_threshold', 'percentage used': 'percentage_used',
+  'data units read': 'data_units_read', 'data units written': 'data_units_written', 'host read commands': 'host_reads',
+  'host write commands': 'host_writes', 'controller busy time': 'controller_busy_time', 'power cycles': 'power_cycles',
+  'power on hours': 'power_on_hours', 'unsafe shutdowns': 'unsafe_shutdowns', 'media and data integrity errors': 'media_errors',
+  'error information log entries': 'num_err_log_entries', 'warning comp. temperature time': 'warning_temp_time',
+  'critical comp. temperature time': 'critical_comp_time',
+};
+export function fromProxmox(d, smart) {
+  const m = { name: String(d.devpath || '').replace(/^\/dev\//, ''), ok: true, model: d.model, serial: d.serial, about: { rpm: d.rpm != null ? d.rpm : null }, tests: null };
+  const health = String((smart && smart.health) || d.health || '').toUpperCase();
+  m.passed = /PASSED|^OK$/.test(health) ? true : /FAIL/.test(health) ? false : null;
+  const attrs = (smart && Array.isArray(smart.attributes) ? smart.attributes : []).map((a) => {
+    const raw = String(a.raw == null ? '' : a.raw).trim();
+    const fail = String(a.fail || '-');
+    return {
+      id: parseInt(String(a.id).trim(), 10), name: a.name, value: a.normalized != null ? Number(a.normalized) : a.value != null ? Number(a.value) : null,
+      worst: a.worst != null ? Number(a.worst) : null, thresh: a.threshold != null ? Number(a.threshold) : 0, raw, rawValue: parseInt(raw, 10),
+      prefail: /P/.test(String(a.flags || '')), failed: /now/i.test(fail) ? 'now' : /past/i.test(fail) ? 'past' : '',
+    };
+  });
+  m.attrs = attrs;
+  const raw = (id) => { const a = attrs.find((x) => x.id === id); return a && !isNaN(a.rawValue) ? a.rawValue : null; };
+  m.hours = raw(9); m.realloc = raw(5); m.pending = raw(197); m.uncorr = raw(198); m.crc = raw(199); m.cycles = raw(12);
+  m.temp = raw(194) != null ? raw(194) : raw(190);
+  // NVMe and SAS come back as plain text
+  const text = smart && smart.type === 'text' ? String(smart.text || '') : '';
+  if (text) {
+    const log = {};
+    for (const line of text.split('\n')) {
+      const mm = /^([A-Za-z .]+?):\s+(.+)$/.exec(line.trim());
+      if (!mm) continue;
+      const key = NV_TEXT[mm[1].replace(/\s+/g, ' ').trim().toLowerCase()];
+      if (!key) continue;
+      const v = mm[2].trim();
+      const n = /^0x[0-9a-f]+/i.test(v) ? parseInt(v, 16) : parseInt(v.replace(/[,\s]/g, '').replace(/\[.*$/, ''), 10);
+      if (!isNaN(n)) log[key] = n;
+    }
+    if (Object.keys(log).length) {
+      m.nvmeLog = log;
+      m.nvme = { used: log.percentage_used, spare: log.available_spare, mediaErrors: log.media_errors, warning: log.critical_warning };
+      if (log.power_on_hours != null) m.hours = log.power_on_hours;
+      if (log.temperature != null) m.temp = log.temperature;
+      if (log.power_cycles != null) m.cycles = log.power_cycles;
+    } else m.text = text.trim().slice(0, 6000);
+  }
+  if (!attrs.length && !text && m.passed == null) { m.ok = false; m.error = 'Proxmox has no health report for this disk.'; }
+  return m;
+}

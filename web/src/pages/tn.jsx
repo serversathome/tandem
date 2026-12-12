@@ -82,7 +82,7 @@ export function smartVerdict(m) {
   const lastFail = (m.tests || []).find((t) => !t.passed && !/in progress|aborted|interrupted/i.test(t.status || ''));
   if (lastFail) worries.push('a self-test failed');
   if (worries.length) return { tone: 'warn', word: 'Watch', why: `${worries.join(', ').replace(/^./, (c) => c.toUpperCase())}. Not failing yet, but keep an eye on it and make sure your backups are current.` };
-  return { tone: 'good', word: 'Healthy', why: 'No bad sectors and every recent self-test passed.' };
+  return { tone: 'good', word: 'Healthy', why: m.tests ? 'No bad sectors and every recent self-test passed.' : 'No bad sectors, and the drive reports itself healthy.' };
 }
 
 // Disks that are not healthy stand out: a tinted row, the reason under the status, and
@@ -216,27 +216,18 @@ async function runSmartTest(ui, name, kind) {
   return started;
 }
 
-export function SmartDetails({ name, onDone }) {
-  const { tn, pve, docker } = useApi();
-  const ui = useUI();
-  const st = useLive(() => tn('tandem.smart'), [name], 20000);
-  const m = (st.data || []).find((x) => x.name === name);
+// The body of a disk's health report, for any source (TrueNAS through its shell, Proxmox
+// through its API). `test` runs a self-test when the source can; `note` explains when not.
+export function SmartReport({ m, test, note }) {
   const v = smartVerdict(m);
-  const test = async (kind) => {
-    if (!(await runSmartTest(ui, name, kind))) return;
-    st.reload();
-    onDone && onDone();
-  };
-  const attrs = m && m.ok ? ataRows(m) : [];
-  const nv = m && m.ok ? nvmeRows(m) : [];
-  const stats = m && m.ok ? statRows(m) : [];
-  const about = (m && m.about) || {};
+  const attrs = ataRows(m);
+  const nv = nvmeRows(m);
+  const stats = statRows(m);
+  const about = m.about || {};
   const rowTone = (r) => `${r.st.tone === 'bad' ? 'row-bad' : r.st.tone === 'warn' ? 'row-warn' : ''} ${r.key ? 'row-key' : ''}`;
   const stCell = (r) => (r.st.tone ? <Status tone={r.st.tone}>{r.st.word}</Status> : <span className="muted">-</span>);
   return (
-    <Loading state={st}>
-      {m && m.ok ? (
-        <>
+    <>
           <div className="smart-head">
             <Status tone={v.tone}>{v.word}</Status>
             <span className="muted">{v.why}</span>
@@ -258,10 +249,14 @@ export function SmartDetails({ name, onDone }) {
               m.errors != null ? ['Errors in its log', String(m.errors)] : null,
             ]}
           />
-          <div className="page-actions" style={{ margin: '16px 0 6px' }}>
-            <Btn kind="primary" onClick={() => test('short')}>Run short test</Btn>
-            <Btn onClick={() => test('long')}>Run long test</Btn>
-          </div>
+          {test && (
+            <div className="page-actions" style={{ margin: '16px 0 6px' }}>
+              <Btn kind="primary" onClick={() => test('short')}>Run short test</Btn>
+              <Btn onClick={() => test('long')}>Run long test</Btn>
+            </div>
+          )}
+          {note && <p className="muted small" style={{ margin: '14px 0 0' }}>{note}</p>}
+          {m.tests && (<>
           <div className="panel-title" style={{ marginTop: 18 }}>Self-test history</div>
           <Table
             rows={m.tests}
@@ -274,6 +269,7 @@ export function SmartDetails({ name, onDone }) {
               { key: 'when', head: 'When', cell: (t) => (m.hours != null && t.hours != null ? (m.hours - t.hours < 1 ? 'Within the last hour' : m.hours - t.hours < 48 ? `${m.hours - t.hours} hours ago` : `${Math.round((m.hours - t.hours) / 24)} days ago`) : '-') },
             ]}
           />
+          </>)}
           {(attrs.length > 0 || nv.length > 0 || stats.length > 0) && (
             <p className="muted small smart-legend">
               Everything the drive reports is listed below. <span className="tag key">Key indicator</span> marks the counts that most often come before a failure. Anything out of spec is highlighted and listed first.
@@ -339,7 +335,31 @@ export function SmartDetails({ name, onDone }) {
               />
             </>
           )}
-        </>
+          {m.text && !(m.attrs || []).length && !m.nvmeLog && (
+            <>
+              <div className="panel-title" style={{ marginTop: 18 }}>What the drive reports</div>
+              <pre className="log" style={{ whiteSpace: 'pre-wrap' }}>{m.text}</pre>
+            </>
+          )}
+    </>
+  );
+}
+
+export function SmartDetails({ name, onDone }) {
+  const { tn, pve, docker } = useApi();
+  const ui = useUI();
+  const st = useLive(() => tn('tandem.smart'), [name], 20000);
+  const m = (st.data || []).find((x) => x.name === name);
+  const v = smartVerdict(m);
+  const test = async (kind) => {
+    if (!(await runSmartTest(ui, name, kind))) return;
+    st.reload();
+    onDone && onDone();
+  };
+  return (
+    <Loading state={st}>
+      {m && m.ok ? (
+        <SmartReport m={m} test={test} />
       ) : (
         <div className="empty">
           <strong>No SMART data for {name}</strong>

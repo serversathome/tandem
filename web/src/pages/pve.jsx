@@ -6,6 +6,8 @@ import { MigrateGuest } from './transfer.jsx';
 import { BrowseBackup } from './restore.jsx';
 import { askShell } from './servers.jsx';
 import { useLive } from '../hooks.js';
+import { fromProxmox } from '../smart.js';
+import { DiskAlerts, SmartReport, diskReason, diskRowClass, smartVerdict } from './tn.jsx';
 import { ago, bytes, duration, pct, when } from '../format.js';
 import { Btn, Facts, Loading, Md, Meter, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
 
@@ -1497,6 +1499,17 @@ export function Node() {
   const ui = useUI();
   const { node, nodes, setPicked } = usePickedNode();
   const st = useLive(() => (node ? pve.get(`/nodes/${node}/status`) : Promise.resolve(null)), [node], 6000);
+  // The host's own disks and their health reports (Proxmox runs smartctl for each one, so not too often)
+  const dk = useLive(async () => {
+    if (!node || (nodes.find((n) => n.node === node) || {}).status !== 'online') return null;
+    const list = await pve.get(`/nodes/${node}/disks/list`);
+    const reports = await Promise.all(list.map((d) => pve.get(`/nodes/${node}/disks/smart`, { disk: d.devpath }).catch(() => null)));
+    return list.map((d, k) => ({ d, m: fromProxmox(d, reports[k]) }));
+  }, [node], 300000);
+  const diskOpen = (x) => ui.view({
+    title: `Disk ${x.m.name} on ${node}`,
+    content: x.m.ok ? <SmartReport m={x.m} note={`Proxmox does not start self-tests through its API. To run one, open the host shell and type: smartctl -t short ${x.d.devpath} (then look again in a few minutes).`} /> : <div className="empty"><strong>No health report for {x.m.name}</strong>{x.m.error}</div>,
+  });
   const upd = useLive(() => (node ? pve.get(`/nodes/${node}/apt/update`) : Promise.resolve([])), [node], 0);
   const svc = useLive(() => (node ? pve.get(`/nodes/${node}/services`) : Promise.resolve([])), [node], 20000);
   const s = st.data;
@@ -1629,6 +1642,32 @@ export function Node() {
               { key: 'OldVersion', head: 'Installed', cls: 'mono' },
               { key: 'Version', head: 'Available', cls: 'mono' },
               { key: 'kind', head: '', right: true, cell: (p) => (/kernel/.test(p.Package) ? <span className="tag">Needs a restart</span> : null) },
+            ]}
+          />
+        </Loading>
+      </Section>
+      <Section title="Disks" hint="The drives in this host, with the health report each one keeps about itself (SMART). Choose a disk for every detail.">
+        <Loading state={dk}>
+          {dk.data && <DiskAlerts rows={dk.data.map((x) => ({ key: x.d.devpath, name: x.m.name, v: smartVerdict(x.m), open: () => diskOpen(x) }))} />}
+          <Table
+            rows={(dk.data || []).slice().sort((x, y) => ({ bad: 0, warn: 1 }[smartVerdict(x.m).tone] ?? 2) - ({ bad: 0, warn: 1 }[smartVerdict(y.m).tone] ?? 2))}
+            rowKey={(x) => x.d.devpath}
+            rowClass={(x) => diskRowClass(smartVerdict(x.m))}
+            onRow={diskOpen}
+            empty="No disks found"
+            cols={[
+              { key: 'name', head: 'Disk', cls: 'name', sort: (x) => x.m.name, cell: (x) => (<>{x.m.name}<span className="sub">{x.d.model || 'Unknown model'}</span></>) },
+              { key: 'serial', head: 'Serial', cls: 'mono', cell: (x) => x.d.serial || '-' },
+              { key: 'used', head: 'Used for', cell: (x) => x.d.used || <span className="muted">Not in use</span> },
+              { key: 'size', head: 'Size', cls: 'num', right: true, sort: (x) => x.d.size, cell: (x) => bytes(x.d.size) },
+              { key: 'type', head: 'Kind', cell: (x) => ({ ssd: 'SSD', hdd: 'Hard disk', nvme: 'NVMe SSD', usb: 'USB' }[x.d.type] || x.d.type || '-') },
+              { key: 'temp', head: 'Temp', cls: 'num', right: true, sort: (x) => x.m.temp, cell: (x) => (x.m.temp != null ? <span style={x.m.temp >= 50 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{x.m.temp} °C</span> : '-') },
+              {
+                key: 'health', head: 'Health', sort: (x) => ({ bad: 0, warn: 1, good: 2, off: 3 }[smartVerdict(x.m).tone]),
+                cell: (x) => { const v = smartVerdict(x.m); return <span title={v.why}><Status tone={v.tone}>{v.word}</Status>{(v.tone === 'bad' || v.tone === 'warn') && <span className="sub disk-why">{diskReason(v)}</span>}</span>; },
+              },
+              { key: 'age', head: 'Age', cls: 'num', sort: (x) => x.m.hours, cell: (x) => (x.m.hours != null ? `${(x.m.hours / 8766).toFixed(1)} yr` : '-') },
+              { key: 'wear', head: 'Life used', cls: 'num', sort: (x) => (typeof x.d.wearout === 'number' ? 100 - x.d.wearout : -1), cell: (x) => (typeof x.d.wearout === 'number' ? <span title="For SSDs: how much of its rated write life the drive has used">{100 - x.d.wearout}%</span> : <span className="muted">-</span>) },
             ]}
           />
         </Loading>

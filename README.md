@@ -98,6 +98,10 @@ the connection, and saves it. A Proxmox cluster is added once, by the address of
   (common when Proxmox Backup Server was installed by hand or in a container), Tandem makes
   its key first and gives you one line to paste into that server's own shell. Nothing about
   how the server accepts logins changes.
+- **Disk health on Proxmox hosts too**: Host & updates lists each drive in the host with its
+  health report (read through Proxmox's own API), wear on SSDs, temperature and age. Disks
+  that need watching or are failing are highlighted, listed under Needs attention, and can
+  send a notification.
 - **Live figures for machines on TrueNAS**: processor, memory, address and disk use for each
   container, read from the kernel's own accounting because the TrueNAS API does not report
   them. Needs the key's user to be root or to have passwordless sudo.
@@ -239,7 +243,7 @@ Image tags:
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main`. Moves often |
-| `0.30.5` | Exactly that release. Never changes |
+| `0.31.0` | Exactly that release. Never changes |
 | `0.16` | The newest `0.16.x` release |
 
 Watchtower and similar tools work with `latest`. Pin a version tag if you would rather update

@@ -28,7 +28,7 @@ export const EVENTS = [
   { id: 'alerts', group: 'problems', on: true, label: 'New TrueNAS alerts', help: 'Every alert TrueNAS raises at warning level or above, as it appears.' },
   { id: 'backups', group: 'problems', on: true, label: 'Backups fail, or a backup fails its verification', help: 'Proxmox backup jobs that end in an error, and backup server jobs or backups that fail.' },
   { id: 'tasks', group: 'problems', on: false, label: 'Any other Proxmox task fails', help: 'Starts, stops, migrations and the rest. Can be chatty.' },
-  { id: 'disks', group: 'problems', on: true, label: 'A disk looks like it is failing', help: 'On TrueNAS: a disk fails its health check, or its reallocated, pending or unreadable sector count goes up. Checked every 6 hours. Needs the API key\'s user to be root or have passwordless sudo.' },
+  { id: 'disks', group: 'problems', on: true, label: 'A disk looks like it is failing', help: 'On TrueNAS and Proxmox hosts: a disk fails its health check, or its reallocated, pending or unreadable sector count goes up. Checked every 6 hours. On TrueNAS this needs the API key\'s user to be root or have passwordless sudo.' },
   { id: 'cleared', group: 'problems', on: true, label: 'Also tell me when a problem clears', help: 'A short "back to normal" message for each of the above that goes away.' },
   { id: 'updateRuns', group: 'updates', on: true, label: 'An update run finishes or fails', help: 'The result of "Update all" on Health & updates, server by server.' },
   { id: 'updates', group: 'updates', on: false, label: 'Updates are waiting', help: 'Checked twice a day. Sent only when a server newly has updates waiting.' },
@@ -249,6 +249,36 @@ export function makeNotify({ servers, dataDir, demo, versionCheck }) {
           if (grew.length) ups.push({ key: `${spec.id}:diskup:${id}:${grew.map((k) => `${k}${now[k]}`).join(',')}`, cat: 'disks', tone: 'warn', text: `Disk ${label}: ${grew.map((k) => `${words[k]} went from ${before[k]} to ${now[k]}`).join(', ')}`, server: spec.name, kind: 'tn' });
         }
         st.disks[`${spec.id}:${id}`] = now;
+      }
+    }
+    // Proxmox hosts report their disks through the API
+    for (const spec of servers.list().filter((x) => x.kind === 'pve')) {
+      const hit = servers.pick('pve', spec.id);
+      const c = hit && hit.client;
+      if (!c) continue;
+      const nodes = await c.request('GET', '/nodes').catch(() => []);
+      for (const n of nodes.filter((x) => x.status === 'online')) {
+        const list = await c.request('GET', `/nodes/${n.node}/disks/list`).catch(() => []);
+        for (const d of list) {
+          const r = await c.request('GET', `/nodes/${n.node}/disks/smart`, { disk: d.devpath }).catch(() => null);
+          const id = d.serial || `${n.node}${d.devpath}`;
+          const label = `${String(d.devpath).replace('/dev/', '')} on ${n.node}${d.model ? ` (${d.model}${d.serial ? `, ${d.serial}` : ''})` : ''}`;
+          const health = String((r && r.health) || d.health || '').toUpperCase();
+          if (/FAIL/.test(health)) out.push({ key: `${spec.id}:disk:${id}`, cat: 'disks', tone: 'bad', text: `Disk ${label} failed its health check`, server: spec.name, kind: 'pve' });
+          const raw = (num) => { const a = ((r && r.attributes) || []).find((x) => parseInt(String(x.id).trim(), 10) === num); return a ? parseInt(String(a.raw), 10) : null; };
+          const txt = r && r.type === 'text' ? String(r.text || '') : '';
+          const tnum = (re) => { const mm = re.exec(txt); return mm ? parseInt(mm[1].replace(/,/g, ''), /^0x/i.test(mm[1]) ? 16 : 10) : null; };
+          const warn = tnum(/Critical Warning:\s+(0x[0-9a-f]+)/i);
+          if (warn) out.push({ key: `${spec.id}:diskwarn:${id}`, cat: 'disks', tone: 'bad', text: `Disk ${label} reports a critical warning`, server: spec.name, kind: 'pve' });
+          const now = { realloc: raw(5), pending: raw(197), uncorr: raw(198), media: tnum(/Media and Data Integrity Errors:\s+([\d,]+)/i) };
+          const before = st.disks[`${spec.id}:${id}`];
+          if (before) {
+            const words = { realloc: 'reallocated sectors', pending: 'sectors waiting to be reallocated', uncorr: 'unreadable sectors', media: 'media errors' };
+            const grew = Object.keys(words).filter((k) => now[k] != null && before[k] != null && Number(now[k]) > Number(before[k]));
+            if (grew.length) ups.push({ key: `${spec.id}:diskup:${id}:${grew.map((k) => `${k}${now[k]}`).join(',')}`, cat: 'disks', tone: 'warn', text: `Disk ${label}: ${grew.map((k) => `${words[k]} went from ${before[k]} to ${now[k]}`).join(', ')}`, server: spec.name, kind: 'pve' });
+          }
+          st.disks[`${spec.id}:${id}`] = now;
+        }
       }
     }
     return { now: out, once: ups };

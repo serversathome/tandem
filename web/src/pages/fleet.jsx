@@ -7,12 +7,34 @@ import { nasDependents, pendingRestart } from '../links.js';
 import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
 import { askShell } from './servers.jsx';
 import { diskReason, editSnapSchedule, smartVerdict } from './tn.jsx';
+import { fromProxmox } from '../smart.js';
 import { CopyDataset } from './transfer.jsx';
 import { loadPbs, pbsTrouble, scheduleWords } from './pbs.jsx';
 
 const INTERNAL = /(^|\/)(\.system|\.ix-virt|ix-apps|ix-applications)(\/|$)/;
 const settle = (list, fn) => Promise.all(list.map((s) => fn(s).then((data) => ({ s, data }), (e) => ({ s, error: e.message }))));
 const Tag = ({ s }) => <span className={`tag kind-${s.kind}`}>{s.name}</span>;
+
+// Proxmox reads every disk's health report with smartctl when asked, so the answer is kept
+// for five minutes rather than asked for on every refresh of the page.
+const pveDiskCache = new Map(); // server id -> { t, items }
+async function pveDiskTrouble(s, api, nodes) {
+  const hit = pveDiskCache.get(s.id);
+  if (hit && Date.now() - hit.t < 300000) return hit.items;
+  const items = [];
+  for (const n of nodes.filter((x) => x.status === 'online')) {
+    const list = await api.get(`/nodes/${n.node}/disks/list`).catch(() => []);
+    const reports = await Promise.all(list.map((d) => api.get(`/nodes/${n.node}/disks/smart`, { disk: d.devpath }).catch(() => null)));
+    list.forEach((d, k) => {
+      const m = fromProxmox(d, reports[k]);
+      const v = smartVerdict(m);
+      if (v.tone !== 'bad' && v.tone !== 'warn') return;
+      items.push({ tone: v.tone, text: `Disk ${m.name} on ${n.node}${m.serial ? ` (${m.serial})` : ''} ${v.tone === 'bad' ? 'is failing' : 'needs watching'}: ${diskReason(v)}`, path: '/pve/node' });
+    });
+  }
+  pveDiskCache.set(s.id, { t: Date.now(), items });
+  return items;
+}
 
 /* ---------- everything, at a glance: updates and what is not protected ---------- */
 const x_problem = (s) => s.problem || 'no answer';
@@ -57,6 +79,7 @@ export function Fleet() {
       const api = pveOf(s.id);
       const [res, nodes, tasks, cstat] = await Promise.all([api.get('/cluster/resources'), api.get('/nodes'), api.get('/cluster/tasks').catch(() => []), api.get('/cluster/status').catch(() => [])]);
       const list = [];
+      (await pveDiskTrouble(s, api, nodes).catch(() => [])).forEach((x) => list.push(x));
       const cl = cstat.find((x) => x.type === 'cluster');
       if (cl && !cl.quorate) list.push({ tone: 'bad', text: `Cluster ${cl.name} has too few nodes online to agree (no quorum), so Proxmox refuses changes and will not start machines until more are back`, path: '/pve/node' });
       nodes.filter((n) => n.status !== 'online').forEach((n) => list.push({ tone: 'bad', text: `Host ${n.node} is offline`, path: '/pve/node' }));

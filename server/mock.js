@@ -225,6 +225,23 @@ export function makeMock({ second = false } = {}) {
       if (!t) throw fail('no such task', 404);
       return t.log.map((line, i) => ({ n: i + 1, t: line }));
     }
+    // the host's own disks: an NVMe boot drive, and two SATA disks (one of them wearing)
+    if (r === 'disks/list') return [
+      { devpath: '/dev/nvme0n1', model: 'Samsung SSD 980 PRO 1TB', serial: second ? 'S5GXNF0T812345' : 'S5GXNF0R401234', size: 1000204886016, type: 'nvme', health: 'PASSED', wearout: second ? 91 : 97, used: 'LVM', rpm: 0, gpt: 1 },
+      { devpath: '/dev/sda', model: 'ST4000NM0035-1V4107', serial: second ? 'ZC1AB7XQ' : 'ZC1AB2KD', size: 4000787030016, type: 'hdd', health: 'PASSED', wearout: 'N/A', used: 'ZFS', rpm: 7200, gpt: 1 },
+      { devpath: '/dev/sdb', model: 'ST4000NM0035-1V4107', serial: second ? 'ZC1AB9MM' : 'ZC1AB3PL', size: 4000787030016, type: 'hdd', health: 'PASSED', wearout: 'N/A', used: 'ZFS', rpm: 7200, gpt: 1 },
+    ];
+    if (r === 'disks/smart') {
+      const disk = String(body.disk || '');
+      if (/nvme/.test(disk)) return { type: 'text', health: 'PASSED', text: `Critical Warning:                   0x00\nTemperature:                        41 Celsius\nAvailable Spare:                    100%\nAvailable Spare Threshold:          10%\nPercentage Used:                    ${second ? 9 : 3}%\nData Units Read:                    48,212,004 [24.6 TB]\nData Units Written:                 61,330,118 [31.4 TB]\nPower Cycles:                       71\nPower On Hours:                     ${second ? 21480 : 9120}\nUnsafe Shutdowns:                   12\nMedia and Data Integrity Errors:    0\nError Information Log Entries:      0` };
+      const wearing = !second && /sdb/.test(disk);
+      const A = (id, name, value, worst, thr, raw, flags = 'PO--CK') => ({ id: String(id).padStart(3, ' '), name, value, normalized: value, worst, threshold: thr, raw: String(raw), flags, fail: '-' });
+      return { type: 'ata', health: 'PASSED', attributes: [
+        A(1, 'Raw_Read_Error_Rate', 82, 64, 44, 152883210), A(5, 'Reallocated_Sector_Ct', 100, 100, 10, wearing ? 24 : 0), A(9, 'Power_On_Hours', 52, 52, 0, second ? 43110 : 41870, '-O--CK'),
+        A(12, 'Power_Cycle_Count', 100, 100, 20, 38, '-O--CK'), A(187, 'Reported_Uncorrect', 100, 100, 0, 0, '-O--CK'), A(194, 'Temperature_Celsius', 36, 48, 0, '36 (0 18 0 0 0)', '-O---K'),
+        A(197, 'Current_Pending_Sector', 100, 100, 0, 0, '-O--C-'), A(198, 'Offline_Uncorrectable', 100, 100, 0, 0, '----C-'), A(199, 'UDMA_CRC_Error_Count', 200, 200, 0, 0, '-OSRCK'),
+      ] };
+    }
     if (r === 'apt/update' && method === 'GET') return updates;
     if (r === 'apt/versions') return [{ Package: 'proxmox-ve', Version: '9.3.0', OldVersion: '9.3.0', CurrentState: 'Installed', RunningKernel: '7.0.14-30-pve' }, { Package: 'proxmox-kernel-7.0.14-31-pve-signed', Version: '7.0.14-31', CurrentState: 'Installed' }, { Package: 'proxmox-kernel-7.0.14-30-pve-signed', Version: '7.0.14-30', CurrentState: 'Installed' }];
     if (r === 'apt/changelog') return `${body.name} (${body.version || 'new'}) trixie; urgency=medium\n\n  * fix a display problem in the task viewer\n  * update translations\n  * security: tighten permission check on a rarely used API path\n\n -- Proxmox Support Team  ${new Date().toDateString()}\n`;
