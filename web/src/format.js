@@ -93,6 +93,8 @@ export function failingJobs(jobs, names = {}) {
     if (!done.length || done[0].state !== 'FAILED') continue;
     const id = (done[0].arguments || [])[0];
     const map = { 'cronjob.run': names.cron, 'cloudsync.sync': names.cloud, 'replication.run': names.repl, 'rsynctask.run': names.rsync }[done[0].method] || {};
+    // a task that has since been deleted is history, not a problem
+    if (names.cron && done[0].method === 'cronjob.run' && !Object.prototype.hasOwnProperty.call(map, id)) continue;
     const fromError = /CronTask "([^"]+)"/.exec(String(done[0].error || ''));
     const label = map[id] || (fromError ? fromError[1] : `#${id}`);
     const fails = done.filter((j) => j.state === 'FAILED' && t(j.time_finished) > dayAgo).length;
@@ -102,7 +104,7 @@ export function failingJobs(jobs, names = {}) {
     out.push({
       key, method: done[0].method, id,
       tone: done[0].method === 'cronjob.run' ? 'warn' : 'bad',
-      text: `${JOB_WORD[done[0].method]} "${String(label).slice(0, 80)}" is failing: ${fails > 1 ? `${fails} failed runs in the last day, ` : ''}${why}`,
+      text: `${JOB_WORD[done[0].method]} "${String(label).slice(0, 80)}" is failing: ${fails > 1 ? `${fails >= (jobs || []).length - 1 ? `${fails} or more` : fails} failed runs in the last day, ` : ''}${why}`,
       path: done[0].method === 'cronjob.run' ? '/tn/cron' : '/tn/protection',
     });
   }

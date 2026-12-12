@@ -198,6 +198,7 @@ export function makeNotify({ servers, dataDir, demo, versionCheck }) {
             seenJob.add(k);
             if (j.state !== 'FAILED') continue;
             const id = (j.arguments || [])[0];
+            if (!Object.prototype.hasOwnProperty.call(names[j.method], id)) continue; // deleted since: history, not a problem
             const raw = String(j.error || '').replace(/^\[\w+\]\s*/, '');
             const code = /exited with (\d+)/.exec(raw);
             const why = code ? `it exits with code ${code[1]}${code[1] === '127' ? ' (a command or script it runs was not found)' : ''}` : raw.split('\n')[0].slice(0, 160);
