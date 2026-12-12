@@ -473,14 +473,16 @@ export function makeMock({ second = false } = {}) {
 
   const jobs = [];
   let jobId = 500;
-  const addJob = (method, { state = 'SUCCESS', secAgo = 0, dur = 3, error = null, percent = null } = {}) => {
-    const j = { id: jobId++, method, state, error, progress: { percent, description: percent != null ? 'Working' : '' }, time_started: ms(secAgo), time_finished: state === 'RUNNING' ? null : ms(Math.max(0, secAgo - dur)) };
+  const addJob = (method, { state = 'SUCCESS', secAgo = 0, dur = 3, error = null, percent = null, args = [] } = {}) => {
+    const j = { id: jobId++, method, arguments: args, state, error, progress: { percent, description: percent != null ? 'Working' : '' }, time_started: ms(secAgo), time_finished: state === 'RUNNING' ? null : ms(Math.max(0, secAgo - dur)) };
     jobs.unshift(j);
     return j;
   };
   addJob('pool.scrub.scrub', { secAgo: 3 * 86400 + 9000, dur: 9000 });
-  addJob('replication.run', { secAgo: 9 * 3600, dur: 140 });
-  addJob('replication.run', { secAgo: 8 * 3600, dur: 30, state: 'FAILED', error: 'Connection to offsite-nas timed out' });
+  addJob('replication.run', { secAgo: 9 * 3600, dur: 140, args: [1] });
+  addJob('replication.run', { secAgo: 8 * 3600, dur: 30, state: 'FAILED', error: 'Connection to offsite-nas timed out', args: [1] });
+  // a scheduled task that keeps failing (its script was moved)
+  for (const h of [30, 22, 6]) addJob('cronjob.run', { secAgo: h * 3600, dur: 1, state: 'FAILED', args: [2, true], error: '[EFAULT] CronTask "/mnt/tank/scripts/sync-photos.sh" exited with 127 (non-zero) exit status.' });
   addJob('cloudsync.sync', { secAgo: 6 * 3600 + 800, dur: 800 });
 
   const byId = (list, id, what) => {

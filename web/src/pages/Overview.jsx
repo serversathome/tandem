@@ -2,7 +2,7 @@ import React, { useContext } from 'react';
 import { dockerOf, pveOf, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
-import { ago, bytes, duration, pct } from '../format.js';
+import { WATCHED_JOBS, ago, bytes, duration, failingJobs, pct } from '../format.js';
 import { Loading, Meter, Page, Section, Status, Table } from '../ui.jsx';
 import { nasDependents, pendingRestart } from '../links.js';
 import { AreaChart, Ring, memParts } from '../charts.jsx';
@@ -145,6 +145,12 @@ function TrueNASHost({ server, useDocker }) {
   const d = st.data;
   // disk health, read through the server's shell and refreshed every few minutes
   const sm = useLive(() => tnOf(server.id)('tandem.smart').catch(() => null), [server.id], 180000);
+  // scheduled tasks, cloud syncs and replications whose last run failed (TrueNAS raises no alert for these)
+  const jb = useLive(async () => {
+    const t = tnOf(server.id);
+    const [jobs, cron, cloud, repl] = await Promise.all([t('core.get_jobs', [['method', 'in', WATCHED_JOBS]], { order_by: ['-id'], limit: 300 }), t('cronjob.query').catch(() => []), t('cloudsync.query').catch(() => []), t('replication.query').catch(() => [])]);
+    return failingJobs(jobs, { cron: Object.fromEntries(cron.map((c) => [c.id, c.description || c.command])), cloud: Object.fromEntries(cloud.map((c) => [c.id, c.description || c.path])), repl: Object.fromEntries(repl.map((r) => [r.id, r.name])) });
+  }, [server.id], 60000);
   const sickDisks = (Array.isArray(sm.data) ? sm.data : []).map((m) => ({ m, v: smartVerdict(m) })).filter((x) => x.v.tone === 'bad' || x.v.tone === 'warn');
 
   let body = null;
@@ -162,6 +168,7 @@ function TrueNASHost({ server, useDocker }) {
     const poolTotal = d.pools.reduce((a, x) => a + (x.size || 0), 0);
     const healthy = d.pools.every((p) => p.status === 'ONLINE' && p.healthy);
     const attention = [
+      ...(jb.data || []).map((x) => ({ tone: x.tone, text: x.text, href: `#${x.path}` })),
       ...sickDisks.map(({ m, v }) => ({ tone: v.tone, text: `Disk ${m.name}${m.serial ? ` (${m.serial})` : ''} ${v.tone === 'bad' ? 'is failing' : 'needs watching'}: ${diskReason(v)}`, href: '#/tn/storage' })),
       ...d.pools.filter((p) => !(p.status === 'ONLINE' && p.healthy)).map((p) => ({ tone: 'bad', text: `Pool ${p.name} is ${String(p.status).toLowerCase()}`, href: '#/tn/storage' })),
       ...d.pools.filter((p) => pct(p.allocated, p.size) >= 80 && !active.some((a) => String(a.formatted).includes(`"${p.name}"`) && /space|usage|full/i.test(a.formatted))).map((p) => ({ tone: 'warn', text: `Pool ${p.name} is ${pct(p.allocated, p.size).toFixed(0)}% full. ZFS slows down above 80%.`, href: '#/tn/storage' })),

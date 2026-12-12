@@ -27,6 +27,7 @@ export const EVENTS = [
   { id: 'pools', group: 'problems', on: true, label: 'A TrueNAS pool is degraded or unhealthy', help: 'A failed or missing disk, or errors found by a scrub.' },
   { id: 'alerts', group: 'problems', on: true, label: 'New TrueNAS alerts', help: 'Every alert TrueNAS raises at warning level or above, as it appears.' },
   { id: 'backups', group: 'problems', on: true, label: 'Backups fail, or a backup fails its verification', help: 'Proxmox backup jobs that end in an error, and backup server jobs or backups that fail.' },
+  { id: 'jobs', group: 'problems', on: true, label: 'A TrueNAS scheduled task, cloud sync, replication or rsync task fails', help: 'TrueNAS raises no alert for these, it only records a failed job. Sent once when its latest run fails, and once more when it runs fine again.' },
   { id: 'tasks', group: 'problems', on: false, label: 'Any other Proxmox task fails', help: 'Starts, stops, migrations and the rest. Can be chatty.' },
   { id: 'disks', group: 'problems', on: true, label: 'A disk looks like it is failing', help: 'On TrueNAS and Proxmox hosts: a disk fails its health check, or its reallocated, pending or unreadable sector count goes up. Checked every 6 hours. On TrueNAS this needs the API key\'s user to be root or have passwordless sudo.' },
   { id: 'cleared', group: 'problems', on: true, label: 'Also tell me when a problem clears', help: 'A short "back to normal" message for each of the above that goes away.' },
@@ -180,6 +181,27 @@ export function makeNotify({ servers, dataDir, demo, versionCheck }) {
               const k = `${spec.id}:full:${p.name}`;
               if (near(k, q)) add(spec, 'storage', `full:${p.name}`, q >= 95 ? 'bad' : 'warn', `Pool ${p.name} is ${q}% full`);
             }
+          }
+          // jobs whose most recent run failed (TrueNAS raises no alert for these)
+          const WATCH = ['cronjob.run', 'cloudsync.sync', 'replication.run', 'rsynctask.run'];
+          const [jobs, cron, cloud, repl] = await Promise.all([
+            c.call('core.get_jobs', [[['method', 'in', WATCH]], { order_by: ['-id'], limit: 300 }]).catch(() => []),
+            c.call('cronjob.query').catch(() => []), c.call('cloudsync.query').catch(() => []), c.call('replication.query').catch(() => []),
+          ]);
+          const names = { 'cronjob.run': Object.fromEntries(cron.map((x) => [x.id, x.description || x.command])), 'cloudsync.sync': Object.fromEntries(cloud.map((x) => [x.id, x.description || x.path])), 'replication.run': Object.fromEntries(repl.map((x) => [x.id, x.name])), 'rsynctask.run': {} };
+          const word = { 'cronjob.run': 'Scheduled task', 'cloudsync.sync': 'Cloud sync', 'replication.run': 'Replication', 'rsynctask.run': 'Rsync task' };
+          const seenJob = new Set();
+          for (const j of jobs) {
+            if (!WATCH.includes(j.method) || !(j.state === 'SUCCESS' || j.state === 'FAILED')) continue;
+            const k = `${j.method}:${(j.arguments || [])[0]}`;
+            if (seenJob.has(k)) continue; // only the newest finished run of each counts
+            seenJob.add(k);
+            if (j.state !== 'FAILED') continue;
+            const id = (j.arguments || [])[0];
+            const raw = String(j.error || '').replace(/^\[\w+\]\s*/, '');
+            const code = /exited with (\d+)/.exec(raw);
+            const why = code ? `it exits with code ${code[1]}${code[1] === '127' ? ' (a command or script it runs was not found)' : ''}` : raw.split('\n')[0].slice(0, 160);
+            add(spec, 'jobs', `job:${k}`, j.method === 'cronjob.run' ? 'warn' : 'bad', `${word[j.method]} "${String(names[j.method][id] || ((/CronTask "([^"]+)"/.exec(String(j.error || '')) || [])[1]) || `#${id}`).slice(0, 80)}" is failing: ${why}`);
           }
           for (const a of alerts.filter((x) => !x.dismissed && !/^(INFO|NOTICE)$/.test(String(x.level)))) {
             add(spec, 'alerts', `alert:${a.uuid || a.id || a.formatted}`, /CRIT|ALERT|EMERG|ERROR/.test(String(a.level)) ? 'bad' : 'warn', String(a.formatted || a.text || 'Alert').split('\n')[0].slice(0, 200));

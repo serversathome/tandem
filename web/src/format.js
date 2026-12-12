@@ -70,3 +70,40 @@ export function cloudFolders(t) {
   });
   return [...new Set(out)];
 }
+
+// TrueNAS records a failed scheduled task, cloud sync, replication or rsync run as a failed
+// job but raises no alert for it. This finds the ones whose most recent run failed.
+// jobs: core.get_jobs (newest first); names: { cron, cloud, repl, rsync } maps of id -> label.
+export const WATCHED_JOBS = ['cronjob.run', 'cloudsync.sync', 'replication.run', 'rsynctask.run'];
+const JOB_WORD = { 'cronjob.run': 'Scheduled task', 'cloudsync.sync': 'Cloud sync', 'replication.run': 'Replication', 'rsynctask.run': 'Rsync task' };
+export function failingJobs(jobs, names = {}) {
+  const t = (v) => (v && v.$date != null ? v.$date : 0);
+  const dayAgo = Date.now() - 86400000;
+  const groups = new Map();
+  for (const j of jobs || []) {
+    if (!WATCHED_JOBS.includes(j.method)) continue;
+    const key = `${j.method}:${(j.arguments || [])[0]}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(j);
+  }
+  const out = [];
+  for (const [key, list] of groups) {
+    const done = list.filter((j) => j.state === 'SUCCESS' || j.state === 'FAILED').sort((a, b) => b.id - a.id);
+    if (!done.length || done[0].state !== 'FAILED') continue;
+    const id = (done[0].arguments || [])[0];
+    const map = { 'cronjob.run': names.cron, 'cloudsync.sync': names.cloud, 'replication.run': names.repl, 'rsynctask.run': names.rsync }[done[0].method] || {};
+    const fromError = /CronTask "([^"]+)"/.exec(String(done[0].error || ''));
+    const label = map[id] || (fromError ? fromError[1] : `#${id}`);
+    const fails = done.filter((j) => j.state === 'FAILED' && t(j.time_finished) > dayAgo).length;
+    const raw = String(done[0].error || '').replace(/^\[\w+\]\s*/, '');
+    const code = /exited with (\d+)/.exec(raw);
+    const why = code ? `it exits with code ${code[1]}${code[1] === '127' ? ' (a command or script it runs was not found)' : code[1] === '126' ? ' (a script it runs is not allowed to run)' : ''}` : raw.split('\n')[0].slice(0, 160);
+    out.push({
+      key, method: done[0].method, id,
+      tone: done[0].method === 'cronjob.run' ? 'warn' : 'bad',
+      text: `${JOB_WORD[done[0].method]} "${String(label).slice(0, 80)}" is failing: ${fails > 1 ? `${fails} failed runs in the last day, ` : ''}${why}`,
+      path: done[0].method === 'cronjob.run' ? '/tn/cron' : '/tn/protection',
+    });
+  }
+  return out;
+}
