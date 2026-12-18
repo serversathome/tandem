@@ -324,7 +324,7 @@ export default function App() {
   useEffect(() => {
     checkAuth().then((a) => { if (a && (!a.login || a.user)) load(); });
     // any "sign in first" answer (the session ended or was signed out) brings the sign-in page back
-    const out = () => { setStatus(null); checkAuth(); };
+    const out = () => { setStatus(null); checkAuth().then((a) => { if (a && (!a.login || a.user)) load(); }); };
     window.addEventListener('tandem-signed-out', out);
     // Re-check now and then so a long-open tab still learns about new versions.
     // Also how an open tab notices that Tandem itself was updated underneath it.

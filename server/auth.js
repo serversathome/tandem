@@ -114,6 +114,16 @@ export function makeAuth({ dataDir, enabled, demo, proxyHeader, proxyFrom, proxy
   if (on) {
     try { db = { users: [], sessions: {}, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch {}
   }
+  // The public demo: nobody signs in, everyone is the admin "demo", and the Account page works on
+  // sample users kept in memory (gone at the demo's next reset), so visitors can see the options.
+  const DEMO_USER = 'demo';
+  if (demo) {
+    db.users = [
+      { name: DEMO_USER, role: 'admin', hash: hashPassword(crypto.randomBytes(12).toString('hex')), created: now() - 40 * 86400000, lastSeen: now() },
+      { name: 'alex', role: 'admin', hash: hashPassword(crypto.randomBytes(12).toString('hex')), totp: base32(crypto.randomBytes(20)), created: now() - 30 * 86400000, lastSeen: now() - 2 * 86400000 },
+      { name: 'family', role: 'viewer', hash: hashPassword(crypto.randomBytes(12).toString('hex')), created: now() - 12 * 86400000, lastSeen: now() - 5 * 3600000 },
+    ];
+  }
   const save = () => {
     if (!on) return;
     try {
@@ -156,6 +166,7 @@ export function makeAuth({ dataDir, enabled, demo, proxyHeader, proxyFrom, proxy
 
   // Who is asking: { name, role } or null. Proxy sign-in first, then the session cookie.
   function user(req) {
+    if (demo) return { name: DEMO_USER, role: 'admin', demo: true };
     if (!on) return null;
     if (proxyHeader && inList(req.socket.remoteAddress, proxyFrom)) {
       const n = String(req.headers[proxyHeader.toLowerCase()] || '').trim();
@@ -240,6 +251,7 @@ export function makeAuth({ dataDir, enabled, demo, proxyHeader, proxyFrom, proxy
     changePassword(me, { current, password }) {
       const u = find(me.name);
       if (!u || u.proxy) throw new Error('This account signs in through your reverse proxy.');
+      if (demo) return { ok: true, demo: true }; // the demo has no real password to change
       if (!checkPassword(current, u.hash)) throw new Error('Your current password is not right.');
       const bad = passwordProblem(password);
       if (bad) throw new Error(bad);
@@ -270,7 +282,7 @@ export function makeAuth({ dataDir, enabled, demo, proxyHeader, proxyFrom, proxy
     },
     totpOff(me, { password }) {
       const u = find(me.name);
-      if (!u || !checkPassword(password, u.hash)) throw new Error('Your password is not right.');
+      if (!u || (!demo && !checkPassword(password, u.hash))) throw new Error('Your password is not right.');
       delete u.totp; delete u.lastStep;
       save();
       return { ok: true };

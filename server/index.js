@@ -24,7 +24,7 @@ import { scrub } from './scrub.js';
 import { makeAuth } from './auth.js';
 import { makeMcp } from './mcp.js';
 
-const VERSION = '0.43.2';
+const VERSION = '0.43.3';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -695,7 +695,7 @@ async function handleAuth(req, res) {
     if (action === 'setup') return send(res, 200, { data: auth.setup(req, res, tls, body) });
     if (action === 'login') return send(res, 200, { data: auth.login(req, res, tls, body) });
     if (action === 'logout') return send(res, 200, { data: auth.logout(req, res, tls) });
-    const me = auth.on ? auth.user(req) : null;
+    const me = auth.on || config.demo ? auth.user(req) : null;
     if (!me) return send(res, 401, { error: 'Sign in to Tandem first.', login: true });
     req.user = me;
     let data;
@@ -760,8 +760,9 @@ const server = (config.tls ? (fn) => https.createServer(config.tls, fn) : (fn) =
       demo: config.demo,
       demoResetAt,
       readOnly: ro(req),
-      login: auth.on,
-      user: req.user || null,
+      // the demo shows the sign-in pages without asking anyone to sign in
+      login: auth.on || config.demo,
+      user: req.user || (config.demo ? auth.user(req) : null),
       fileTransfer: config.fileTransfer,
       sessions: shellSessions(),
       // actions still in progress (minus this very request when it is a POST), and an update run under way

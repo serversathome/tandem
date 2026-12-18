@@ -9,7 +9,7 @@ import { F } from './VmWizard.jsx';
 
 // The page shown instead of Tandem when sign-in is on (LOGIN=true) and nobody is signed in.
 // With no user yet, it creates the first admin (only in the first minutes after Tandem starts).
-export function SignIn({ state, onDone }) {
+export function SignIn({ state, onDone, preview = false }) {
   const setup = state.setup;
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -22,6 +22,11 @@ export function SignIn({ state, onDone }) {
     e.preventDefault();
     setError('');
     if (setup && password !== again) return setError('The two passwords are not the same.');
+    if (preview) {
+      // the demo: walk through the steps without signing anyone in
+      if (!token) { setToken('preview'); setCode(''); return; }
+      return setError('That is the whole sign-in. In the demo you are already signed in, so nothing was checked.');
+    }
     setBusy(true);
     try {
       const r = setup ? await authAction('setup', { name, password }) : await authAction('login', token ? { token, code } : { name, password });
@@ -35,7 +40,7 @@ export function SignIn({ state, onDone }) {
     }
   };
   return (
-    <div className="signin-wrap">
+    <div className={preview ? 'signin-preview' : 'signin-wrap'}>
       <form className="signin card" onSubmit={go}>
         <div className="signin-brand">Tandem</div>
         {setup && !state.setupOpen ? (
@@ -49,7 +54,7 @@ export function SignIn({ state, onDone }) {
             {setup && <p className="muted">Sign-in is switched on (LOGIN=true). This account can do everything and add other users.</p>}
             {token ? (
               <>
-                <p className="muted">Type the 6-digit code from your authenticator app.</p>
+                <p className="muted">Type the 6-digit code from your authenticator app.{preview ? ' (Shown here because two-factor codes are on for this account. Type any 6 digits.)' : ''}</p>
                 <input type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={7} value={code} autoFocus onChange={(e) => setCode(e.target.value)} aria-label="Code" />
               </>
             ) : (
@@ -58,6 +63,7 @@ export function SignIn({ state, onDone }) {
                 <label>Password<input type="password" value={password} autoComplete={setup ? 'new-password' : 'current-password'} onChange={(e) => setPassword(e.target.value)} /></label>
                 {setup && <label>Password again<input type="password" value={again} autoComplete="new-password" onChange={(e) => setAgain(e.target.value)} /></label>}
                 {setup && <p className="small muted">At least 10 characters.</p>}
+                {preview && <p className="small muted">A preview: type anything to see the next step.</p>}
               </>
             )}
             {error && <div className="banner bad">{error}</div>}
@@ -130,7 +136,15 @@ export function Account({ onSignedOut = () => window.dispatchEvent(new Event('ta
   }
   if (!me) return null;
 
+  const demo = !!status.demo;
+  const previewSignIn = () => ui.custom((close) => (
+    <div>
+      <SignIn state={{ setup: false }} preview onDone={() => {}} />
+      <div className="dlg-foot"><button type="button" className="btn" onClick={() => close()}>Close</button></div>
+    </div>
+  ));
   const signOut = async () => {
+    if (demo) return previewSignIn();
     await authAction('logout').catch(() => {});
     onSignedOut();
   };
@@ -142,6 +156,7 @@ export function Account({ onSignedOut = () => window.dispatchEvent(new Event('ta
     ], action: 'Change password' });
     if (!v) return;
     if (v.password !== v.again) return ui.toast('The two new passwords are not the same.', 'bad');
+    if (demo) return ui.toast('In the demo there is no real password, so nothing changed. In your own Tandem you would now sign in again with the new one.');
     if (await ui.act(() => authAction('password', { current: v.current, password: v.password }), 'Password changed. Sign in again.')) onSignedOut();
   };
   const totpOn = async () => {
@@ -175,6 +190,12 @@ export function Account({ onSignedOut = () => window.dispatchEvent(new Event('ta
 
   return (
     <Page title="Account" lede={`Signed in as ${me.name}, ${me.role === 'admin' ? 'an admin: you can do everything' : 'a viewer: you can look at everything but change nothing'}.`} actions={<Btn onClick={signOut}>Sign out</Btn>}>
+      {demo && (
+        <div className="banner">
+          <strong>This is the demo.</strong> In your own Tandem these pages appear once you set <code>LOGIN=true</code>, and everyone signs in first. Here you are signed in as <b>demo</b> without a password, so you can try every option. Changes are pretend and are gone at the next reset.{' '}
+          <Btn sm onClick={previewSignIn}>See the sign-in screen</Btn>
+        </div>
+      )}
       <Section title="Your sign-in">
         {me.proxy ? (
           <p>You are signed in through your reverse proxy. Change your password and two-factor codes there.</p>

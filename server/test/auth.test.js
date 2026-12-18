@@ -102,3 +102,15 @@ test('auth: through a running Tandem, nothing answers before signing in, and vie
   assert.equal((await ask('POST', '/api/notify', { action: 'events', events: { tasks: true } }, v.cookie)).status, 403);
   assert.equal((await ask('POST', '/api/auth', { action: 'users' }, v.cookie)).status, 403);
 });
+
+test('auth: the demo shows the sign-in pages but never asks anyone to sign in', () => {
+  const a = makeAuth({ dataDir: tmp(), enabled: true, demo: true, proxyFrom: [], proxyViewers: [] });
+  assert.equal(a.on, false, 'no sign-in gate in the demo');
+  assert.deepEqual(a.user(req()), { name: 'demo', role: 'admin', demo: true });
+  const names = a.list().map((u) => u.name);
+  assert.ok(names.includes('demo') && names.includes('family'));
+  // the options work, in memory only
+  a.add({ name: 'visitor', password: 'a long password', role: 'viewer' });
+  assert.ok(a.list().some((u) => u.name === 'visitor'));
+  assert.deepEqual(a.changePassword({ name: 'demo' }, { current: 'x', password: 'whatever long' }), { ok: true, demo: true });
+});
