@@ -3,6 +3,7 @@ import { StatusCtx } from '../ctx.js';
 import { ago, when } from '../format.js';
 import { useLive } from '../hooks.js';
 import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
+import { F, Txt } from './VmWizard.jsx';
 
 async function mcpAction(action, body = {}) {
   const r = await fetch('/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tandem': '1' }, body: JSON.stringify({ ...body, action }) });
@@ -73,7 +74,7 @@ function NewToken({ categories, close }) {
     <form onSubmit={create}>
       <div className="dlg-body">
         <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>New token for an AI agent</h2>
-        <label className="small">Name<input type="text" value={name} autoFocus placeholder="Claude Code on my laptop" onChange={(e) => setName(e.target.value)} style={{ width: '100%', marginTop: 4 }} /></label>
+        <F label="Name" help="Which agent and where, so you know which token to remove later."><Txt value={name} autoFocus placeholder="Claude Code on my laptop" onChange={setName} /></F>
         <p className="small" style={{ margin: '14px 0 6px' }}><b>It can always read everything.</b> What else may it change? Leave all off for a token that only looks.</p>
         {categories.map((c) => (
           <label key={c.id} className="small" style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '6px 0' }}>

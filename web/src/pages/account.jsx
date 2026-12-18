@@ -5,6 +5,7 @@ import { StatusCtx } from '../ctx.js';
 import { ago, when } from '../format.js';
 import { useLive } from '../hooks.js';
 import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
+import { F } from './VmWizard.jsx';
 
 // The page shown instead of Tandem when sign-in is on (LOGIN=true) and nobody is signed in.
 // With no user yet, it creates the first admin (only in the first minutes after Tandem starts).
@@ -98,7 +99,7 @@ function TotpSetup({ close }) {
         <p>Scan this with your authenticator app (Google Authenticator, Aegis, 1Password, Bitwarden…), then type the code it shows.</p>
         {img && <img src={img} alt="QR code for your authenticator app" width="220" height="220" style={{ display: 'block', margin: '8px auto', borderRadius: 8, background: '#fff' }} />}
         {start && <p className="small muted" style={{ textAlign: 'center' }}>Or type this key: <code style={{ userSelect: 'all' }}>{start.secret.replace(/(.{4})/g, '$1 ').trim()}</code></p>}
-        <label className="small">Code<input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} autoFocus onChange={(e) => setCode(e.target.value)} style={{ width: '100%', marginTop: 4 }} /></label>
+        <F label="Code"><input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} autoFocus onChange={(e) => setCode(e.target.value)} /></F>
         {error && <div className="banner bad" style={{ marginTop: 10 }}>{error}</div>}
       </div>
       <div className="dlg-foot">
