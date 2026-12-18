@@ -71,6 +71,17 @@ test('scrub keeps keys and cloud passwords out of reads and writes', () => {
   assert.equal(scrub('cloudsync.query', [{ id: 9, credentials: cloud }])[0].credentials.name, 'b2');
   assert.equal('unixhash' in scrub('user.query', [{ id: 1, username: 'root', unixhash: 'x' }])[0], false);
   assert.deepEqual(scrub('pool.query', [{ a: 1 }]), [{ a: 1 }]);
+  // TrueNAS 25.10+: the secrets sit inside `provider`, beside its type
+  const tn27 = { id: 8, name: 'Google Drive', provider: { type: 'GOOGLE_DRIVE', client_id: 'id', client_secret: 'DRIVE SECRET', token: 'DRIVE TOKEN' } };
+  const task = { id: 6, description: 'offsite', encryption_password: 'ENC PASS', encryption_salt: 'ENC SALT', credentials: tn27 };
+  const out27 = JSON.stringify([scrub('cloudsync.credentials.query', [tn27]), scrub('cloudsync.query', [task], true), scrub('cloudsync.update', task)]);
+  assert.doesNotMatch(out27, /DRIVE SECRET|DRIVE TOKEN|ENC PASS|ENC SALT/);
+  assert.equal(scrub('cloudsync.query', [task], true)[0].credentials.provider.type, 'GOOGLE_DRIVE');
+  // any read: secret-named fields go, the rest stays
+  const mail = scrub('mail.config', { fromemail: 'a@b', pass: 'SMTP PASS', oauth: { client_secret: 'X', refresh_token: 'Y' } }, true);
+  assert.deepEqual(mail, { fromemail: 'a@b' });
+  assert.deepEqual(scrub('core.get_jobs', [{ id: 1, arguments: [{ name: 'k', private_key: 'PK' }] }], true), [{ id: 1, arguments: [{ name: 'k' }] }]);
+  assert.deepEqual(scrub('api_key.create', { id: 3, key: 'shown once' }), { id: 3, key: 'shown once' });
 });
 
 test('malformed request addresses get a 400 and do not stop the server', async (t) => {

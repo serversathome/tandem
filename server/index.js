@@ -22,7 +22,7 @@ import { sshExec } from './ssh.js';
 import { makeHostSmart } from './hostsmart.js';
 import { scrub } from './scrub.js';
 
-const VERSION = '0.39.1';
+const VERSION = '0.39.2';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -212,7 +212,7 @@ async function handleCall(req, res) {
       if (/^auth\.|^api_key\.|^core\.resize_shell/.test(method)) return send(res, 403, { error: 'That method is not available through Tandem.' });
       if (config.readOnly && !TN_READ.test(method)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
       const params = Array.isArray(body.params) ? body.params : [];
-      if (TN_READ.test(method)) return send(res, 200, { data: scrub(method, await tn.call(method, params)) });
+      if (TN_READ.test(method)) return send(res, 200, { data: scrub(method, await tn.call(method, params), true) });
       try {
         const data = await tn.call(method, params);
         audit(req, where, method, 'ok');
