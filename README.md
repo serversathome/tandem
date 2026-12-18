@@ -29,6 +29,7 @@ Tested against Proxmox VE 9, TrueNAS 25.10 and 27, and Proxmox Backup Server 4.
 - **Disk health in plain words** on every server: a verdict per drive, the attributes that predict failure, self-tests on demand.
 - **The Proxmox community script library** built in, deployed in a terminal inside Tandem.
 - **Honest numbers**: memory split into in use, ZFS cache and free wherever ZFS runs, and load shown as "Light: 1.0 of 12 threads busy".
+- **Built for AI agents too.** Claude Code, Codex or any MCP client can read every server and, only if you allow it per token, start and stop machines, take snapshots, run backups, restart containers or install updates. Nothing can be deleted through it.
 - **Notifications through Apprise** (ntfy, Gotify, Discord, Telegram, email and 100+ more) for the problems and updates you pick, with no browser open.
 - **Made for beginners**: built-in explanations of every term, wizards for new machines, eight complete themes, works on a phone and installs as an app.
 
@@ -40,6 +41,8 @@ Tested against Proxmox VE 9, TrueNAS 25.10 and 27, and Proxmox Backup Server 4.
 **TrueNAS** (25.04 and newer, including 27): pools with drive bays, scrub, expand, export; disk health and self-tests; datasets and folders in one tree with how each is shared; datasets created with permissions on purpose; a file browser with upload, download and folders as zip; snapshots and snapshot schedules; SMB and NFS shares; replication, cloud sync and scrubs, with every replication setting editable; apps and Docker containers by stack, including updating compose stacks; the machines TrueNAS runs, with live figures; scheduled tasks, network, services, alerts; updates with readable release notes, a daily configuration copy and configuration download.
 
 **Proxmox Backup Server**: space used, deduplication and when each datastore fills; every machine's backups with verify, protect and restore; prune, garbage collection and verification jobs in plain words; backups left behind by deleted machines, removed by hand or by a daily clean-up (it never removes a machine with a protected backup); activity, updates, disks, services and scheduled tasks.
+
+**AI agents** (MCP, at `/mcp`): one token per agent, made on the AI agents page and shown once. Read tools for servers, problems, machines, snapshots, backups, tasks, pools, datasets, data protection, containers, logs and waiting updates. Change tools only in the categories a token is given: power, snapshots and backups, Docker, updates. Never: deleting, shells, server or account management, raw API calls. Every change is logged with the token's name.
 
 **Everywhere**: a search bar for machines, datasets, apps, shares, backups, tasks and storage on every server (Ctrl+K); right-click menus on every row; start or stop several machines at once; consoles and VM screens without a second login; one-server pages switch servers with a chip.
 
@@ -88,6 +91,7 @@ a reverse proxy. Either way, never forward a port to it.
 - Destructive actions ask first; the worst make you type the name. Every change is one JSON line in the container log (`docker logs tandem | grep audit`), without secrets.
 - `READ_ONLY=true` is enforced by the server, and scoped keys are respected: a `PVEAuditor` token or a TrueNAS read-only admin cannot change anything.
 - `ENABLE_SHELL=true` hands a root shell to anyone who can open Tandem (with `LOGIN=true`, to any admin). Only turn it on behind real authentication. It is off in read-only mode and for viewers.
+- AI agent tokens (`/mcp`) are stored as SHA-256 fingerprints in `mcp.json`. A token can read everything Tandem shows; changes need the categories ticked for it, and READ_ONLY=true turns them all off. With `LOGIN=true`, only admins manage tokens.
 - `LOGIN=true`: the first visit creates the admin, and only within 15 minutes of the container starting (restart it to open that window again). Passwords are stored as scrypt hashes in `users.json`; five wrong passwords lock an account for 15 minutes. Each user can turn on two-factor codes (any authenticator app). Viewers see everything and change nothing. Sessions last 30 days.
 - Docker access (the socket, or a TrueNAS's own shell) is limited to list, details, logs, stats, start, stop, restart and remove, plus a shell when enabled. Environment variable values are never sent to a browser.
 - The data folder holds `servers.json` (addresses, keys, Tandem's SSH keys), `config-copies/` (daily TrueNAS configuration copies, which contain that server's secrets) and `notify.json` (notification addresses, usually with a token).
@@ -142,7 +146,7 @@ and Tandem tells you in the page when a new one is out.
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main` |
-| `0.42.0` | Exactly that release. Never changes |
+| `0.43.0` | Exactly that release. Never changes |
 | `0.39` | The newest `0.39.x` release |
 
 ## Screenshots

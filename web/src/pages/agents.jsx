@@ -1,0 +1,155 @@
+import { useContext, useState } from 'react';
+import { StatusCtx } from '../ctx.js';
+import { ago, when } from '../format.js';
+import { useLive } from '../hooks.js';
+import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
+
+async function mcpAction(action, body = {}) {
+  const r = await fetch('/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tandem': '1' }, body: JSON.stringify({ ...body, action }) });
+  const j = await r.json().catch(() => ({ error: r.statusText || 'Request failed' }));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j.data;
+}
+
+const endpoint = () => `${window.location.origin}/mcp`;
+
+function Copy({ text, label = 'Copy' }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); } catch {
+      const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+    setDone(true); setTimeout(() => setDone(false), 1500);
+  };
+  return <Btn sm onClick={copy}>{done ? 'Copied' : label}</Btn>;
+}
+
+function Snippet({ title, code }) {
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}><b className="small">{title}</b><Copy text={code} /></div>
+      <pre className="log" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', marginTop: 4 }}>{code}</pre>
+    </div>
+  );
+}
+
+// How to connect the common agents, with the token filled in when it is known.
+function HowTo({ token }) {
+  const t = token || '<your token>';
+  return (
+    <>
+      <Snippet title="Claude Code (run once in a terminal)" code={`claude mcp add --transport http tandem ${endpoint()} --header "Authorization: Bearer ${t}"`} />
+      <Snippet title="Codex (~/.codex/config.toml, with TANDEM_TOKEN set in your shell)" code={`[mcp_servers.tandem]\nurl = "${endpoint()}"\nbearer_token_env_var = "TANDEM_TOKEN"`} />
+      <Snippet title="Anything else that speaks MCP over HTTP" code={`URL:     ${endpoint()}\nHeader:  Authorization: Bearer ${t}`} />
+    </>
+  );
+}
+
+function NewToken({ categories, close }) {
+  const [name, setName] = useState('');
+  const [perms, setPerms] = useState([]);
+  const [made, setMade] = useState(null);
+  const [error, setError] = useState('');
+  const flip = (id) => setPerms((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const create = async (e) => {
+    e.preventDefault();
+    setError('');
+    try { setMade(await mcpAction('create', { name, perms })); } catch (err) { setError(err.message); }
+  };
+  if (made) {
+    return (
+      <div>
+        <div className="dlg-body">
+          <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>Token for {made.name}</h2>
+          <div className="banner warn">Copy it now: Tandem keeps only a fingerprint of it and cannot show it again.</div>
+          <Snippet title="Token" code={made.token} />
+          <HowTo token={made.token} />
+        </div>
+        <div className="dlg-foot"><button type="button" className="btn primary" onClick={() => close(true)}>Done</button></div>
+      </div>
+    );
+  }
+  return (
+    <form onSubmit={create}>
+      <div className="dlg-body">
+        <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>New token for an AI agent</h2>
+        <label className="small">Name<input type="text" value={name} autoFocus placeholder="Claude Code on my laptop" onChange={(e) => setName(e.target.value)} style={{ width: '100%', marginTop: 4 }} /></label>
+        <p className="small" style={{ margin: '14px 0 6px' }}><b>It can always read everything.</b> What else may it change? Leave all off for a token that only looks.</p>
+        {categories.map((c) => (
+          <label key={c.id} className="small" style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '6px 0' }}>
+            <input type="checkbox" checked={perms.includes(c.id)} onChange={() => flip(c.id)} />{c.label}
+          </label>
+        ))}
+        <p className="small muted" style={{ marginTop: 10 }}>Never through an agent, whatever you tick: deleting anything, shells, adding or removing servers.</p>
+        {error && <div className="banner bad" style={{ marginTop: 10 }}>{error}</div>}
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(false)}>Cancel</button>
+        <button type="submit" className="btn primary" disabled={!name.trim()}>Make token</button>
+      </div>
+    </form>
+  );
+}
+
+export function Agents() {
+  const ui = useUI();
+  const status = useContext(StatusCtx);
+  const st = useLive(() => mcpAction('list'), [], 30000);
+  const d = st.data;
+  const can = !(status.user && status.user.role !== 'admin');
+  const permWords = (perms) => (perms && perms.length ? perms.map((p) => (d.categories.find((c) => c.id === p) || { label: p }).label.split(' (')[0]).join('; ') : 'Read only');
+
+  const create = async () => { if (await ui.custom((close) => <NewToken categories={d.categories} close={close} />)) st.reload(); };
+  const change = async (t) => {
+    const v = await ui.ask({ title: `What may ${t.name} change?`, body: 'It can always read everything.', fields: d.categories.map((c) => ({ name: c.id, type: 'checkbox', label: c.label, value: t.perms.includes(c.id) })), action: 'Save' });
+    if (v && (await ui.act(() => mcpAction('update', { id: t.id, perms: d.categories.filter((c) => v[c.id]).map((c) => c.id) }), 'Saved'))) st.reload();
+  };
+  const remove = async (t) => {
+    if (await ui.confirm({ title: `Remove the token for ${t.name}?`, body: 'The agent using it is locked out at once.', action: 'Remove', danger: true }) && (await ui.act(() => mcpAction('remove', { id: t.id }), 'Token removed'))) st.reload();
+  };
+
+  return (
+    <Page
+      title="AI agents"
+      lede="Let Claude Code, Codex or any other AI agent that speaks MCP look at your servers, and, if you allow it, do a few safe things. Each agent gets its own token."
+      actions={can && d ? <Btn kind="primary" onClick={create}>New token</Btn> : null}
+    >
+      <Loading state={st}>
+        {d && (
+          <>
+            {d.readOnly && <div className="banner">Tandem is in read-only mode (READ_ONLY=true): agents can only read, whatever their tokens allow.</div>}
+            <Section title="Tokens" hint="Every change an agent makes is in the container log with the token's name (docker logs tandem | grep agent:).">
+              <Table
+                rows={d.tokens}
+                rowKey={(t) => t.id}
+                empty="No tokens yet"
+                emptyHint="Make one, then paste the line it gives you into your agent."
+                cols={[
+                  { key: 'name', head: 'Agent', cls: 'name', cell: (t) => t.name },
+                  { key: 'perms', head: 'Can change', cell: (t) => (t.perms.length ? permWords(t.perms) : <Status tone="good">Nothing (read only)</Status>) },
+                  { key: 'created', head: 'Made', sort: (t) => t.created, cell: (t) => <span title={when(t.created)}>{ago(t.created)}</span> },
+                  { key: 'used', head: 'Last used', sort: (t) => t.lastUsed || 0, cell: (t) => (t.lastUsed ? <span title={when(t.lastUsed)}>{ago(t.lastUsed)}</span> : <span className="muted">never</span>) },
+                  { key: 'act', head: '', right: true, cell: (t) => (can ? <div className="row-actions"><Btn sm onClick={() => change(t)}>Change</Btn><Btn sm kind="danger" onClick={() => remove(t)}>Remove</Btn></div> : null) },
+                ]}
+              />
+            </Section>
+            <Section title="Connect an agent" hint="The token goes in a header. Make one above to get these lines with it filled in.">
+              <HowTo />
+            </Section>
+            <Section title="What an agent can do" hint="Reading is always allowed. The rest needs the permission named.">
+              <Table
+                rows={d.tools}
+                rowKey={(t) => t.name}
+                cols={[
+                  { key: 'name', head: 'Tool', cls: 'name mono', cell: (t) => t.name },
+                  { key: 'perm', head: 'Needs', cell: (t) => (t.perm ? <span className="tag">{t.perm}</span> : <span className="muted">nothing</span>) },
+                  { key: 'description', head: 'What it does', cell: (t) => <span className="small">{t.description}</span> },
+                ]}
+              />
+            </Section>
+          </>
+        )}
+      </Loading>
+    </Page>
+  );
+}

@@ -22,8 +22,9 @@ import { sshExec } from './ssh.js';
 import { makeHostSmart } from './hostsmart.js';
 import { scrub } from './scrub.js';
 import { makeAuth } from './auth.js';
+import { makeMcp } from './mcp.js';
 
-const VERSION = '0.42.0';
+const VERSION = '0.43.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -56,6 +57,7 @@ const fleet = makeFleet({ servers, dataDir: config.dataDir, demo: config.demo, o
 notify = makeNotify({ servers, dataDir: config.dataDir, demo: config.demo, versionCheck });
 const auth = makeAuth({ dataDir: config.dataDir, enabled: config.login, demo: config.demo, proxyHeader: config.loginProxyHeader, proxyFrom: config.loginProxyFrom, proxyViewers: config.loginProxyViewers });
 if (config.loginProxyHeader && !config.loginProxyFrom.length) console.error('LOGIN_PROXY_HEADER is set but LOGIN_PROXY_FROM is empty: proxy sign-in is ignored until the proxy\'s address is listed.');
+const mcp = makeMcp({ servers, fleet, notify, config, version: VERSION, audit });
 // Read-only for this request: READ_ONLY=true for everyone, or a signed-in viewer.
 const ro = (req) => config.readOnly || !!(req && req.user && req.user.role === 'viewer');
 const leftovers = makeLeftovers({ servers, dataDir: config.dataDir, demo: config.demo, notify });
@@ -632,6 +634,50 @@ if (config.demo && config.demoResetMinutes > 0) {
   }, config.demoResetMinutes * 60000).unref();
 }
 
+// AI agents (MCP, see mcp.js): the endpoint itself, and the page that makes its tokens.
+async function handleMcp(req, res) {
+  // a browser page on another site must not drive it (the token is the real gate)
+  if (req.headers.origin && !sameOrigin(req)) return send(res, 403, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Cross-site requests are refused.' } });
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: `Parse error: ${e.message}` } });
+  }
+  try {
+    const [status, out, headers] = await mcp.handle(req, body);
+    if (out == null) { res.writeHead(status, headers); return res.end(); }
+    return send(res, status, out, headers);
+  } catch (e) {
+    return send(res, 500, { jsonrpc: '2.0', id: null, error: { code: -32603, message: e.message || 'Internal error' } });
+  }
+}
+async function handleMcpTokens(req, res) {
+  if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
+    return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  }
+  if (req.user && req.user.role !== 'admin') return send(res, 403, { error: 'Only an admin can manage AI agent tokens.' });
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+  const action = String(body.action || '');
+  try {
+    let data;
+    if (action === 'list') data = mcp.list();
+    else if (action === 'create') data = mcp.create(body);
+    else if (action === 'update') data = mcp.update(body);
+    else if (action === 'remove') data = mcp.remove(body);
+    else return send(res, 400, { error: 'Unknown action' });
+    if (action !== 'list') audit(req, 'mcp-tokens', `${action} ${body.name || body.id || ''}`.trim(), 'ok');
+    return send(res, 200, { data });
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+}
+
 // Sign-in, the signed-in user's account, and (admins) everyone's accounts. See auth.js.
 async function handleAuth(req, res) {
   if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
@@ -683,7 +729,7 @@ const server = (config.tls ? (fn) => https.createServer(config.tls, fn) : (fn) =
   } catch {
     return send(res, 400, 'Bad request');
   }
-  if (req.method === 'POST' && pathname.startsWith('/api/')) { working += 1; res.on('close', () => { working -= 1; }); }
+  if (req.method === 'POST' && (pathname.startsWith('/api/') || pathname === '/mcp')) { working += 1; res.on('close', () => { working -= 1; }); }
   if (pathname === '/api/health') return send(res, 200, { ok: true });
   if (!hostAllowed(req)) {
     return send(
@@ -694,6 +740,11 @@ const server = (config.tls ? (fn) => https.createServer(config.tls, fn) : (fn) =
         '(comma separated) and restart the container. This check protects the root-level API keys\n' +
         'Tandem holds from DNS-rebinding attacks.\n'
     );
+  }
+  // ---- AI agents (bearer token, not the sign-in cookie) ----
+  if (pathname === '/mcp') {
+    if (req.method === 'POST') return handleMcp(req, res);
+    return send(res, 405, { error: 'POST only' }, { Allow: 'POST' });
   }
   // ---- sign-in (only when LOGIN=true or a proxy header is set) ----
   if (pathname === '/api/auth' && req.method === 'GET') return send(res, 200, { data: auth.state(req) });
@@ -733,6 +784,7 @@ const server = (config.tls ? (fn) => https.createServer(config.tls, fn) : (fn) =
   if (pathname === '/api/transfer' && req.method === 'POST') return handleTransfer(req, res);
   if (pathname === '/api/fleet' && req.method === 'POST') return handleFleet(req, res);
   if (pathname === '/api/notify' && req.method === 'POST') return handleNotify(req, res);
+  if (pathname === '/api/mcp' && req.method === 'POST') return handleMcpTokens(req, res);
   if (pathname === '/api/leftovers' && req.method === 'POST') return handleLeftovers(req, res);
   if (pathname === '/api/hostcron' && req.method === 'POST') return handleHostCron(req, res);
   if (pathname === '/api/restore-file' && req.method === 'GET') return handleRestoreFile(req, res, new URL(req.url, 'http://x').searchParams);

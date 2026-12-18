@@ -8,7 +8,7 @@ const bare = (c) => (c && typeof c === 'object' ? { id: c.id, name: c.name, type
 // Fields that hold a secret wherever they appear: mail.config's `pass` and OAuth tokens,
 // ups.config's `monpwd`, job arguments, and so on. The page never shows one, and every save
 // sends only the fields it changed, so leaving them out cannot wipe them on the server.
-const SECRET = /^(pass|passwd|password|secret|client_secret|token|access_token|refresh_token|private_key|secret_access_key|encryption_password|encryption_salt|encryption_key|monpwd|bindpw|api_key|apikey|oauth)$/i;
+const SECRET = /^(pass|passwd|password|secret|client_secret|token|access_token|refresh_token|private_key|secret_access_key|encryption_password|encryption_salt|encryption_key|monpwd|bindpw|api_key|apikey|oauth|cipassword|sshkeys)$/i;
 function hide(v, depth = 0) {
   if (!v || typeof v !== 'object' || depth > 12) return v;
   if (Array.isArray(v)) return v.map((x) => hide(x, depth + 1));
@@ -43,3 +43,6 @@ export function scrub(method, data, read = false) {
   const d = specific(method, data);
   return read ? hide(d) : d;
 }
+
+// Every secret-named field removed, for any answer (Proxmox guest configs hold `cipassword`).
+export const hideSecrets = (v) => hide(v);
