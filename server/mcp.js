@@ -14,10 +14,10 @@ import path from 'node:path';
 import { hideSecrets, scrub } from './scrub.js';
 
 export const CATEGORIES = [
-  { id: 'power', label: 'Start, stop and restart virtual machines and containers' },
-  { id: 'snapshots', label: 'Take snapshots and run backups (never delete them)' },
-  { id: 'docker', label: 'Start, stop and restart Docker containers' },
-  { id: 'updates', label: 'Install updates on a server (it may restart)' },
+  { id: 'power', name: 'Power', label: 'Start, stop and restart virtual machines and containers' },
+  { id: 'snapshots', name: 'Snapshots', label: 'Take snapshots and run backups (never delete them)' },
+  { id: 'docker', name: 'Docker', label: 'Start, stop and restart Docker containers' },
+  { id: 'updates', name: 'Updates', label: 'Install updates on a server (it may restart)' },
 ];
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -340,7 +340,7 @@ export function makeMcp({ servers, fleet, notify, config, version, audit }) {
         const args = (msg.params && msg.params.arguments) || {};
         const t = TOOLS.find((x) => x.name === name);
         if (!t) return error(-32602, `Unknown tool: ${name}`);
-        if (!allowed(tok).includes(t)) return reply({ content: [{ type: 'text', text: config.readOnly ? 'Tandem is in read-only mode (READ_ONLY=true).' : `This token is not allowed to ${t.perm}. Give it that permission on Tandem's AI agents page.` }], isError: true });
+        if (!allowed(tok).includes(t)) return reply({ content: [{ type: 'text', text: config.readOnly ? 'Tandem is in read-only mode (READ_ONLY=true).' : `This token is not allowed to ${t.perm}. Tick "${(CATEGORIES.find((c) => c.id === t.perm) || {}).name}" for it on Tandem's AI agents page.` }], isError: true });
         const who = { ...req, user: { name: `agent:${tok.name}` } };
         try {
           const data = await t.run(args);

@@ -2047,3 +2047,11 @@ table.t td.nobreak { white-space: nowrap; overflow-wrap: normal; }
 table.t td .wrap-text { display: block; white-space: normal; max-width: 72ch; min-width: 28ch; line-height: 1.45; }
 .signin-preview { display: grid; place-items: center; padding: 8px 0; }
 .signin-preview .signin { box-shadow: none; }
+
+/* AI agents: the permission tick list, each with its name tag */
+.perm-list { display: grid; gap: 4px; margin: 4px 0; }
+.perm-row { display: grid; grid-template-columns: auto 92px 1fr; align-items: center; gap: 10px; padding: 6px 0; cursor: pointer; }
+.perm-row .tag { justify-self: start; }
+.tag-row { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+
+.help.bad-text { color: var(--bad); }

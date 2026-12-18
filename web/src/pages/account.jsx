@@ -152,7 +152,7 @@ export function Account({ onSignedOut = () => window.dispatchEvent(new Event('ta
     const v = await ui.ask({ title: 'Change your password', fields: [
       { name: 'current', label: 'Current password', type: 'password', required: true },
       { name: 'password', label: 'New password', type: 'password', required: true, help: 'At least 10 characters.' },
-      { name: 'again', label: 'New password again', type: 'password', required: true },
+      { name: 'again', label: 'New password again', type: 'password', required: true, same: 'password' },
     ], action: 'Change password' });
     if (!v) return;
     if (v.password !== v.again) return ui.toast('The two new passwords are not the same.', 'bad');
@@ -171,15 +171,24 @@ export function Account({ onSignedOut = () => window.dispatchEvent(new Event('ta
       { name: 'name', label: 'User name', required: true },
       { name: 'role', label: 'Can', type: 'select', value: 'viewer', options: [['viewer', 'Look only (viewer)'], ['admin', 'Do everything (admin)']] },
       { name: 'password', label: 'Password', type: 'password', required: true, help: 'At least 10 characters. They can change it themselves afterwards.' },
+      { name: 'again', label: 'Password again', type: 'password', required: true, same: 'password' },
     ], action: 'Add user' });
-    if (v && (await ui.act(() => authAction('add', v), `${v.name} added`))) users.reload();
+    if (!v) return;
+    if (v.password !== v.again) return ui.toast('The two passwords are not the same. Nothing was added.', 'bad');
+    if (await ui.act(() => authAction('add', { name: v.name, role: v.role, password: v.password }), `${v.name} added`)) users.reload();
   };
   const menu = (u) => [
     { label: u.role === 'admin' ? 'Make viewer (look only)' : 'Make admin', onClick: async () => { if (await ui.act(() => authAction('update', { name: u.name, role: u.role === 'admin' ? 'viewer' : 'admin' }), 'Role changed')) users.reload(); } },
     { label: 'Set a new password…', onClick: async () => {
-      const v = await ui.ask({ title: `New password for ${u.name}`, body: 'Their open sessions end.', fields: [{ name: 'password', label: 'New password', type: 'password', required: true, help: 'At least 10 characters.' }], action: 'Set password' });
-      if (v && (await ui.act(() => authAction('update', { name: u.name, password: v.password }), 'Password set'))) users.reload();
+      const v = await ui.ask({ title: `New password for ${u.name}`, body: 'Their open sessions end.', fields: [
+        { name: 'password', label: 'New password', type: 'password', required: true, help: 'At least 10 characters.' },
+        { name: 'again', label: 'New password again', type: 'password', required: true, same: 'password' },
+      ], action: 'Set password' });
+      if (!v) return;
+      if (v.password !== v.again) return ui.toast('The two passwords are not the same. Nothing was changed.', 'bad');
+      if (await ui.act(() => authAction('update', { name: u.name, password: v.password }), 'Password set')) users.reload();
     } },
+    ...(!u.totp ? [{ label: u.name === me.name ? 'Turn on two-factor codes (use the button above)' : 'Turn on two-factor codes (they do it themselves on their Account page, with their phone)', disabled: true, onClick: () => {} }] : []),
     ...(u.totp ? [{ label: 'Turn off their two-factor codes', onClick: async () => {
       if (await ui.confirm({ title: `Turn off two-factor codes for ${u.name}?`, body: 'For when they lost their phone. They can set it up again from their Account page.', action: 'Turn off', danger: true }) && (await ui.act(() => authAction('update', { name: u.name, resetTotp: true }), 'Done'))) users.reload();
     } }] : []),

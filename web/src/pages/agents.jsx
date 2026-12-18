@@ -46,12 +46,52 @@ function HowTo({ token }) {
   );
 }
 
+// A permission's name, the same tag wherever it shows (tick list, token list, tools table).
+const CatTag = ({ c }) => <span className="tag">{c ? c.name : ''}</span>;
+
+function PermPicker({ categories, perms, setPerms }) {
+  const flip = (id) => setPerms((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  return (
+    <div className="perm-list">
+      {categories.map((c) => (
+        <label key={c.id} className="perm-row">
+          <input type="checkbox" checked={perms.includes(c.id)} onChange={() => flip(c.id)} />
+          <CatTag c={c} />
+          <span className="small">{c.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function EditPerms({ token, categories, close }) {
+  const [perms, setPerms] = useState(token.perms);
+  const [error, setError] = useState('');
+  const save = async (e) => {
+    e.preventDefault();
+    try { await mcpAction('update', { id: token.id, perms }); close(true); } catch (err) { setError(err.message); }
+  };
+  return (
+    <form onSubmit={save}>
+      <div className="dlg-body">
+        <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>What may {token.name} change?</h2>
+        <p className="small" style={{ margin: '0 0 6px' }}><b>It can always read everything.</b> Leave all off for a token that only looks.</p>
+        <PermPicker categories={categories} perms={perms} setPerms={setPerms} />
+        {error && <div className="banner bad" style={{ marginTop: 10 }}>{error}</div>}
+      </div>
+      <div className="dlg-foot">
+        <button type="button" className="btn" onClick={() => close(false)}>Cancel</button>
+        <button type="submit" className="btn primary">Save</button>
+      </div>
+    </form>
+  );
+}
+
 function NewToken({ categories, close }) {
   const [name, setName] = useState('');
   const [perms, setPerms] = useState([]);
   const [made, setMade] = useState(null);
   const [error, setError] = useState('');
-  const flip = (id) => setPerms((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const create = async (e) => {
     e.preventDefault();
     setError('');
@@ -76,11 +116,7 @@ function NewToken({ categories, close }) {
         <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>New token for an AI agent</h2>
         <F label="Name" help="Which agent and where, so you know which token to remove later."><Txt value={name} autoFocus placeholder="Claude Code on my laptop" onChange={setName} /></F>
         <p className="small" style={{ margin: '14px 0 6px' }}><b>It can always read everything.</b> What else may it change? Leave all off for a token that only looks.</p>
-        {categories.map((c) => (
-          <label key={c.id} className="small" style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '6px 0' }}>
-            <input type="checkbox" checked={perms.includes(c.id)} onChange={() => flip(c.id)} />{c.label}
-          </label>
-        ))}
+        <PermPicker categories={categories} perms={perms} setPerms={setPerms} />
         <p className="small muted" style={{ marginTop: 10 }}>Never through an agent, whatever you tick: deleting anything, shells, adding or removing servers.</p>
         {error && <div className="banner bad" style={{ marginTop: 10 }}>{error}</div>}
       </div>
@@ -98,12 +134,11 @@ export function Agents() {
   const st = useLive(() => mcpAction('list'), [], 30000);
   const d = st.data;
   const can = !(status.user && status.user.role !== 'admin');
-  const permWords = (perms) => (perms && perms.length ? perms.map((p) => (d.categories.find((c) => c.id === p) || { label: p }).label.split(' (')[0]).join('; ') : 'Read only');
+  const catOf = (id) => d.categories.find((c) => c.id === id);
 
   const create = async () => { if (await ui.custom((close) => <NewToken categories={d.categories} close={close} />)) st.reload(); };
   const change = async (t) => {
-    const v = await ui.ask({ title: `What may ${t.name} change?`, body: 'It can always read everything.', fields: d.categories.map((c) => ({ name: c.id, type: 'checkbox', label: c.label, value: t.perms.includes(c.id) })), action: 'Save' });
-    if (v && (await ui.act(() => mcpAction('update', { id: t.id, perms: d.categories.filter((c) => v[c.id]).map((c) => c.id) }), 'Saved'))) st.reload();
+    if (await ui.custom((close) => <EditPerms token={t} categories={d.categories} close={close} />)) { ui.toast('Saved'); st.reload(); }
   };
   const remove = async (t) => {
     if (await ui.confirm({ title: `Remove the token for ${t.name}?`, body: 'The agent using it is locked out at once.', action: 'Remove', danger: true }) && (await ui.act(() => mcpAction('remove', { id: t.id }), 'Token removed'))) st.reload();
@@ -127,7 +162,7 @@ export function Agents() {
                 emptyHint="Make one, then paste the line it gives you into your agent."
                 cols={[
                   { key: 'name', head: 'Agent', cls: 'name', cell: (t) => t.name },
-                  { key: 'perms', head: 'Can change', cell: (t) => (t.perms.length ? permWords(t.perms) : <Status tone="good">Nothing (read only)</Status>) },
+                  { key: 'perms', head: 'May change', cell: (t) => (t.perms.length ? <span className="tag-row">{d.categories.filter((c) => t.perms.includes(c.id)).map((c) => <CatTag key={c.id} c={c} />)}</span> : <Status tone="good">Nothing: read only</Status>) },
                   { key: 'created', head: 'Made', sort: (t) => t.created, cell: (t) => <span title={when(t.created)}>{ago(t.created)}</span> },
                   { key: 'used', head: 'Last used', sort: (t) => t.lastUsed || 0, cell: (t) => (t.lastUsed ? <span title={when(t.lastUsed)}>{ago(t.lastUsed)}</span> : <span className="muted">never</span>) },
                   { key: 'act', head: '', right: true, cell: (t) => (can ? <div className="row-actions"><Btn sm onClick={() => change(t)}>Change</Btn><Btn sm kind="danger" onClick={() => remove(t)}>Remove</Btn></div> : null) },
@@ -137,13 +172,13 @@ export function Agents() {
             <Section title="Connect an agent" hint="The token goes in a header. Make one above to get these lines with it filled in.">
               <HowTo />
             </Section>
-            <Section title="What an agent can do" hint="Reading is always allowed. The rest needs the permission named.">
+            <Section title="What an agent can do" hint="Reading is always allowed. A tool that changes something needs the permission named in its Needs column, ticked for the agent's token.">
               <Table
                 rows={d.tools}
                 rowKey={(t) => t.name}
                 cols={[
                   { key: 'name', head: 'Tool', cls: 'name mono nobreak', cell: (t) => t.name },
-                  { key: 'perm', head: 'Needs', cls: 'nobreak', cell: (t) => (t.perm ? <span className="tag">{t.perm}</span> : <span className="muted">nothing</span>) },
+                  { key: 'perm', head: 'Needs', cls: 'nobreak', sort: (t) => t.perm || '', cell: (t) => (t.perm ? <CatTag c={catOf(t.perm)} /> : <span className="muted">Nothing: read only</span>) },
                   { key: 'description', head: 'What it does', cell: (t) => <span className="small wrap-text">{t.description}</span> },
                 ]}
               />

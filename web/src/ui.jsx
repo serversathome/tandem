@@ -533,12 +533,15 @@ function FormDialog({ spec, done }) {
   const fields = spec.fields.filter((f) => !f.show || f.show(vals));
   const txt = (x) => (typeof x === 'function' ? x(vals) : x);
   const missing = fields.some((f) => f.required && (vals[f.name] === '' || vals[f.name] == null));
+  // same: '<other field>' = must match that field (a password typed twice)
+  const differs = (f) => f.same && vals[f.name] !== '' && vals[f.name] !== vals[f.same];
+  const blocked = missing || fields.some((f) => f.same && vals[f.name] !== vals[f.same]);
   return (
     <Modal onClose={() => done(null)}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!missing) done(vals);
+          if (!blocked) done(vals);
         }}
       >
         <div className="dlg-body">
@@ -581,6 +584,7 @@ function FormDialog({ spec, done }) {
                   />
                 )}
                 {f.help && <div className="help">{txt(f.help)}</div>}
+                {differs(f) && <div className="help bad-text">Not the same as above.</div>}
               </div>
             )
           )}
@@ -589,7 +593,7 @@ function FormDialog({ spec, done }) {
           <button type="button" className="btn" onClick={() => done(null)}>
             Cancel
           </button>
-          <button type="submit" className="btn primary" disabled={missing}>
+          <button type="submit" className="btn primary" disabled={blocked}>
             {spec.action || 'Save'}
           </button>
         </div>
