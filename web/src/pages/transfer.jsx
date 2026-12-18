@@ -12,6 +12,14 @@ import { cronWords } from './repl.jsx';
 // move: after the copy is verified on the other server, the original is deleted.
 // backup: instead of a one-off copy, keep it backed up there on a schedule.
 // datasets: when no dataset was chosen beforehand, the ones to choose from.
+// Which server opened the connection, said plainly once a copy or backup is set up.
+function ModeNote({ run, from, to }) {
+  if (!run || (run.mode !== 'PUSH' && run.mode !== 'PULL') || from === to) return null;
+  return run.mode === 'PULL'
+    ? <p className="small" style={{ margin: '0 0 8px' }}><b>Pull:</b> {to} fetches the snapshots from {from}. {from} holds no login to {to}, so the copies there are out of its reach.</p>
+    : <p className="small" style={{ margin: '0 0 8px' }}><b>Push:</b> {from} sends the snapshots to {to}, so {from} holds a login to {to}. For copies that ransomware on {from} cannot reach, set the backup up again with “{to} fetches (pull)”.</p>;
+}
+
 export function CopyDataset({ dataset: given, datasets, from, others, close, move = false, backup = false }) {
   const [dataset, setDataset] = useState(given || datasets[0]);
   const leaf = dataset.id.split('/').pop();
@@ -31,6 +39,8 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
   useEffect(() => { setName(dataset.id.split('/').pop()); }, [dataset.id]);
   const [recursive, setRecursive] = useState(true);
   const [readonly, setReadonly] = useState(false);
+  // who opens the connection between the two servers: auto | pull | push
+  const [direction, setDirection] = useState('auto');
   const [phase, setPhase] = useState('form'); // form | starting | running | removing | done | failed | kept
   const [run, setRun] = useState(null);
   const [job, setJob] = useState(null);
@@ -78,8 +88,8 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
     setError('');
     try {
       const r = backup
-        ? await transferAction('backup', { from: from.id, to, dataset: dataset.id, target, recursive, every, hour, weekday, keepValue, keepUnit })
-        : await transferAction('dataset', { from: from.id, to, dataset: dataset.id, target, recursive, readonly });
+        ? await transferAction('backup', { from: from.id, to, dataset: dataset.id, target, recursive, every, hour, weekday, keepValue, keepUnit, direction })
+        : await transferAction('dataset', { from: from.id, to, dataset: dataset.id, target, recursive, readonly, direction });
       if (!alive.current) return;
       setRun(r);
       setPhase(r.done ? (move ? 'removing' : 'done') : 'running');
@@ -182,6 +192,13 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
             ) : (
                           <Chk checked={readonly} onChange={setReadonly} label="Make the copy read-only" help="Best when the copy is a backup you do not want changed by accident. You can switch it back later." />
             )}
+            {!same && (
+              <div className="wiz-grid" style={{ marginTop: 6 }}>
+                <F label="Who opens the connection" help={`Pull is the safer choice for backups: ${from.name} then holds no login to ${dest ? dest.name : 'the other server'}, so ransomware or an intruder on ${from.name} cannot reach the copies and delete them. It needs ${dest ? dest.name : 'the other server'} to be able to reach ${from.name} over SSH.`}>
+                  <Sel value={direction} onChange={setDirection} options={[['auto', 'Automatic: whichever server can reach the other'], ['pull', `${dest ? dest.name : 'The other server'} fetches (pull), safest for backups`], ['push', `${from.name} sends (push)`]]} />
+                </F>
+              </div>
+            )}
             {move && (
               <div className="danger-note" style={{ marginTop: 12 }}>
                 <p style={{ margin: '0 0 8px' }}>Moving deletes <b>{dataset.id}</b>{recursive ? ', everything inside it' : ''} and its snapshots from {from.name} once the copy has been checked{same ? '' : ` on ${dest ? dest.name : 'the other server'}`}. Shares and schedules that point at it on {from.name} will stop working.</p>
@@ -196,8 +213,8 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
               <div className="panel-title">What Tandem will do</div>
               <ol>
                 {backup && follow ? <li>Use the snapshot schedule <b>{dataset.id}</b> already has on {from.name}. No second one is added.</li> : backup ? <li>Set up a snapshot schedule for <b>{dataset.id}</b> on {from.name}, {every === 'hour' ? 'every hour' : every === 'week' ? 'once a week' : 'once a day'}.</li> : <li>Take a snapshot of <b>{dataset.id}</b> on {from.name}, so the copy is of one exact moment.</li>}
-                {!same && <li>Let the two servers trust each other over SSH. The first time, this saves a key named <b>tandem</b> on each side and switches on the SSH service if it is off.</li>}
-                {backup ? <li>Create a replication task that sends each new snapshot to {same ? <b>{target}</b> : dest ? dest.name : 'the other server'}, and run the first backup now. The copy there is read-only, so it cannot be changed by accident.</li> : <li>Send the snapshot with TrueNAS replication. Permissions and settings come along; shares and schedules do not.</li>}
+                {!same && <li>{direction === 'pull' ? <>Let {dest ? dest.name : 'the other server'} log in to {from.name} over SSH.</> : direction === 'push' ? <>Let {from.name} log in to {dest ? dest.name : 'the other server'} over SSH.</> : <>Let one server log in to the other over SSH: {from.name} to {dest ? dest.name : 'the other server'} if it can, otherwise the other way round. You are told which at the end.</>} The first time, this saves a key named <b>tandem</b> and switches on the SSH service if it is off.</li>}
+                {backup ? <li>{!same && direction === 'pull' ? <>Create a replication task on {dest ? dest.name : 'the other server'} that fetches each new snapshot from {from.name}</> : !same && direction === 'auto' ? <>Create a replication task that copies each new snapshot to {dest ? dest.name : 'the other server'} (sent by {from.name}, or fetched by {dest ? dest.name : 'the other server'})</> : <>Create a replication task that sends each new snapshot to {same ? <b>{target}</b> : dest ? dest.name : 'the other server'}</>}, and run the first backup now. The copy there is read-only, so it cannot be changed by accident.</li> : <li>Send the snapshot with TrueNAS replication. Permissions and settings come along; shares and schedules do not.</li>}
                 {backup && <li>Both are ordinary TrueNAS tasks. You will find them under Data protection, where you can run, pause or remove them.</li>}
                 {move && <li>Check that every part arrived on {dest.name}, then delete the original from {from.name}. If the check fails, nothing is deleted.</li>}
               </ol>
@@ -212,6 +229,7 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
           <p>The copy has arrived. Checking it on {dest.name}, then removing the original from {from.name}…</p>
         ) : phase === 'done' && backup ? (
           <>
+            {run && <ModeNote run={run} from={from.name} to={dest ? dest.name : ''} />}
             <div className="banner good"><strong>Backed up.</strong> {dataset.id} now has a copy on {dest.name} as <b>{target}</b>, and it will be refreshed {run && run.reused && follow ? cronWords(follow.schedule) : every === 'hour' ? 'every hour' : every === 'week' ? 'every week' : 'every day'}.</div>
             <p className="muted">{run && run.reused ? 'It follows the snapshot schedule the dataset already had. The replication task is listed under Data protection.' : `The schedule and the replication task are listed under Data protection. Old versions are kept for ${keepValue} ${keepUnit.toLowerCase()}${Number(keepValue) === 1 ? '' : 's'}.`}</p>
           </>
@@ -219,6 +237,7 @@ export function CopyDataset({ dataset: given, datasets, from, others, close, mov
           <div className="banner good"><strong>Moved.</strong> {dataset.id} now lives on {dest.name} as <b>{target}</b> and has been removed from {from.name}.</div>
         ) : phase === 'done' ? (
           <>
+            {run && <ModeNote run={run} from={from.name} to={dest ? dest.name : ''} />}
             <div className="banner good"><strong>Copied.</strong> {dataset.id} is now also on {dest.name} as <b>{target}</b>.</div>
             <p className="muted">The original on {from.name} is untouched.</p>
           </>

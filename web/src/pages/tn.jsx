@@ -1822,7 +1822,15 @@ export function Protection() {
             emptyHint="Your snapshots only exist on the pool they protect."
             cols={[
               { key: 'name', head: 'Name', cls: 'name', cell: (t) => (<>{t.name}<span className="sub">{(t.source_datasets || []).join(', ')} → {t.target_dataset}</span></>) },
-              { key: 'where', head: 'To', cell: (t) => (t.transport === 'LOCAL' ? 'This TrueNAS' : 'Another system') },
+              { key: 'where', head: 'Direction', sort: (t) => (t.transport === 'LOCAL' ? 'LOCAL' : t.direction || ''), cell: (t) => {
+                if (t.transport === 'LOCAL') return 'Within this TrueNAS';
+                // Tandem's own connections are named tandem-<server id>: show that server's name
+                const c = t.ssh_credentials && typeof t.ssh_credentials === 'object' ? t.ssh_credentials.name : '';
+                const m = /^tandem-(.+)$/.exec(c || '');
+                const srv = m && (status.servers || []).find((x) => x.id === m[1]);
+                const other = srv ? srv.name : c || 'another system';
+                return t.direction === 'PULL' ? <>Fetches from {other}<span className="sub">pull</span></> : <>Sends to {other}<span className="sub">push</span></>;
+              } },
               { key: 'state', head: 'Last run', cell: (t) => (<><JobState state={t.state && t.state.state} />{t.state && t.state.datetime && <span className="sub">{ago(t.state.datetime)}</span>}{t.state && t.state.error && <span className="sub" style={{ color: 'var(--bad)' }}>{t.state.error}</span>}</>) },
               { key: 'run', head: '', right: true, cell: (t) => (<div className="row-actions"><Btn sm onClick={() => changeRepl(t)}>Change</Btn><Btn sm onClick={() => run('replication.run', t.id, t.name, repl)}>Run now</Btn></div>) },
               sw('replication.update', repl),

@@ -451,7 +451,8 @@ export function makeMock({ second = false } = {}) {
   ];
   const repl = [
     { id: 1, name: 'photos to backup disk', source_datasets: ['tank/photos'], target_dataset: 'backup/photos', transport: 'LOCAL', enabled: true, state: { state: 'FINISHED', datetime: ms(9 * 3600) } },
-    { id: 2, name: 'documents to offsite NAS', source_datasets: ['tank/documents'], target_dataset: 'vault/documents', transport: 'SSH', enabled: true, state: { state: 'ERROR', datetime: ms(8 * 3600), error: 'Connection to offsite-nas timed out' } },
+    { id: 2, name: 'documents to offsite NAS', source_datasets: ['tank/documents'], target_dataset: 'vault/documents', transport: 'SSH', direction: 'PUSH', ssh_credentials: { id: 1, name: 'offsite-nas' }, enabled: true, state: { state: 'ERROR', datetime: ms(8 * 3600), error: 'Connection to offsite-nas timed out' } },
+    { id: 3, name: 'fetch family videos from the old NAS', source_datasets: ['media/videos'], target_dataset: 'tank/videos', transport: 'SSH', direction: 'PULL', ssh_credentials: { id: 2, name: 'old-nas' }, enabled: true, state: { state: 'FINISHED', datetime: ms(20 * 3600) } },
   ];
   const cloud = [{ id: 1, description: 'Photos to Backblaze', path: '/mnt/tank/photos', direction: 'PUSH', credentials: { name: 'Backblaze B2' }, schedule: daily(3), enabled: true, job: { state: 'SUCCESS', time_finished: ms(6 * 3600) } }];
   const scrubs = [
@@ -695,7 +696,7 @@ export function makeMock({ second = false } = {}) {
     'pool.snapshottask.update': (id, d) => { const t = snapTasks.find((x) => x.id === id); if (!t) throw fail('No such task', 404); Object.assign(t, d, d.schedule ? { schedule: { ...t.schedule, ...d.schedule } } : {}); return t; },
     'pool.snapshottask.delete': (id) => { const i = snapTasks.findIndex((x) => x.id === id); if (i >= 0) snapTasks.splice(i, 1); return true; },
     'replication.query': () => repl,
-    'replication.create': (d) => { const t = { id: Math.max(0, ...repl.map((x) => x.id)) + 1, name: d.name, source_datasets: d.source_datasets, target_dataset: d.target_dataset, transport: d.transport || 'SSH', enabled: true, state: { state: 'FINISHED', datetime: ms(5) } }; repl.push(t); return t; },
+    'replication.create': (d) => { const t = { id: Math.max(0, ...repl.map((x) => x.id)) + 1, name: d.name, source_datasets: d.source_datasets, target_dataset: d.target_dataset, transport: d.transport || 'SSH', direction: d.direction || 'PUSH', ssh_credentials: d.ssh_credentials || null, enabled: true, state: { state: 'FINISHED', datetime: ms(5) } }; repl.push(t); return t; },
     'replication.update': (id, data) => Object.assign(byId(repl, id, 'Replication'), data),
     'replication.delete': (id) => { const i = repl.findIndex((x) => x.id === id); if (i >= 0) repl.splice(i, 1); return true; },
     'replication.run': (id) => {
