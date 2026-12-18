@@ -2041,3 +2041,7 @@ table.t td .sub.disk-why { display: block; max-width: 260px; margin-top: 3px; fo
 .signin label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .signin input { font: inherit; padding: 9px 11px; }
 .signin .btn { justify-content: center; }
+
+/* table cells that must stay on one line (identifiers), and long text that wraps at a readable width */
+table.t td.nobreak { white-space: nowrap; overflow-wrap: normal; }
+table.t td .wrap-text { display: block; white-space: normal; max-width: 72ch; min-width: 28ch; line-height: 1.45; }

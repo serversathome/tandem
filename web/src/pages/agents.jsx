@@ -142,9 +142,9 @@ export function Agents() {
                 rows={d.tools}
                 rowKey={(t) => t.name}
                 cols={[
-                  { key: 'name', head: 'Tool', cls: 'name mono', cell: (t) => t.name },
-                  { key: 'perm', head: 'Needs', cell: (t) => (t.perm ? <span className="tag">{t.perm}</span> : <span className="muted">nothing</span>) },
-                  { key: 'description', head: 'What it does', cell: (t) => <span className="small">{t.description}</span> },
+                  { key: 'name', head: 'Tool', cls: 'name mono nobreak', cell: (t) => t.name },
+                  { key: 'perm', head: 'Needs', cls: 'nobreak', cell: (t) => (t.perm ? <span className="tag">{t.perm}</span> : <span className="muted">nothing</span>) },
+                  { key: 'description', head: 'What it does', cell: (t) => <span className="small wrap-text">{t.description}</span> },
                 ]}
               />
             </Section>
