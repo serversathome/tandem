@@ -1,3 +1,4 @@
+import { Secret } from '../ui.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { pve } from '../api.js';
 import { snap, useApi } from '../scope.jsx';
@@ -211,8 +212,8 @@ export default function CtWizard({ close }) {
           <div className="wiz-grid">
             <F label="Name" help="Letters, numbers and dashes. It also becomes the hostname inside the container."><Txt value={s.hostname} onChange={(v) => set({ hostname: v })} placeholder="my-service" autoFocus /></F>
             <F label="ID" help="Every virtual machine and container has a unique number. The next free one is filled in."><Num value={s.vmid} min={100} onChange={(v) => set({ vmid: v })} /></F>
-            <F label="Password for the root user" help="At least 5 characters. You log in with user root and this password."><input type="password" autoComplete="new-password" value={s.password} onChange={(e) => set({ password: e.target.value })} /></F>
-            <F label="Type the password again"><input type="password" autoComplete="new-password" value={s.password2} onChange={(e) => set({ password2: e.target.value })} /></F>
+            <F label="Password for the root user" help="At least 5 characters. You log in with user root and this password."><Secret autoComplete="new-password" value={s.password} onChange={(e) => set({ password: e.target.value })} /></F>
+            <F label="Type the password again"><Secret autoComplete="new-password" value={s.password2} onChange={(e) => set({ password2: e.target.value })} /></F>
             <F label="SSH public keys (optional)" wide help="One key per line. Lets you log in over SSH without the password. Only ever paste a PUBLIC key (a line starting with ssh-ed25519 or ssh-rsa).">
               <textarea rows={3} value={s.sshKeys} placeholder="ssh-ed25519 AAAA… you@laptop" onChange={(e) => set({ sshKeys: e.target.value })} style={{ fontFamily: 'var(--mono)', fontSize: 12.5, resize: 'vertical' }} />
               <input ref={fileRef} type="file" accept=".pub,text/plain" hidden onChange={loadKey} />

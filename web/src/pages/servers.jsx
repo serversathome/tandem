@@ -1,7 +1,7 @@
 import React, { useContext, useState } from 'react';
 import { serverAction } from '../api.js';
 import { StatusCtx } from '../ctx.js';
-import { Btn, Page, Section, Status, Table, copyText, useUI } from '../ui.jsx';
+import { Btn, Page, Secret, Section, Status, Table, copyText, useUI } from '../ui.jsx';
 import { Chk, F, Txt } from './VmWizard.jsx';
 
 const KIND = { pve: 'Proxmox', tn: 'TrueNAS', pbs: 'Proxmox Backup Server' };
@@ -98,13 +98,13 @@ function ServerForm({ kind, old, hasDocker, close }) {
                   <Txt value={v.tokenId} onChange={set('tokenId')} placeholder="root@pam!tandem" />
                 </F>
                 <F label="Secret" help={keep || (kind === 'pbs' ? 'The long code the backup server showed once' : 'The long code Proxmox showed once')}>
-                  <input type="password" value={v.secret} autoComplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" onChange={(e) => set('secret')(e.target.value)} />
+                  <Secret value={v.secret} autoComplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" onChange={(e) => set('secret')(e.target.value)} />
                 </F>
               </>
             ) : (
               <>
                 <F label="API key" help={keep || 'The key TrueNAS showed once'}>
-                  <input type="password" value={v.apiKey} autoComplete="off" placeholder="1-xxxxxxxxxxxxxxxxxxxxxxxx" onChange={(e) => set('apiKey')(e.target.value)} />
+                  <Secret value={v.apiKey} autoComplete="off" placeholder="1-xxxxxxxxxxxxxxxxxxxxxxxx" onChange={(e) => set('apiKey')(e.target.value)} />
                 </F>
                 <F label="User the key belongs to" help="For example truenas_admin or root">
                   <Txt value={v.username} onChange={set('username')} placeholder="truenas_admin" />
@@ -118,7 +118,7 @@ function ServerForm({ kind, old, hasDocker, close }) {
           {kind === 'pve' && !old && (
             <div className="wiz-grid">
               <F label="Root password (optional)" wide help="Lets Tandem open the host shell, run library scripts and install updates. It is used once to add Tandem's own key to the server, then forgotten. You can also do this later from the Servers page.">
-                <input type="password" value={v.rootPassword} autoComplete="new-password" placeholder="Used once, never saved" onChange={(e) => set('rootPassword')(e.target.value)} />
+                <Secret value={v.rootPassword} autoComplete="new-password" placeholder="Used once, never saved" onChange={(e) => set('rootPassword')(e.target.value)} />
               </F>
             </div>
           )}
@@ -188,7 +188,7 @@ function ShellSetup({ server, why, close }) {
         <p className="muted">{server.kind === 'pbs' ? 'A backup server has no way to install updates through its API token.' : 'Proxmox does not let an API token open a root shell or install updates, which is why it keeps asking you to sign in.'} Type the <b>root password of {server.name}</b> once. Tandem uses it to add its own key to that server and then forgets it: the password is never saved.</p>
         <div className="field">
           <label>Root password of {server.name}</label>
-          <input type="password" value={pw} autoFocus autoComplete="new-password" onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pw && !busy) go(); }} style={{ width: '100%' }} />
+          <Secret value={pw} autoFocus autoComplete="new-password" onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pw && !busy) go(); }} style={{ width: '100%' }} />
           <div className="help">It needs SSH switched on for root on that server, which is how Proxmox and Proxmox Backup Server are installed from their own installer. One set up by hand in a container may refuse root passwords over SSH until that is allowed.</div>
         </div>
         {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}

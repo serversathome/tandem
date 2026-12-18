@@ -4,7 +4,7 @@ import { authAction } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { ago, when } from '../format.js';
 import { useLive } from '../hooks.js';
-import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
+import { Btn, Loading, Page, Secret, Section, Status, Table, useUI } from '../ui.jsx';
 import { F } from './VmWizard.jsx';
 
 // The page shown instead of Tandem when sign-in is on (LOGIN=true) and nobody is signed in.
@@ -60,8 +60,8 @@ export function SignIn({ state, onDone, preview = false }) {
             ) : (
               <>
                 <label>User name<input type="text" value={name} autoFocus autoComplete="username" autoCapitalize="none" spellCheck={false} onChange={(e) => setName(e.target.value)} /></label>
-                <label>Password<input type="password" value={password} autoComplete={setup ? 'new-password' : 'current-password'} onChange={(e) => setPassword(e.target.value)} /></label>
-                {setup && <label>Password again<input type="password" value={again} autoComplete="new-password" onChange={(e) => setAgain(e.target.value)} /></label>}
+                <label>Password<Secret value={password} autoComplete={setup ? 'new-password' : 'current-password'} onChange={(e) => setPassword(e.target.value)} /></label>
+                {setup && <label>Password again<Secret value={again} autoComplete="new-password" onChange={(e) => setAgain(e.target.value)} /></label>}
                 {setup && <p className="small muted">At least 10 characters.</p>}
                 {preview && <p className="small muted">A preview: type anything to see the next step.</p>}
               </>

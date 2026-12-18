@@ -525,6 +525,23 @@ function ConfirmDialog({ spec, done }) {
   );
 }
 
+// A password box with an eye button that shows what was typed, to check it for typos.
+export function Secret({ className, style, ...props }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className={`secret ${className || ''}`} style={style}>
+      <input {...props} type={shown ? 'text' : 'password'} spellCheck={false} autoCapitalize="none" />
+      <button type="button" className="secret-eye" aria-label={shown ? 'Hide what you typed' : 'Show what you typed'} aria-pressed={shown} title={shown ? 'Hide' : 'Show'} onClick={() => setShown((x) => !x)}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+          {shown && <path d="M4 4l16 16" />}
+        </svg>
+      </button>
+    </span>
+  );
+}
+
 // fields: [{ name, label, type: text|number|select|checkbox, value, options: [[value,label]], help, required, placeholder }]
 function FormDialog({ spec, done }) {
   const [vals, setVals] = useState(() => Object.fromEntries(spec.fields.map((f) => [f.name, f.value ?? (f.type === 'checkbox' ? false : '')])));
@@ -571,10 +588,12 @@ function FormDialog({ spec, done }) {
                       </option>
                     ))}
                   </select>
+                ) : f.type === 'password' ? (
+                  <Secret id={`f-${f.name}`} autoFocus={i === 0} autoComplete="new-password" placeholder={f.placeholder} value={vals[f.name]} onChange={(e) => set(f.name, e.target.value)} />
                 ) : (
                   <input
                     id={`f-${f.name}`}
-                    type={f.type === 'number' ? 'number' : f.type === 'password' ? 'password' : 'text'}
+                    type={f.type === 'number' ? 'number' : 'text'}
                     autoFocus={i === 0}
                     autoComplete={f.type === 'password' ? 'new-password' : 'off'}
                     min={f.min}

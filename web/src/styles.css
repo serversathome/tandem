@@ -2055,3 +2055,10 @@ table.t td .wrap-text { display: block; white-space: normal; max-width: 72ch; mi
 .tag-row { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 
 .help.bad-text { color: var(--bad); }
+
+/* password boxes with a show/hide eye */
+.secret { position: relative; display: block; width: 100%; }
+.secret input { width: 100%; padding-right: 42px !important; box-sizing: border-box; }
+.secret-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.secret-eye:hover, .secret-eye[aria-pressed='true'] { color: var(--ink, inherit); background: color-mix(in srgb, currentColor 10%, transparent); }
+.secret-eye:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
