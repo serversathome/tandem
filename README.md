@@ -75,10 +75,11 @@ sent to a browser: protect that folder like a password file.
 
 ## Security: read this
 
-**Tandem has no login.** Anyone who can open the page can do anything its API keys can, which
-with root keys is everything, including adding and removing servers. Keep it on your LAN or VPN,
-never forward a port to it, and put real authentication in front (Authentik, Authelia, Cloudflare
-Access) if you reach it through a reverse proxy.
+**Tandem has no login unless you switch one on.** Without it, anyone who can open the page can do
+anything its API keys can, which with root keys is everything, including adding and removing
+servers. Either set `LOGIN=true` (users, roles, two-factor codes), or keep it on your LAN or VPN
+with real authentication in front (Authentik, Authelia, Cloudflare Access) if you reach it through
+a reverse proxy. Either way, never forward a port to it.
 
 <details>
 <summary>What Tandem does to protect you, and what it keeps and changes</summary>
@@ -86,7 +87,8 @@ Access) if you reach it through a reverse proxy.
 - Keys stay in the server process and are never sent to a browser. Requests for an unexpected hostname are refused (DNS rebinding), and API calls need a same-origin header (cross-site requests).
 - Destructive actions ask first; the worst make you type the name. Every change is one JSON line in the container log (`docker logs tandem | grep audit`), without secrets.
 - `READ_ONLY=true` is enforced by the server, and scoped keys are respected: a `PVEAuditor` token or a TrueNAS read-only admin cannot change anything.
-- `ENABLE_SHELL=true` hands a root shell to anyone who can open Tandem. Only turn it on behind real authentication. It is off in read-only mode.
+- `ENABLE_SHELL=true` hands a root shell to anyone who can open Tandem (with `LOGIN=true`, to any admin). Only turn it on behind real authentication. It is off in read-only mode and for viewers.
+- `LOGIN=true`: the first visit creates the admin, and only within 15 minutes of the container starting (restart it to open that window again). Passwords are stored as scrypt hashes in `users.json`; five wrong passwords lock an account for 15 minutes. Each user can turn on two-factor codes (any authenticator app). Viewers see everything and change nothing. Sessions last 30 days.
 - Docker access (the socket, or a TrueNAS's own shell) is limited to list, details, logs, stats, start, stop, restart and remove, plus a shell when enabled. Environment variable values are never sent to a browser.
 - The data folder holds `servers.json` (addresses, keys, Tandem's SSH keys), `config-copies/` (daily TrueNAS configuration copies, which contain that server's secrets) and `notify.json` (notification addresses, usually with a token).
 - Copying or backing up between two TrueNAS servers makes them trust each other over SSH: a key pair named `tandem`, a connection named `tandem-<id>`, and SSH switched on if it was off. Scheduled backups are ordinary TrueNAS tasks named "Tandem backup: ...". All of it is visible and removable in TrueNAS.
@@ -101,6 +103,7 @@ Servers and notifications are set up in the web page. The environment variables 
 | `READ_ONLY` | `true` = a status page: every change is refused by the server |
 | `ENABLE_SHELL` | `true` = terminals and VM screens in the browser (read Security first) |
 | `ALLOWED_HOSTS` | Hostnames Tandem may be reached by, comma separated. Needed behind a reverse proxy |
+| `LOGIN` | `true` = sign in to use Tandem: users, admin or viewer, optional two-factor codes |
 | `TLS_CERT`, `TLS_KEY` | A certificate (full chain) and key in PEM: Tandem serves HTTPS on the same port. Needed to install it as an app on Android and desktop |
 | `DEMO_MODE` | `true` = sample data only |
 
@@ -110,6 +113,9 @@ Servers and notifications are set up in the web page. The environment variables 
 | Variable | What it does |
 |---|---|
 | `DATA_DIR` | Where the server list is kept inside the container (default `/data`) |
+| `LOGIN_PROXY_HEADER` | Sign in through your reverse proxy instead: the header holding the user name (e.g. `Remote-User` for Authelia, `X-authentik-username` for Authentik). Proxy users are admins |
+| `LOGIN_PROXY_FROM` | The proxy's addresses (IPs or CIDRs, comma separated). The header is trusted only from these |
+| `LOGIN_PROXY_VIEWERS` | Proxy user names that only get to look, comma separated |
 | `DOCKER_HOST` | Where the Docker engine is. Empty = `/var/run/docker.sock` if mounted; `tcp://host:2375` for a socket proxy |
 | `DOCKER_ENABLED` | `false` = ignore Docker even if the socket is mounted |
 | `DEMO_RESET_MINUTES` | With demo mode: fresh sample data every N minutes |
@@ -136,7 +142,7 @@ and Tandem tells you in the page when a new one is out.
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main` |
-| `0.41.0` | Exactly that release. Never changes |
+| `0.42.0` | Exactly that release. Never changes |
 | `0.39` | The newest `0.39.x` release |
 
 ## Screenshots

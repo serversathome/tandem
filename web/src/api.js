@@ -1,3 +1,15 @@
+// Any API answer saying "sign in first" (LOGIN=true and the session ended) tells the app shell,
+// which then shows the sign-in page instead of a broken one.
+if (typeof window !== 'undefined' && !window.__tandemFetch) {
+  window.__tandemFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const r = await window.__tandemFetch(input, init);
+    const url = typeof input === 'string' ? input : input && input.url;
+    if (r.status === 401 && /^\/api\//.test(String(url || '').replace(/^https?:\/\/[^/]+/, '')) && !/^\/api\/auth/.test(String(url))) window.dispatchEvent(new Event('tandem-signed-out'));
+    return r;
+  };
+}
+
 async function call(body) {
   const r = await fetch('/api/call', {
     method: 'POST',
@@ -123,6 +135,20 @@ export async function fleetAction(action, body) {
     headers: { 'content-type': 'application/json', 'x-tandem': '1' },
     body: JSON.stringify({ action, ...(body || {}) }),
   });
+  const j = await r.json().catch(() => ({ error: r.statusText || 'Request failed' }));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j.data;
+}
+
+// Sign-in (see server/auth.js).
+export async function getAuth() {
+  const r = await fetch('/api/auth');
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j.data;
+}
+export async function authAction(action, body = {}) {
+  const r = await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tandem': '1' }, body: JSON.stringify({ ...body, action }) });
   const j = await r.json().catch(() => ({ error: r.statusText || 'Request failed' }));
   if (!r.ok) throw new Error(j.error || 'Request failed');
   return j.data;

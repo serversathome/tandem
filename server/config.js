@@ -24,6 +24,13 @@ export const config = {
   tls: tlsFiles(env.TLS_CERT, env.TLS_KEY),
   demo: bool(env.DEMO_MODE, false),
   readOnly: bool(env.READ_ONLY, false),
+  // Optional sign-in (see auth.js). Off by default: most installs sit behind a VPN or a proxy.
+  login: bool(env.LOGIN, false),
+  // Sign-in through a reverse proxy (Authelia, Authentik...): the header with the user name,
+  // the proxy's addresses (IPs or CIDRs) it is trusted from, and users who only get to look.
+  loginProxyHeader: (env.LOGIN_PROXY_HEADER || '').trim(),
+  loginProxyFrom: (env.LOGIN_PROXY_FROM || '').split(',').map((x) => x.trim()).filter(Boolean),
+  loginProxyViewers: (env.LOGIN_PROXY_VIEWERS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
   shell: bool(env.ENABLE_SHELL, false),
   communityScripts: bool(env.COMMUNITY_SCRIPTS, true),
   // Public demo: start over with fresh sample data every N minutes (0 = never).

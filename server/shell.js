@@ -227,7 +227,7 @@ function demoShell(ws, what, run) {
 let openShells = 0;
 export const shellSessions = () => openShells;
 
-export function attachShell(server, { config: baseConfig, servers, dockerTarget, hostAllowed, audit, community }) {
+export function attachShell(server, { config: baseConfig, servers, dockerTarget, hostAllowed, audit, community, auth }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     let u;
@@ -255,6 +255,12 @@ export function attachShell(server, { config: baseConfig, servers, dockerTarget,
     } catch {}
     if (!originOk) return refuse(403, 'Forbidden');
     if (!config.shell || config.readOnly) return refuse(403, 'Forbidden');
+    // with sign-in on, only a signed-in admin gets a shell or a screen
+    if (auth && auth.on) {
+      const who = auth.user(req);
+      if (!who || who.role !== 'admin') return refuse(403, 'Forbidden');
+      req.user = who;
+    }
     if (u.pathname === '/api/vnc') {
       // The screen of a Proxmox guest: a plain relay of VNC bytes. The browser got its one-time
       // screen ticket from Proxmox through /api/call; Tandem adds its API token on the way out.

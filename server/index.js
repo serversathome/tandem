@@ -21,8 +21,9 @@ import { makeHostCron } from './hostcron.js';
 import { sshExec } from './ssh.js';
 import { makeHostSmart } from './hostsmart.js';
 import { scrub } from './scrub.js';
+import { makeAuth } from './auth.js';
 
-const VERSION = '0.41.0';
+const VERSION = '0.42.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -53,6 +54,10 @@ const transfer = makeTransfer({ servers, demo: config.demo });
 let notify = null;
 const fleet = makeFleet({ servers, dataDir: config.dataDir, demo: config.demo, onEnd: (run) => notify && notify.updateRunEnded(run) });
 notify = makeNotify({ servers, dataDir: config.dataDir, demo: config.demo, versionCheck });
+const auth = makeAuth({ dataDir: config.dataDir, enabled: config.login, demo: config.demo, proxyHeader: config.loginProxyHeader, proxyFrom: config.loginProxyFrom, proxyViewers: config.loginProxyViewers });
+if (config.loginProxyHeader && !config.loginProxyFrom.length) console.error('LOGIN_PROXY_HEADER is set but LOGIN_PROXY_FROM is empty: proxy sign-in is ignored until the proxy\'s address is listed.');
+// Read-only for this request: READ_ONLY=true for everyone, or a signed-in viewer.
+const ro = (req) => config.readOnly || !!(req && req.user && req.user.role === 'viewer');
 const leftovers = makeLeftovers({ servers, dataDir: config.dataDir, demo: config.demo, notify });
 const hostCron = makeHostCron({ servers, demo: config.demo });
 const hostSmart = makeHostSmart({ servers, demo: config.demo });
@@ -136,7 +141,7 @@ function readJson(req) {
 // One line per attempted change, to stdout (docker logs). Parameters are
 // deliberately left out so secrets and passwords can never end up here.
 function audit(req, target, what, outcome) {
-  console.log(JSON.stringify({ t: new Date().toISOString(), audit: target, action: what, outcome, from: req.socket.remoteAddress }));
+  console.log(JSON.stringify({ t: new Date().toISOString(), audit: target, action: what, outcome, from: req.socket.remoteAddress, ...(req.user ? { user: req.user.name } : {}) }));
 }
 
 const PBS_WRITES = [
@@ -171,7 +176,7 @@ async function handleCall(req, res) {
       if (!p.startsWith('/') || /[?#\s]/.test(p) || p.split('/').includes('..')) return send(res, 400, { error: 'Bad path' });
       const args = body.body && typeof body.body === 'object' ? body.body : undefined;
       if (method !== 'GET') {
-        if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+        if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
         const allowed = PBS_WRITES.some(([m, re]) => m === method && re.test(p));
         if (!allowed) return send(res, 403, { error: 'Tandem does not make that change on a backup server.' });
         // a datastore's settings: only its clean-up schedule
@@ -191,7 +196,7 @@ async function handleCall(req, res) {
       const p = String(body.path || '');
       if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) return send(res, 400, { error: 'Bad method' });
       if (!p.startsWith('/') || /[?#\s]/.test(p) || p.split('/').includes('..')) return send(res, 400, { error: 'Bad path' });
-      if (config.readOnly && method !== 'GET') return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      if (ro(req) && method !== 'GET') return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
       if (method === 'GET') return send(res, 200, { data: await pve.request(method, p, body.body || null) });
       try {
         const data = await pve.request(method, p, body.body || null);
@@ -210,7 +215,7 @@ async function handleCall(req, res) {
       const method = String(body.method || '');
       if (!/^[a-z0-9_.]+$/i.test(method)) return send(res, 400, { error: 'Bad method' });
       if (/^auth\.|^api_key\.|^core\.resize_shell/.test(method)) return send(res, 403, { error: 'That method is not available through Tandem.' });
-      if (config.readOnly && !TN_READ.test(method)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      if (ro(req) && !TN_READ.test(method)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
       const params = Array.isArray(body.params) ? body.params : [];
       if (TN_READ.test(method)) return send(res, 200, { data: scrub(method, await tn.call(method, params), true) });
       try {
@@ -234,7 +239,7 @@ async function handleCall(req, res) {
       if (!Object.prototype.hasOwnProperty.call(docker.ops, op)) return send(res, 400, { error: 'Unknown Docker operation' });
       const args = body.args && typeof body.args === 'object' ? body.args : {};
       if (docker.readOps.has(op)) return send(res, 200, { data: await docker.ops[op](args) });
-      if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
       try {
         const data = await docker.ops[op](args);
         audit(req, 'docker', `${op} ${args.id || ''}`.trim(), 'ok');
@@ -341,7 +346,7 @@ async function handleRestoreFile(req, res, q) {
 async function handleConfigGet(req, res, q) {
   if (req.headers['x-tandem'] !== '1' || !sameOrigin(req)) return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
   if (config.demo) return send(res, 403, { error: 'This is the demo: there is no real server to take a configuration from.' });
-  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
   const hit = servers.pick('tn', q.get('server') || '');
   if (!hit || !hit.client || !q.get('server')) return send(res, 404, { error: 'That TrueNAS is not connected.' });
   try {
@@ -358,7 +363,7 @@ async function handleConfigGet(req, res, q) {
 async function handleFilePut(req, res, q) {
   if (req.headers['x-tandem'] !== '1' || !sameOrigin(req)) return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
   if (!config.fileTransfer) return send(res, 403, { error: 'File upload is switched off (FILE_TRANSFER=false).' });
-  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
   const hit = servers.pick('tn', q.get('server') || '');
   const dir = q.get('dir') || '';
   const name = q.get('name') || '';
@@ -394,7 +399,7 @@ async function handleFleet(req, res) {
   }
   const what = String(body.action || 'status');
   if (what === 'status') return send(res, 200, { data: fleet.status() });
-  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
   try {
     if (what === 'start') {
       const data = fleet.start(body);
@@ -432,7 +437,7 @@ async function handleHostCron(req, res) {
     // refreshing the update list and restarting a service on a backup server need more than
     // its API token is given, so with shell access they go over SSH instead
     if (what === 'aptupdate' || what === 'restartsvc') {
-      if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
       if (config.demo) return send(res, 200, { data: { done: true, demo: true } });
       const t = servers.sshTarget(sid);
       if (!t) return send(res, 422, { error: 'This needs shell access to the server. Set it up on the Servers page.' });
@@ -450,12 +455,12 @@ async function handleHostCron(req, res) {
       return send(res, 200, { data: { done: true } });
     }
     if (what === 'smarttest') {
-      if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+      if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
       const data = await hostSmart.test(sid, String(body.disk || ''), String(body.kind || 'short'));
       audit(req, `disk ${hit.spec.name}`, `self-test ${body.kind} ${body.disk}`, 'ok');
       return send(res, 200, { data });
     }
-    if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+    if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
     let data;
     if (what === 'create') data = await hostCron.create(sid, body.job || {});
     else if (what === 'update') data = await hostCron.update(sid, String(body.id || ''), body.job || {});
@@ -484,7 +489,7 @@ async function handleNotify(req, res) {
   }
   const what = String(body.action || 'status');
   if (what === 'status') return send(res, 200, { data: notify.status() });
-  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
   try {
     let data;
     if (what === 'add') data = await notify.add({ name: body.name, url: body.url });
@@ -522,7 +527,7 @@ async function handleLeftovers(req, res) {
   try {
     if (what === 'status') return send(res, 200, { data: await leftovers.status(sid) });
     if (what === 'targets') return send(res, 200, { data: await leftovers.targets(sid, String(body.store || '')) });
-    if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+    if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
     let data;
     if (what === 'remove') {
       data = await leftovers.remove(sid, String(body.store || ''), String(body.type || ''), String(body.id || ''));
@@ -543,7 +548,7 @@ async function handleTransfer(req, res) {
   if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
     return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
   }
-  if (config.readOnly) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  if (ro(req)) return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
   let body;
   try {
     body = await readJson(req);
@@ -576,7 +581,7 @@ async function handleServers(req, res) {
   }
   const action = String(body.action || '');
   if (!['test', 'add', 'update', 'remove', 'shell-on', 'shell-off', 'shell-key', 'shell-check'].includes(action)) return send(res, 400, { error: 'Unknown action' });
-  if (config.readOnly && action !== 'test') return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
+  if (ro(req) && action !== 'test') return send(res, 403, { error: 'Tandem is in read-only mode (READ_ONLY=true).' });
   const input = body.server && typeof body.server === 'object' ? body.server : {};
   try {
     const data = action === 'remove' ? servers.remove(String(body.id || ''))
@@ -627,6 +632,46 @@ if (config.demo && config.demoResetMinutes > 0) {
   }, config.demoResetMinutes * 60000).unref();
 }
 
+// Sign-in, the signed-in user's account, and (admins) everyone's accounts. See auth.js.
+async function handleAuth(req, res) {
+  if (req.headers['x-tandem'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || !sameOrigin(req)) {
+    return send(res, 403, { error: 'Request blocked (cross-site or malformed).' });
+  }
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+  const action = String(body.action || '');
+  const tls = !!config.tls;
+  try {
+    if (action === 'setup') return send(res, 200, { data: auth.setup(req, res, tls, body) });
+    if (action === 'login') return send(res, 200, { data: auth.login(req, res, tls, body) });
+    if (action === 'logout') return send(res, 200, { data: auth.logout(req, res, tls) });
+    const me = auth.on ? auth.user(req) : null;
+    if (!me) return send(res, 401, { error: 'Sign in to Tandem first.', login: true });
+    req.user = me;
+    let data;
+    if (action === 'password') data = auth.changePassword(me, body);
+    else if (action === 'totp-start') data = auth.totpStart(me);
+    else if (action === 'totp-confirm') data = auth.totpConfirm(me, body);
+    else if (action === 'totp-off') data = auth.totpOff(me, body);
+    else {
+      if (me.role !== 'admin') return send(res, 403, { error: 'Only an admin can manage users.' });
+      if (action === 'users') data = auth.list();
+      else if (action === 'add') data = auth.add(body);
+      else if (action === 'update') data = auth.update(me, body);
+      else if (action === 'remove') data = auth.remove(me, body);
+      else return send(res, 400, { error: 'Unknown action' });
+      audit(req, 'users', `${action}${body.name ? ` ${String(body.name).slice(0, 64)}` : ''}`, 'ok');
+    }
+    return send(res, 200, { data });
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+}
+
 // Requests that change something and have not answered yet. Reported in /api/status so that
 // whoever restarts Tandem can wait for them instead of cutting one off halfway.
 let working = 0;
@@ -650,18 +695,27 @@ const server = (config.tls ? (fn) => https.createServer(config.tls, fn) : (fn) =
         'Tandem holds from DNS-rebinding attacks.\n'
     );
   }
+  // ---- sign-in (only when LOGIN=true or a proxy header is set) ----
+  if (pathname === '/api/auth' && req.method === 'GET') return send(res, 200, { data: auth.state(req) });
+  if (pathname === '/api/auth' && req.method === 'POST') return handleAuth(req, res);
+  if (auth.on && pathname.startsWith('/api/') && pathname !== '/api/icon') {
+    req.user = auth.user(req);
+    if (!req.user) return send(res, 401, { error: 'Sign in to Tandem first.', login: true });
+  }
   if (pathname === '/api/status' && req.method === 'GET') {
     return send(res, 200, {
       version: VERSION,
       update: versionCheck.state,
       demo: config.demo,
       demoResetAt,
-      readOnly: config.readOnly,
+      readOnly: ro(req),
+      login: auth.on,
+      user: req.user || null,
       fileTransfer: config.fileTransfer,
       sessions: shellSessions(),
       // actions still in progress (minus this very request when it is a POST), and an update run under way
       busy: Math.max(0, working - (req.method === 'POST' ? 1 : 0)) + (fleet.status() && fleet.status().status === 'running' ? 1 : 0),
-      shell: (config.shell || config.demo) && !config.readOnly,
+      shell: (config.shell || config.demo) && !ro(req),
       servers: servers.list(),
       docker: { configured: !!docker, problem: problems.docker },
     });
@@ -690,7 +744,7 @@ const server = (config.tls ? (fn) => https.createServer(config.tls, fn) : (fn) =
   serveStatic(req, res, pathname);
 });
 
-attachShell(server, { config: { ...config, shell: config.shell || config.demo }, servers, dockerTarget: dockerSock, hostAllowed, audit, community });
+attachShell(server, { config: { ...config, shell: config.shell || config.demo }, servers, dockerTarget: dockerSock, hostAllowed, audit, community, auth });
 
 server.listen(config.port, () => {
   console.log(`Tandem ${VERSION} listening on ${config.tls ? 'https' : 'http'} :${config.port}${config.demo ? ' (DEMO MODE, fake data)' : ''}${config.readOnly ? ' (read-only)' : ''}${config.shell && !config.readOnly ? ' (shells ENABLED)' : ''}`);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getStatus, setAllServers, setServer } from './api.js';
+import { getStatus, setAllServers, setServer, getAuth } from './api.js';
 import { useHashRoute } from './hooks.js';
 import { Page, UIProvider, helpOn, setHelp, useUI } from './ui.jsx';
 import { StatusCtx } from './ctx.js';
@@ -11,6 +11,7 @@ import { Cron, Network, PveCron } from './pages/tn2.jsx';
 import { Scripts } from './pages/scripts.jsx';
 import { Servers } from './pages/servers.jsx';
 import { Notifications } from './pages/notify.jsx';
+import { Account, SignIn } from './pages/account.jsx';
 import { AllAlerts, AllGuests, AllPools, Stacked } from './pages/combined.jsx';
 import { ServerScope } from './scope.jsx';
 import { Fleet, TopSearch } from './pages/fleet.jsx';
@@ -92,6 +93,7 @@ function resolve(route, allPve, allTn) {
   if (a === 'servers') return <Servers add={b === 'add' ? rest[0] : null} />;
   if (a === 'fleet') return <Fleet />;
   if (a === 'notifications') return <Notifications />;
+  if (a === 'account') return <Account />;
   if (a === 'pbs') return b === 'backups' ? <PbsBackups /> : b === 'jobs' ? <PbsJobs /> : b === 'tasks' ? <PbsTasks /> : b === 'cron' ? <PbsCron /> : <PbsHost />;
   return (
     <div className="empty">
@@ -304,6 +306,9 @@ export default function App() {
   // The version this tab was loaded with. If the server reports another one later, the tab is out of date.
   const firstVersion = React.useRef(null);
   const [last, setLast] = useState(() => ({ pve: localStorage.getItem('tandem-server-last-pve'), tn: localStorage.getItem('tandem-server-last-tn'), pbs: localStorage.getItem('tandem-server-last-pbs') }));
+  // Sign-in (LOGIN=true): null until known; { login, user, setup, ... } after.
+  const [auth, setAuth] = useState(null);
+  const checkAuth = () => getAuth().then((a) => { setAuth(a); return a; }, (e) => { setErr((old) => old || e.message); return null; });
   const load = () =>
     getStatus().then(
       (st) => {
@@ -315,12 +320,17 @@ export default function App() {
       (e) => setErr((old) => old || e.message)
     );
   useEffect(() => {
-    load();
+    checkAuth().then((a) => { if (a && (!a.login || a.user)) load(); });
+    // any "sign in first" answer (the session ended or was signed out) brings the sign-in page back
+    const out = () => { setStatus(null); checkAuth(); };
+    window.addEventListener('tandem-signed-out', out);
     // Re-check now and then so a long-open tab still learns about new versions.
     // Also how an open tab notices that Tandem itself was updated underneath it.
     const id = setInterval(() => !document.hidden && load(), 60 * 1000);
-    return () => clearInterval(id);
+    return () => { clearInterval(id); window.removeEventListener('tandem-signed-out', out); };
   }, []);
+
+  if (auth && auth.login && !auth.user) return <SignIn state={auth} onDone={() => checkAuth().then((a) => a && a.user && load())} />;
 
   if (err && !status) return <div className="main"><div className="error-box" style={{ whiteSpace: 'pre-wrap' }}>{err}</div></div>;
   if (!status) return <div className="main loading">Loading…</div>;
@@ -422,7 +432,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
   // the backup server's first page answers to /pbs as well
   const navRoute = route === '/pbs' || route === '/pbs/overview' ? '/pbs/host' : route;
   const hit = [...PVE_NAV, ...TN_NAV].find(([href]) => navOn(href, route));
-  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/notifications' ? 'Notifications' : route === '/fleet' ? 'Health & updates' : route.startsWith('/pbs') ? (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] === 'Overview' ? 'Backup server' : (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] : hit ? hit[1] : 'Tandem';
+  const title = route === '/' ? 'Overview' : route.startsWith('/servers') ? 'Servers' : route === '/notifications' ? 'Notifications' : route === '/account' ? 'Account' : route === '/fleet' ? 'Health & updates' : route.startsWith('/pbs') ? (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] === 'Overview' ? 'Backup server' : (PBS_NAV.find(([h]) => route.startsWith(h)) || PBS_NAV[0])[1] : hit ? hit[1] : 'Tandem';
   const section = route.startsWith('/pve') ? 'Proxmox' : route.startsWith('/pbs') ? 'Backup server' : route.startsWith('/tn') || route.startsWith('/docker') ? 'TrueNAS' : 'Tandem';
   useEffect(() => {
     const m = document.querySelector('.main');
@@ -480,6 +490,12 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <span className="nav-ico"><Ico name="alerts" /></span>
                 <span className="nav-lbl">Notifications</span>
               </a>
+              {status.login && status.user && (
+                <a href="#/account" className={route === '/account' ? 'on' : ''} title={`Account: ${status.user.name}`}>
+                  <span className="nav-ico"><Ico name="node" /></span>
+                  <span className="nav-lbl">{status.user.name}{status.user.role === 'viewer' ? ' (viewer)' : ''}</span>
+                </a>
+              )}
             </nav>
             {hasPve && <NavGroup cls="pve" title="Proxmox" sub={subOf('pve')} items={PVE_NAV} route={route} status={status} all={status.allPve} />}
             {hasTn && <NavGroup cls="tn" title="TrueNAS" sub={subOf('tn')} items={tnNav} route={route} status={status} all={status.allTn} />}
@@ -536,7 +552,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
             )}
             {status.readOnly && (
               <div className="banner">
-                <strong>Read-only mode.</strong> You can look at everything, but actions are switched off (READ_ONLY=true).
+                {status.user && status.user.role === 'viewer' ? <><strong>Viewer.</strong> You are signed in as {status.user.name}, who can look at everything but change nothing. An admin can change that on the Account page.</> : <><strong>Read-only mode.</strong> You can look at everything, but actions are switched off (READ_ONLY=true).</>}
               </div>
             )}
             {status.servers.length > 0 && <TopSearch />}
