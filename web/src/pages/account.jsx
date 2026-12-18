@@ -188,7 +188,6 @@ export function Account({ onSignedOut = () => window.dispatchEvent(new Event('ta
       if (v.password !== v.again) return ui.toast('The two passwords are not the same. Nothing was changed.', 'bad');
       if (await ui.act(() => authAction('update', { name: u.name, password: v.password }), 'Password set')) users.reload();
     } },
-    ...(!u.totp ? [{ label: u.name === me.name ? 'Turn on two-factor codes (use the button above)' : 'Turn on two-factor codes (they do it themselves on their Account page, with their phone)', disabled: true, onClick: () => {} }] : []),
     ...(u.totp ? [{ label: 'Turn off their two-factor codes', onClick: async () => {
       if (await ui.confirm({ title: `Turn off two-factor codes for ${u.name}?`, body: 'For when they lost their phone. They can set it up again from their Account page.', action: 'Turn off', danger: true }) && (await ui.act(() => authAction('update', { name: u.name, resetTotp: true }), 'Done'))) users.reload();
     } }] : []),
