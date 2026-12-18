@@ -2028,3 +2028,7 @@ table.t td .sub.disk-why { display: block; max-width: 260px; margin-top: 3px; fo
 .nav-group.pve .server-seg, .nav-group.pbs .server-seg { --plat: var(--pve); }
 /* themes with a look of their own keep their own color for the chosen server */
 :root:is([data-skin='terminal'], [data-skin='contrast'], [data-skin='xp'], [data-skin='nord']) :is(.nav-group .server-seg, .seg.one-server) { --plat: var(--accent); }
+
+/* Notifications: the snapshot age next to its checkbox */
+.snap-days { display: flex; align-items: center; gap: 6px; margin: -2px 0 10px 30px; }
+.snap-days input { width: 64px; padding: 4px 8px; font: inherit; }

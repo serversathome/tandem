@@ -22,7 +22,7 @@ import { sshExec } from './ssh.js';
 import { makeHostSmart } from './hostsmart.js';
 import { scrub } from './scrub.js';
 
-const VERSION = '0.39.2';
+const VERSION = '0.40.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });

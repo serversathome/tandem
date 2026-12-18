@@ -39,6 +39,7 @@ export const EVENTS = [
   { id: 'jobs', group: 'problems', on: true, label: 'A TrueNAS scheduled task (cron job) fails', help: 'TrueNAS raises no alert for these, it only records a failed job. Sent once when its latest run fails, and once more when it runs fine again. Failed cloud syncs, replications and rsync tasks come as TrueNAS alerts.' },
   { id: 'tasks', group: 'problems', on: false, label: 'Any other Proxmox task fails', help: 'Starts, stops, migrations and the rest. Can be chatty.' },
   { id: 'disks', group: 'problems', on: true, label: 'A disk looks like it is failing', help: 'On TrueNAS and Proxmox hosts: a disk fails its health check, or its reallocated, pending or unreadable sector count goes up. Checked every 6 hours. On TrueNAS this needs the API key\'s user to be root or have passwordless sudo.' },
+  { id: 'snapshots', group: 'problems', on: true, label: 'A Proxmox snapshot gets old', help: 'A virtual machine or container snapshot older than the number of days set here. Snapshots are save points, not backups, and the disk space they hold grows the longer they stay. Checked every hour. Sent once per snapshot.' },
   { id: 'cleared', group: 'problems', on: true, label: 'Also tell me when a problem clears', help: 'A short "back to normal" message for each of the above that goes away.' },
   { id: 'updateRuns', group: 'updates', on: true, label: 'An update run finishes or fails', help: 'The result of "Update all" on Health & updates, server by server.' },
   { id: 'updates', group: 'updates', on: false, label: 'Updates are waiting', help: 'Checked twice a day. Sent only when a server newly has updates waiting.' },
@@ -62,7 +63,7 @@ export function maskUrl(url) {
 export function makeNotify({ servers, dataDir, demo, versionCheck }) {
   const file = path.join(dataDir, 'notify.json'); // what the person set up (holds the URLs)
   const stateFile = path.join(dataDir, 'notify-state.json'); // what was reported, and the history
-  const blank = () => ({ destinations: [], events: Object.fromEntries(EVENTS.map((e) => [e.id, e.on])) });
+  const blank = () => ({ destinations: [], events: Object.fromEntries(EVENTS.map((e) => [e.id, e.on])), snapshotDays: 7 });
   let cfg = blank();
   let st = { known: null, seen: {}, disks: {}, updates: {}, tandem: null, history: [], misses: {} };
   if (!demo) {
@@ -82,6 +83,10 @@ export function makeNotify({ servers, dataDir, demo, versionCheck }) {
   const saveState = () => write(stateFile, st);
   const wants = (id) => !!cfg.events[id];
   const live = () => cfg.destinations.filter((d) => d.on !== false);
+  const snapDays = () => Math.max(1, Math.min(365, Math.round(Number(cfg.snapshotDays) || 7)));
+  // Snapshots are not in /cluster/resources: each machine is asked on its own, so at most once an hour.
+  const SNAP_MS = 60 * 60000;
+  const snapCache = {}; // server id -> { at, days, old: [...] }
 
   // ---- sending ----
   let available = null; // null = not checked yet
@@ -178,6 +183,28 @@ export function makeNotify({ servers, dataDir, demo, versionCheck }) {
           for (const t of tasks.filter((x) => x.endtime && x.endtime > dayAgo && x.status && x.status !== 'OK' && !/^WARNINGS/.test(x.status))) {
             const what = t.type === 'vzdump' ? `Backup${t.id ? ` of ${t.id}` : ''} on ${t.node} failed` : `${t.type}${t.id ? ` ${t.id}` : ''} on ${t.node} failed`;
             event(spec, t.type === 'vzdump' ? 'backups' : 'tasks', `task:${t.upid}`, 'bad', `${what}: ${String(t.status).slice(0, 140)}`);
+          }
+          // snapshots older than the age set on the Notifications page
+          if (wants('snapshots')) {
+            const days = snapDays();
+            let sc = snapCache[spec.id];
+            if (!sc || Date.now() - sc.at > SNAP_MS || sc.days !== days) {
+              const cutoff = Date.now() / 1000 - days * 86400;
+              const old = [];
+              const guests = res.filter((r) => (r.type === 'qemu' || r.type === 'lxc') && !Number(r.template) && nodes.some((n) => n.node === r.node && n.status === 'online'));
+              for (const g of guests) {
+                const list = await c.request('GET', `/nodes/${encodeURIComponent(g.node)}/${g.type}/${g.vmid}/snapshot`).catch(() => null);
+                for (const sn of list || []) {
+                  if (sn.name === 'current' || !sn.snaptime || sn.snaptime > cutoff) continue;
+                  old.push({ node: g.node, type: g.type, vmid: g.vmid, guest: g.name || '', name: sn.name, snaptime: sn.snaptime });
+                }
+              }
+              sc = snapCache[spec.id] = { at: Date.now(), days, old };
+            }
+            for (const o of sc.old) {
+              const taken = new Date(o.snaptime * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+              add(spec, 'snapshots', `snap:${o.node}:${o.vmid}:${o.name}`, 'warn', `Snapshot "${o.name}" of ${o.type === 'qemu' ? 'VM' : 'container'} ${o.vmid}${o.guest ? ` (${o.guest})` : ''} on ${o.node} is more than ${days} day${days === 1 ? '' : 's'} old (taken ${taken})`);
+            }
           }
         } else if (spec.kind === 'tn') {
           const [pools, alerts] = await Promise.all([c.call('pool.query'), c.call('alert.list').catch(() => [])]);
@@ -446,6 +473,7 @@ export function makeNotify({ servers, dataDir, demo, versionCheck }) {
         demo,
         destinations: cfg.destinations.map(pub),
         events: EVENTS.map((e) => ({ ...e, on: !!cfg.events[e.id] })),
+        snapshotDays: snapDays(),
         history: (st.history || []).slice(0, HISTORY),
         lastCheck,
         lastProblem,
@@ -484,6 +512,11 @@ export function makeNotify({ servers, dataDir, demo, versionCheck }) {
     },
     events(patch) {
       for (const e of EVENTS) if (patch && Object.prototype.hasOwnProperty.call(patch, e.id)) cfg.events[e.id] = !!patch[e.id];
+      if (patch && patch.snapshotDays != null) {
+        const n = Math.round(Number(patch.snapshotDays));
+        if (!(n >= 1 && n <= 365)) throw new Error('Choose between 1 and 365 days.');
+        cfg.snapshotDays = n;
+      }
       saveCfg();
       return EVENTS.map((e) => ({ ...e, on: !!cfg.events[e.id] }));
     },
@@ -494,6 +527,8 @@ export function makeNotify({ servers, dataDir, demo, versionCheck }) {
       if (!r.ok) throw new Error(r.text || 'Apprise could not send it.');
       return { sent: to.map((d) => d.name), demo };
     },
+    // what is wrong right now, as the background check sees it (for tests)
+    problems: () => problems(),
     checkNow() {
       if (demo) return { started: false };
       tick().catch(() => {});

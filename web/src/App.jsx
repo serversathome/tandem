@@ -28,7 +28,7 @@ const PVE_NAV = [
   ['/pve/guests', 'Virtual machines & containers', 'guests'],
   ['/pve/scripts', 'Script library', 'apps'],
   ['/pve/storage', 'Storage', 'storage'],
-  ['/pve/backups', 'Backups', 'backups'],
+  ['/pve/backups', 'Backups & snapshots', 'backups'],
   ['/pve/tasks', 'Activity', 'tasks'],
   ['/pve/cron', 'Scheduled tasks', 'cron'],
   ['/pve/node', 'Host & updates', 'node'],
@@ -68,7 +68,7 @@ function resolve(route, allPve, allTn) {
     if (b === 'guest') return <P.Guest node={rest[0]} kind={rest[1]} vmid={rest[2]} />;
     if (b === 'storage' && rest.length) return <P.StorageContent node={rest[0]} storage={rest[1]} />;
     if (b === 'storage') return allPve ? <Stacked kind="pve" title="Storage" lede="Where each Proxmox server keeps disks, backups and install images." render={() => <P.Storage />} /> : <P.Storage />;
-    if (b === 'backups') return allPve ? <Stacked kind="pve" title="Backups" lede="Backup schedules and recent runs on every Proxmox server." render={() => <P.Backups />} /> : <P.Backups />;
+    if (b === 'backups') return allPve ? <Stacked kind="pve" title="Backups & snapshots" lede="Backup schedules, recent runs and snapshots on every Proxmox server." render={() => <P.Backups />} /> : <P.Backups />;
     if (b === 'tasks') return allPve ? <Stacked kind="pve" title="Activity" lede="What every Proxmox server has been doing." render={() => <P.Tasks />} /> : <P.Tasks />;
     if (b === 'cron') return allPve ? <Stacked kind="pve" title="Scheduled tasks" lede="Commands every Proxmox host runs by itself (cron jobs)." render={() => <PveCron />} /> : <PveCron />;
     if (b === 'node') return <P.Node />;

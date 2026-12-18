@@ -70,6 +70,10 @@ export function Notifications() {
     if (await ui.act(() => notifyAction('events', { events: { [id]: on } }))) st.reload();
   };
 
+  const setDays = async (n) => {
+    if (await ui.act(() => notifyAction('events', { events: { snapshotDays: n } }), `Snapshots older than ${n} days will be reported`)) st.reload();
+  };
+
   const service = (x) => SERVICE[x.service] || x.service;
   const group = (g) => (d ? d.events.filter((e) => e.group === g) : []);
 
@@ -140,7 +144,20 @@ export function Notifications() {
               <div className="notify-groups">
                 <div className="panel">
                   <div className="panel-title">Problems</div>
-                  {group('problems').map((e) => <Chk key={e.id} checked={e.on} disabled={ro} label={e.label} help={e.help} onChange={(v) => setEvent(e.id, v)} />)}
+                  {group('problems').map((e) => (
+                    <div key={e.id}>
+                      <Chk checked={e.on} disabled={ro} label={e.label} help={e.help} onChange={(v) => setEvent(e.id, v)} />
+                      {e.id === 'snapshots' && e.on && (
+                        <label className="small muted snap-days">
+                          Older than{' '}
+                          <input type="number" min="1" max="365" disabled={ro} defaultValue={d.snapshotDays || 7} key={d.snapshotDays} aria-label="Snapshot age in days"
+                            onBlur={(ev) => { const n = Number(ev.target.value); if (n !== d.snapshotDays) setDays(n); }}
+                            onKeyDown={(ev) => { if (ev.key === 'Enter') ev.target.blur(); }} />{' '}
+                          days
+                        </label>
+                      )}
+                    </div>
+                  ))}
                 </div>
                 <div className="panel">
                   <div className="panel-title">Updates</div>

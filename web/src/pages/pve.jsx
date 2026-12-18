@@ -1,6 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { StatusCtx } from '../ctx.js';
-import { fleetAction, hostCronAction, pve, serverOf } from '../api.js';
+import { fleetAction, hostCronAction, notifyAction, pve, serverOf } from '../api.js';
 import { snap, useApi } from '../scope.jsx';
 import { MigrateGuest } from './transfer.jsx';
 import { BrowseBackup } from './restore.jsx';
@@ -1463,7 +1463,7 @@ export function Backups() {
     jobs.reload();
   };
   return (
-    <Page scope="pve" eyebrow="Proxmox" title="Backups" lede="Scheduled backups copy your virtual machines and containers to backup storage, so you can get them back after a mistake or a dead disk." actions={<NodePicker nodes={nodes} value={node} onChange={setPicked} />}>
+    <Page scope="pve" eyebrow="Proxmox" title="Backups & snapshots" lede="Scheduled backups copy your virtual machines and containers to backup storage, so you can get them back after a mistake or a dead disk. Snapshots are quick save points kept next to the disk." actions={<NodePicker nodes={nodes} value={node} onChange={setPicked} />}>
       <Section title="Schedules" hint="To back up one machine right now, open it and use its Backups tab.">
         <Loading state={jobs}>
           <Table
@@ -1488,7 +1488,52 @@ export function Backups() {
         </Loading>
       </Section>
       <RestoreList pve={pve} pveId={pveId} readOnly={!!status.readOnly} />
+      <AllSnapshots pve={pve} readOnly={!!status.readOnly} />
     </Page>
+  );
+}
+
+// Every snapshot on every virtual machine and container of this Proxmox server, oldest first,
+// so the forgotten ones (after an upgrade or a test) are easy to find and remove.
+function AllSnapshots({ pve, readOnly }) {
+  const ui = useUI();
+  const st = useLive(async () => {
+    const guests = (await pve.get('/cluster/resources', { type: 'vm' })).filter((g) => !Number(g.template) && g.status !== 'unknown');
+    const lists = await Promise.all(guests.map((g) => pve.get(`/nodes/${g.node}/${g.type}/${g.vmid}/snapshot`).then((l) => l.filter((x) => x.name !== 'current').map((x) => ({ ...x, g })), () => [])));
+    return lists.flat().sort((a, b) => (a.snaptime || 0) - (b.snaptime || 0));
+  }, [], 60000);
+  const ns = useLive(() => notifyAction('status').catch(() => null), [], 300000);
+  const days = (ns.data && ns.data.snapshotDays) || 7;
+  const old = (x) => x.snaptime && Date.now() / 1000 - x.snaptime > days * 86400;
+  const rows = st.data || [];
+  const nodes = new Set(rows.map((x) => x.g.node));
+  const remove = async (x) => {
+    const who = x.g.name || x.g.vmid;
+    const ok = await ui.confirm({ title: `Delete snapshot "${x.name}" of ${who}?`, body: 'Only the save point is removed. The machine itself is not touched.', action: 'Delete snapshot', danger: true });
+    if (!ok) return;
+    await ui.act(async () => waitTaskWith(pve, x.g.node, await pve.del(`/nodes/${x.g.node}/${x.g.type}/${x.g.vmid}/snapshot/${enc(x.name)}`)), 'Snapshot deleted');
+    st.reload();
+  };
+  const oldCount = rows.filter(old).length;
+  return (
+    <Section title="Snapshots" hint={`Save points on every machine, oldest first. They are not backups: if the storage dies, they go with it, and the space they hold grows the longer they stay.${oldCount ? ` ${oldCount} ${oldCount === 1 ? 'is' : 'are'} older than ${days} days.` : ''}`}>
+      <Loading state={st}>
+        <Table
+          rows={rows}
+          rowKey={(x) => `${x.g.node}:${x.g.vmid}:${x.name}`}
+          rowClass={(x) => (old(x) ? 'row-warn' : '')}
+          empty="No snapshots"
+          emptyHint="No virtual machine or container has a snapshot right now."
+          cols={[
+            { key: 'machine', head: 'Machine', cls: 'name', sort: (x) => String(x.g.name || x.g.vmid).toLowerCase(), cell: (x) => (<><a href={`#/pve/guest/${x.g.node}/${x.g.type}/${x.g.vmid}`}>{x.g.name || `ID ${x.g.vmid}`}</a><span className="sub"><KindBadge type={x.g.type} /> ID {x.g.vmid}{nodes.size > 1 ? ` · ${x.g.node}` : ''}</span></>) },
+            { key: 'name', head: 'Snapshot', sort: (x) => x.name, cell: (x) => (<>{x.name}{x.description && <span className="sub">{x.description}</span>}</>) },
+            { key: 'time', head: 'Taken', sort: (x) => x.snaptime, cell: (x) => (<>{x.snaptime ? when(x.snaptime) : '-'}{x.snaptime && <span className="sub">{old(x) ? <Status tone="warn">{ago(x.snaptime * 1000)}</Status> : ago(x.snaptime * 1000)}</span>}</>) },
+            { key: 'ram', head: 'Memory', cell: (x) => (x.vmstate ? 'Included' : '-') },
+            { key: 'act', head: '', right: true, cell: (x) => (readOnly ? null : <div className="row-actions"><Btn sm kind="danger" onClick={() => remove(x)}>Delete</Btn></div>) },
+          ]}
+        />
+      </Loading>
+    </Section>
   );
 }
 
