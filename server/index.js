@@ -24,7 +24,7 @@ import { scrub } from './scrub.js';
 import { makeAuth } from './auth.js';
 import { makeMcp } from './mcp.js';
 
-const VERSION = '0.45.2';
+const VERSION = '0.45.3';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });

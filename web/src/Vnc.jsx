@@ -64,6 +64,15 @@ export default function Vnc({ node, kind = 'qemu', vmid }) {
     document.addEventListener('fullscreenchange', on);
     return () => document.removeEventListener('fullscreenchange', on);
   }, []);
+  // noVNC follows its element growing but not always shrinking back: after every zoom change, once
+  // the new size is laid out, have it measure again (switching scaling off and on re-measures).
+  useEffect(() => {
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => {
+      const r = rfbRef.current;
+      if (r) { r.scaleViewport = false; r.scaleViewport = true; }
+    }));
+    return () => cancelAnimationFrame(id);
+  }, [zoom, fb && fb.w, fb && fb.h, full]);
   const pickZoom = (z) => { setZoom(z); localStorage.setItem('tandem-vnc-zoom', z); if (rfbRef.current) rfbRef.current.focus(); };
   const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : wrap.current.requestFullscreen()).catch(() => {});
   const factor = zoom === 'fit' || !fb ? 0 : Number(zoom);
