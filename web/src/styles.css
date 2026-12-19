@@ -2087,3 +2087,5 @@ table.t td .wrap-text { display: block; white-space: normal; max-width: 72ch; mi
 :root .dlg :is(.field .seg, .seg.days, .seg.vnc-zoom) button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 40%, transparent); }
 .wiz-grid .field.time-field select { width: auto; min-width: 9.5em; }
 .vnc-actions { margin: 0 0 10px; }
+/* a VM screen gets the whole width of the window: the wider the view, the bigger Fit draws it */
+dialog.dlg.wide.full-width { width: calc(100vw - 32px); max-width: none; }

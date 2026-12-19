@@ -55,7 +55,12 @@ export default function Vnc({ node, kind = 'qemu', vmid }) {
     return () => clearInterval(t);
   }, [state.phase]);
   useEffect(() => {
-    const on = () => setFull(document.fullscreenElement === wrap.current);
+    // The Full screen button keeps the keyboard focus when the screen takes over, so typing went
+    // nowhere: hand the keyboard back to the machine every time full screen starts or ends.
+    const on = () => {
+      setFull(document.fullscreenElement === wrap.current);
+      setTimeout(() => { if (rfbRef.current) rfbRef.current.focus(); }, 50);
+    };
     document.addEventListener('fullscreenchange', on);
     return () => document.removeEventListener('fullscreenchange', on);
   }, []);

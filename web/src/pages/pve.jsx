@@ -440,7 +440,7 @@ export function Guest({ node, kind, vmid }) {
             <Btn onClick={() => migrateGuest(ui, status, { node, type: kind, vmid, name, status: g.status }, () => (window.location.hash = '/pve/guests'))}>Move</Btn>
             {status.shell && <Btn kind="primary" onClick={() => ui.view({ title: `${kind === 'lxc' ? 'Shell' : 'Serial console'}: ${name}`, content: <><Term params={{ target: 'pve', kind, node, vmid }} />{kind === 'qemu' && <p className="muted small" style={{ marginTop: 8 }}>A virtual machine only answers here if it has a serial port set up. For its normal screen use "Screen in Proxmox".</p>}</> })}>{kind === 'lxc' ? 'Shell' : 'Serial console'}</Btn>}
             {status.shell ? (
-              kind === 'qemu' ? <Btn kind="primary" onClick={() => ui.view({ title: `Screen: ${name}`, content: <Vnc node={node} kind="qemu" vmid={vmid} /> })}>Screen</Btn> : null
+              kind === 'qemu' ? <Btn kind="primary" onClick={() => ui.view({ title: `Screen: ${name}`, size: 'full', content: <Vnc node={node} kind="qemu" vmid={vmid} /> })}>Screen</Btn> : null
             ) : (
               <a className="btn" href={consoleUrl} target="_blank" rel="noreferrer noopener" title={`Opens this machine's screen in Proxmox's own page. It only works if this browser is already logged in to Proxmox at ${status.proxmox.url}; otherwise Proxmox shows "Error 401: No ticket".`}>Screen in Proxmox</a>
             )}

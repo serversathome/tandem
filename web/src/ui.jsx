@@ -462,7 +462,7 @@ export const useUI = () => useContext(Ctx);
 const SCOPE_CLASS = { pve: 'pve-scope', tn: 'tn-scope', pbs: 'pve-scope pbs-scope' };
 const pageScope = () => SCOPE_CLASS[(/^#\/(pve|tn|pbs)\//.exec(window.location.hash) || [])[1]] || '';
 
-function Modal({ wide, onClose, children }) {
+function Modal({ wide, full, onClose, children }) {
   const ref = useRef(null);
   const [scope] = useState(pageScope);
   useEffect(() => {
@@ -472,7 +472,7 @@ function Modal({ wide, onClose, children }) {
   return (
     <dialog
       ref={ref}
-      className={`dlg ${wide ? 'wide' : ''} ${scope}`}
+      className={`dlg ${wide ? 'wide' : ''} ${full ? 'full-width' : ''} ${scope}`}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -629,7 +629,7 @@ function FormDialog({ spec, done }) {
 
 function ViewDialog({ spec, done }) {
   return (
-    <Modal wide onClose={() => done()}>
+    <Modal wide full={spec.size === 'full'} onClose={() => done()}>
       <div className="dlg-body">
         <h2>{spec.title}</h2>
         {spec.content}
