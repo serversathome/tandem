@@ -70,16 +70,16 @@ export default function Vnc({ node, kind = 'qemu', vmid }) {
         {state.phase === 'open' && 'Connected. Click the screen to type in it. Closing this window only closes the view; the machine keeps running.'}
         {(state.phase === 'closed' || state.phase === 'error') && state.message}
       </div>
-      <div className={`vnc-box ${factor ? 'zoomed' : ''}`}>
-        <div ref={box} style={size} />
-      </div>
-      <div className="page-actions" style={{ marginTop: 10 }}>
+      <div className="page-actions vnc-actions">
         <button type="button" className="btn sm" disabled={state.phase !== 'open'} onClick={() => rfbRef.current && rfbRef.current.sendCtrlAltDel()}>Send Ctrl+Alt+Del</button>
         <button type="button" className="btn sm" disabled={state.phase !== 'open'} onClick={() => rfbRef.current && rfbRef.current.focus()}>Give it the keyboard</button>
         <div className="seg vnc-zoom" role="group" aria-label="Zoom">
           {ZOOMS.map(([id, label]) => <button key={id} type="button" aria-pressed={zoom === id} onClick={() => pickZoom(id)}>{label}</button>)}
         </div>
         <button type="button" className="btn sm" onClick={toggleFull}>{full ? 'Exit full screen' : 'Full screen'}</button>
+      </div>
+      <div className={`vnc-box ${factor ? 'zoomed' : ''}`}>
+        <div ref={box} style={size} />
       </div>
     </div>
   );
