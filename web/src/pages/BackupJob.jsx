@@ -8,6 +8,14 @@ import { Chk, F, Num, Sel, Txt } from './VmWizard.jsx';
 const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']];
 const KEEPS = [['keep-last', 'Newest'], ['keep-hourly', 'Hourly'], ['keep-daily', 'Daily'], ['keep-weekly', 'Weekly'], ['keep-monthly', 'Monthly'], ['keep-yearly', 'Yearly']];
 const pad = (n) => String(n).padStart(2, '0');
+// Times in 15-minute steps, labelled the way people read them; a saved time off the steps stays listed.
+const clock = (t) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
+const timeOptions = (cur) => {
+  const all = [];
+  for (let m = 0; m < 24 * 60; m += 15) all.push(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
+  if (cur && !all.includes(cur)) all.push(cur);
+  return all.sort().map((t) => [t, clock(t)]);
+};
 
 // Proxmox writes schedules as systemd-style calendar events. The common shapes ("02:30",
 // "daily", "mon..fri 02:30", "sat,sun 03:00", "hourly") get friendly controls; anything else
@@ -234,7 +242,7 @@ export default function BackupJob({ job, close }) {
             <div className="wiz-grid">
               {(sched.kind === 'daily' || sched.kind === 'days') && (
                 <F label="At">
-                  <input type="time" value={sched.time} onChange={(e) => setSched((s) => ({ ...s, time: e.target.value }))} />
+                  <Sel value={sched.time} onChange={(v) => setSched((s) => ({ ...s, time: v }))} options={timeOptions(sched.time)} />
                 </F>
               )}
               {sched.kind === 'custom' && (

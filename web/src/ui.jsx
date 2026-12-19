@@ -457,8 +457,14 @@ export function CopyBox({ text, label = 'Copy' }) {
 const Ctx = createContext(null);
 export const useUI = () => useContext(Ctx);
 
+// A dialog opens in the top layer, outside the page and its platform scope: it takes the scope of
+// the page it was opened from, so a Proxmox dialog keeps Proxmox's accent and a TrueNAS one TrueNAS's.
+const SCOPE_CLASS = { pve: 'pve-scope', tn: 'tn-scope', pbs: 'pve-scope pbs-scope' };
+const pageScope = () => SCOPE_CLASS[(/^#\/(pve|tn|pbs)\//.exec(window.location.hash) || [])[1]] || '';
+
 function Modal({ wide, onClose, children }) {
   const ref = useRef(null);
+  const [scope] = useState(pageScope);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
@@ -466,7 +472,7 @@ function Modal({ wide, onClose, children }) {
   return (
     <dialog
       ref={ref}
-      className={`dlg ${wide ? 'wide' : ''}`}
+      className={`dlg ${wide ? 'wide' : ''} ${scope}`}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
