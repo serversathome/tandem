@@ -7,7 +7,7 @@ import { Btn, EmbedCtx, Loading, Meter, MoreBtn, Page, Search, Section, Status, 
 import { ApiScope, ServerScope } from '../scope.jsx';
 import { MigrateGuest } from './transfer.jsx';
 import { Ring } from '../charts.jsx';
-import { KindBadge, guestTone, guestWord } from './pve.jsx';
+import { KindBadge, backupNow, guestTone, guestWord, takeSnapshot } from './pve.jsx';
 import { ALERT_TONE, POOL_WORD, diskReason, diskRowClass, poolTone, scrubLine, smartVerdict, SmartDetails } from './tn.jsx';
 
 // "All servers" pages: one list across every server of a kind, so nobody has
@@ -79,6 +79,9 @@ export function AllGuests() {
   const guestMenu = (g) => [
             { label: `Open on ${g.server.name}`, onClick: () => open(g) },
             { label: 'Move to another node', onClick: () => ui.custom((close) => <MigrateGuest guest={g} from={g.server} servers={status.servers.filter((x) => x.kind === 'pve')} close={close} />).then((ok) => ok && st.reload()) },
+            '-',
+            { label: 'Take snapshot…', disabled: !!status.readOnly, onClick: () => takeSnapshot(ui, pveOf(g.server.id), g) },
+            { label: 'Back up now…', disabled: !!status.readOnly, onClick: () => backupNow(ui, pveOf(g.server.id), g) },
             '-',
             g.status !== 'running' && { label: 'Start', onClick: power(g, 'start', 'starting') },
             g.status === 'running' && { label: 'Restart', onClick: power(g, 'reboot', 'restarting') },

@@ -179,11 +179,55 @@ export function makeMock({ second = false } = {}) {
     if (key === 'GET /cluster/nextid') return Math.max(...guests.map((g) => g.vmid)) + 1;
     if (key === 'GET /cluster/tasks') return tasks.slice(0, 60).map(({ log, ...t }) => t);
     if (key === 'GET /cluster/backup') return backupJobs.map((j) => ({ ...j, 'next-run': Math.floor(new Date().setHours(25, 0, 0, 0) / 1000) }));
+    if (key === 'POST /cluster/backup') {
+      if (!body.storage || !body.schedule) throw fail('storage and schedule are required', 400);
+      const { delete: _d, ...fields } = body;
+      backupJobs.push({ id: `backup-${Math.random().toString(16).slice(2, 10)}`, enabled: 1, ...fields });
+      return null;
+    }
     if (seg[0] === 'cluster' && seg[1] === 'backup' && seg[2] && method === 'PUT') {
       const j = backupJobs.find((x) => x.id === seg[2]);
       if (!j) throw fail('no such job', 404);
-      if (body.enabled != null) j.enabled = Number(body.enabled);
+      const { delete: del, ...fields } = body;
+      Object.assign(j, fields);
+      String(del || '').split(',').filter(Boolean).forEach((k) => delete j[k]);
       return null;
+    }
+    if (seg[0] === 'cluster' && seg[1] === 'backup' && seg[2] && method === 'DELETE') {
+      const i = backupJobs.findIndex((x) => x.id === seg[2]);
+      if (i < 0) throw fail('no such job', 404);
+      backupJobs.splice(i, 1);
+      return null;
+    }
+    if (key === 'GET /pools') return [];
+    // The common calendar shapes only ("02:30", "mon..fri 02:30", "hourly"); Proxmox itself knows them all.
+    if (key === 'GET /cluster/jobs/schedule-analyze') {
+      const text = String(body.schedule || '').trim();
+      const order = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+      let days = null, hh = 0, mm = 0, m;
+      if (text === 'hourly') {
+        const t = new Date(); t.setMinutes(0, 0, 0);
+        return [1, 2, 3].map((k) => ({ timestamp: Math.floor(t.getTime() / 1000) + k * 3600 }));
+      }
+      if ((m = /^(?:([a-z.,]+)\s+)?(\d{1,2}):(\d{2})$/.exec(text))) {
+        hh = Number(m[2]); mm = Number(m[3]);
+        if (hh > 23 || mm > 59) throw fail('value out of range', 400);
+        if (m[1]) {
+          days = new Set();
+          for (const part of m[1].split(',')) {
+            const r = /^([a-z]{3})(?:\.\.([a-z]{3}))?$/.exec(part);
+            if (!r || !order.includes(r[1]) || (r[2] && !order.includes(r[2]))) throw fail('unable to parse calendar event', 400);
+            for (let i = order.indexOf(r[1]); ; i = (i + 1) % 7) { days.add(i); if (i === order.indexOf(r[2] || r[1])) break; }
+          }
+        }
+      } else if (text !== 'daily') throw fail('unable to parse calendar event', 400);
+      const out = [];
+      const t = new Date(); t.setSeconds(0, 0);
+      for (let k = 0; k < 15 && out.length < Number(body.iterations || 3); k++) {
+        const c = new Date(t); c.setDate(t.getDate() + k); c.setHours(hh, mm, 0, 0);
+        if (c > t && (!days || days.has(c.getDay()))) out.push({ timestamp: Math.floor(c.getTime() / 1000) });
+      }
+      return out;
     }
     if (seg[0] !== 'nodes' || seg[1] !== NODE) throw fail(`demo: unknown path ${path}`, 501);
     const rest = seg.slice(2);

@@ -17,6 +17,7 @@ import Term from '../Term.jsx';
 import VmWizard from './VmWizard.jsx';
 import Vnc from '../Vnc.jsx';
 import CtWizard from './CtWizard.jsx';
+import BackupJob from './BackupJob.jsx';
 
 const enc = encodeURIComponent;
 const rate = (v) => `${bytes(v)}/s`;
@@ -225,6 +226,9 @@ export function Guests() {
     return [
       { label: 'Open', onClick: () => (window.location.hash = `/pve/guest/${g.node}/${g.type}/${g.vmid}`) },
       { label: 'Move to another node', onClick: () => migrateGuest(ui, status, g, st.reload) },
+      '-',
+      { label: 'Take snapshot…', disabled: !!status.readOnly, onClick: () => takeSnapshot(ui, pve, g) },
+      { label: 'Back up now…', disabled: !!status.readOnly, onClick: () => backupNow(ui, pve, g) },
       '-',
       g.status !== 'running' && { label: 'Start', onClick: a.start },
       g.status === 'running' && { label: 'Restart', onClick: a.reboot },
@@ -554,6 +558,41 @@ function GuestSummary({ g, cfg, base, reload }) {
   );
 }
 
+// Take a snapshot of one machine: from its Snapshots tab and from the right-click menu of the lists.
+export async function takeSnapshot(ui, api, g) {
+  const name = g.name || g.vmid;
+  const fields = [
+    { name: 'snapname', label: 'Snapshot name', required: true, value: `before-change-${new Date().toISOString().slice(0, 10)}`, help: 'Letters, numbers, dashes and underscores. Must start with a letter.' },
+    { name: 'description', label: 'Note (optional)', placeholder: 'Why you took it' },
+  ];
+  if (g.type === 'qemu' && g.status === 'running') fields.push({ name: 'vmstate', type: 'checkbox', label: 'Include memory', help: 'Also saves what is running right now, so a rollback resumes exactly here. Slower and larger.' });
+  const v = await ui.ask({ title: `Take a snapshot of ${name}`, body: 'A snapshot is a save point. You can roll back to it later if a change goes wrong.', fields, action: 'Take snapshot' });
+  if (!v) return false;
+  const body = { snapname: v.snapname.trim() };
+  if (v.description) body.description = v.description;
+  if (v.vmstate) body.vmstate = 1;
+  return ui.act(async () => waitTaskWith(api, g.node, await api.post(`/nodes/${g.node}/${g.type}/${g.vmid}/snapshot`, body)), `Snapshot of ${name} taken`);
+}
+
+// Back up one machine now, to a storage that takes backups on its node.
+export async function backupNow(ui, api, g) {
+  const name = g.name || g.vmid;
+  let stores = [];
+  if (!(await ui.act(async () => { stores = await backupStores(api, g.node); }))) return false;
+  if (!stores.length) { ui.toast('No storage on this host accepts backups. Add one in Proxmox first.', 'bad'); return false; }
+  const v = await ui.ask({
+    title: `Back up ${name} now`,
+    body: 'Makes a full copy you can restore from, stored away from the machine itself.',
+    fields: [
+      { name: 'storage', label: 'Save the backup to', type: 'select', value: stores[0].storage, options: stores.map((s) => [s.storage, `${s.storage} (${bytes(s.maxdisk - s.disk)} free)`]) },
+      { name: 'mode', label: 'How', type: 'select', value: 'snapshot', options: [['snapshot', 'Keep it running (recommended)'], ['suspend', 'Pause briefly for a more consistent copy'], ['stop', 'Shut it down, back up, start again (most consistent)']] },
+    ],
+    action: 'Start backup',
+  });
+  if (!v) return false;
+  return ui.act(() => api.post(`/nodes/${g.node}/vzdump`, { vmid: String(g.vmid), storage: v.storage, mode: v.mode, compress: 'zstd' }), `Backup of ${name} started. Follow it under Activity.`);
+}
+
 function GuestSnapshots({ g, base }) {
   const { tn, pve, docker } = useApi();
   const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
@@ -563,19 +602,10 @@ function GuestSnapshots({ g, base }) {
   const name = g.name || g.vmid;
 
   const create = async () => {
-    const fields = [
-      { name: 'snapname', label: 'Snapshot name', required: true, value: `before-change-${new Date().toISOString().slice(0, 10)}`, help: 'Letters, numbers, dashes and underscores. Must start with a letter.' },
-      { name: 'description', label: 'Note (optional)', placeholder: 'Why you took it' },
-    ];
-    if (g.type === 'qemu' && g.status === 'running') fields.push({ name: 'vmstate', type: 'checkbox', label: 'Include memory', help: 'Also saves what is running right now, so a rollback resumes exactly here. Slower and larger.' });
-    const v = await ui.ask({ title: `Take a snapshot of ${name}`, body: 'A snapshot is a save point. You can roll back to it later if a change goes wrong.', fields, action: 'Take snapshot' });
-    if (!v) return;
-    const body = { snapname: v.snapname.trim() };
-    if (v.description) body.description = v.description;
-    if (v.vmstate) body.vmstate = 1;
-    await ui.act(async () => waitTask(g.node, await pve.post(`${base}/snapshot`, body)), 'Snapshot taken');
+    await takeSnapshot(ui, pve, g);
     st.reload();
   };
+
   const rollback = async (s) => {
     const ok = await ui.confirm({
       title: `Roll back to "${s.name}"?`,
@@ -647,19 +677,7 @@ function GuestBackups({ g }) {
   const name = g.name || g.vmid;
 
   const backup = async () => {
-    const stores = (st.data && st.data.stores) || [];
-    if (!stores.length) return ui.toast('No storage on this host accepts backups. Add one in Proxmox first.', 'bad');
-    const v = await ui.ask({
-      title: `Back up ${name} now`,
-      body: 'Makes a full copy you can restore from, stored away from the machine itself.',
-      fields: [
-        { name: 'storage', label: 'Save the backup to', type: 'select', value: stores[0].storage, options: stores.map((s) => [s.storage, `${s.storage} (${bytes(s.maxdisk - s.disk)} free)`]) },
-        { name: 'mode', label: 'How', type: 'select', value: 'snapshot', options: [['snapshot', 'Keep it running (recommended)'], ['suspend', 'Pause briefly for a more consistent copy'], ['stop', 'Shut it down, back up, start again (most consistent)']] },
-      ],
-      action: 'Start backup',
-    });
-    if (!v) return;
-    await ui.act(() => pve.post(`/nodes/${g.node}/vzdump`, { vmid: String(g.vmid), storage: v.storage, mode: v.mode, compress: 'zstd' }), 'Backup started. Follow it under Activity.');
+    await backupNow(ui, pve, g);
   };
 
   const volPath = (b) => `/nodes/${g.node}/storage/${b.storage}/content/${enc(b.volid)}`;
@@ -1462,15 +1480,28 @@ export function Backups() {
     await ui.act(() => pve.put(`/cluster/backup/${enc(j.id)}`, { enabled: on ? 1 : 0 }), on ? 'Schedule switched on' : 'Schedule switched off');
     jobs.reload();
   };
+  const readOnly = !!status.readOnly;
+  const editJob = async (j) => {
+    const saved = await ui.custom((close) => <BackupJob job={j} close={close} />);
+    if (saved) { ui.toast(j ? 'Schedule saved' : 'Schedule created'); jobs.reload(); }
+  };
+  const jobWhat = (j) => (Number(j.all) ? (j.exclude ? `everything except ${j.exclude}` : 'everything') : j.vmid ? `IDs ${j.vmid}` : j.pool ? `pool ${j.pool}` : 'nothing');
+  const removeJob = async (j) => {
+    const ok = await ui.confirm({ title: 'Delete this backup schedule?', body: `The schedule that backs up ${jobWhat(j)} to ${j.storage} at "${j.schedule}"${j.comment ? ` (${j.comment})` : ''} will stop and be removed.`, warning: 'Backups it already made are kept.', action: 'Delete schedule', danger: true });
+    if (!ok) return;
+    await ui.act(() => pve.del(`/cluster/backup/${enc(j.id)}`), 'Schedule deleted');
+    jobs.reload();
+  };
   return (
     <Page scope="pve" eyebrow="Proxmox" title="Backups & snapshots" lede="Scheduled backups copy your virtual machines and containers to backup storage, so you can get them back after a mistake or a dead disk. Snapshots are quick save points kept next to the disk." actions={<NodePicker nodes={nodes} value={node} onChange={setPicked} />}>
-      <Section title="Schedules" hint="To back up one machine right now, open it and use its Backups tab.">
+      <Section title="Schedules" hint="Backups Proxmox runs on its own. To back up one machine right now, right-click it in the list of machines." actions={readOnly ? null : <Btn kind="primary" onClick={() => editJob(null)}>New schedule</Btn>}>
         <Loading state={jobs}>
           <Table
             rows={jobs.data}
             rowKey={(j) => j.id}
             empty="No backup schedule"
-            emptyHint="Nothing is being backed up automatically. Create a schedule in Proxmox under Datacenter, Backup."
+            emptyHint="Nothing is being backed up automatically. Create a schedule with New schedule."
+            onContext={readOnly ? undefined : (j, e) => ui.menu(e, [{ label: 'Edit…', onClick: () => editJob(j) }, '-', { label: 'Delete…', danger: true, onClick: () => removeJob(j) }])}
             cols={[
               { key: 'what', head: 'Backs up', cls: 'name', cell: (j) => (<>{Number(j.all) ? 'Everything' : j.vmid ? `IDs ${j.vmid}` : j.pool ? `Pool ${j.pool}` : '-'}{j.exclude && <span className="sub">except {j.exclude}</span>}{j.comment && <span className="sub">{j.comment}</span>}</>) },
               { key: 'schedule', head: 'When', cell: (j) => (<>{j.schedule}<span className="sub">{j['next-run'] ? `next ${when(j['next-run'])}` : ''}</span></>) },
@@ -1478,6 +1509,7 @@ export function Backups() {
               { key: 'mode', head: 'How', cell: (j) => ({ snapshot: 'While running', suspend: 'Brief pause', stop: 'Stop and start' }[j.mode] || j.mode) },
               { key: 'keep', head: 'Keeps', cell: (j) => j['prune-backups'] || <span className="muted">storage default</span> },
               { key: 'on', head: 'On', right: true, cell: (j) => <Switch label="Schedule enabled" checked={j.enabled == null || Number(j.enabled) === 1} onChange={(v) => toggle(j, v)} /> },
+              { key: 'act', head: '', right: true, cell: (j) => (readOnly ? null : <div className="row-actions"><Btn sm onClick={() => editJob(j)}>Edit</Btn><Btn sm kind="danger" onClick={() => removeJob(j)}>Delete</Btn></div>) },
             ]}
           />
         </Loading>

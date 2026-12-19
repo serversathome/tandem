@@ -2062,3 +2062,16 @@ table.t td .wrap-text { display: block; white-space: normal; max-width: 72ch; mi
 .secret-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .secret-eye:hover, .secret-eye[aria-pressed='true'] { color: var(--ink, inherit); background: color-mix(in srgb, currentColor 10%, transparent); }
 .secret-eye:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* backup schedule editor: machine checklist, day picker, retention counts */
+.field .seg { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-top: 2px; }
+.seg.days { display: flex; flex-wrap: wrap; width: fit-content; margin: 8px 0 0; }
+.seg.days button { min-width: 48px; }
+.pick-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; max-height: 240px; overflow: auto; margin-top: 10px; padding: 6px; border: 1px solid var(--line, rgba(127, 127, 127, 0.25)); border-radius: var(--radius-sm); }
+.pick { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+.pick:hover { background: rgba(127, 127, 127, 0.08); }
+.pick input { margin-top: 3px; }
+.pick .sub { display: block; font-size: 12.5px; color: var(--muted); }
+.keep-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.help.bad { color: var(--bad); }
+@media (max-width: 640px) { .pick-list { grid-template-columns: minmax(0, 1fr); } .keep-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
