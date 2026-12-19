@@ -1618,8 +1618,16 @@ a.figure:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent
 .list li.click:hover { background: var(--hover); }
 a.plain:focus-visible, a.figure:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-.vnc-box { height: min(58vh, 560px); background: #000; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--rule); }
+.vnc-box { height: min(70vh, 760px); background: #000; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--rule); }
 .vnc-box > div { height: 100%; }
+.vnc-box.zoomed { overflow: auto; }
+.vnc-box.zoomed > div { flex: none; }
+.vnc-zoom { margin-left: auto; }
+/* full screen: the screen takes everything but one row of buttons */
+.vnc-wrap.full { background: #000; padding: 10px; display: flex; flex-direction: column; }
+.vnc-wrap.full .tty-status { display: none; }
+.vnc-wrap.full .vnc-box { flex: 1; height: auto; border: 0; }
+.vnc-wrap.full .page-actions .btn { background: #222; color: #eee; }
 
 .notes .md { white-space: normal; }
 .notes .md > :first-child { margin-top: 0; }

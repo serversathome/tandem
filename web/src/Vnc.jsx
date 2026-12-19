@@ -6,8 +6,16 @@ import { pve, serverOf } from './api.js';
    Tandem) for a one-time screen ticket, then talks the VNC protocol over a websocket that
    Tandem's server relays to Proxmox with its API token. Nothing needs to be logged in to
    Proxmox in this browser. */
+const ZOOMS = [['fit', 'Fit'], ['1', '100%'], ['1.5', '150%'], ['2', '200%']];
+
 export default function Vnc({ node, kind = 'qemu', vmid }) {
+  const wrap = useRef(null);
   const box = useRef(null);
+  // Fit scales the screen into the box; a zoom draws it at that size and the box scrolls. noVNC
+  // scales to whatever its element measures, so a zoom is the remote size times the factor.
+  const [zoom, setZoom] = useState(() => localStorage.getItem('tandem-vnc-zoom') || 'fit');
+  const [fb, setFb] = useState(null);
+  const [full, setFull] = useState(false);
   const rfbRef = useRef(null);
   const [state, setState] = useState({ phase: 'connecting' });
   useEffect(() => {
@@ -35,17 +43,43 @@ export default function Vnc({ node, kind = 'qemu', vmid }) {
       rfbRef.current = null;
     };
   }, [node, kind, vmid]);
+
+  // the remote screen size changes as a machine boots (text console, then a desktop)
+  useEffect(() => {
+    if (state.phase !== 'open') return undefined;
+    const t = setInterval(() => {
+      const r = rfbRef.current;
+      const w = r && r._fbWidth, h = r && r._fbHeight;
+      if (w && h) setFb((o) => (o && o.w === w && o.h === h ? o : { w, h }));
+    }, 700);
+    return () => clearInterval(t);
+  }, [state.phase]);
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === wrap.current);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const pickZoom = (z) => { setZoom(z); localStorage.setItem('tandem-vnc-zoom', z); if (rfbRef.current) rfbRef.current.focus(); };
+  const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : wrap.current.requestFullscreen()).catch(() => {});
+  const factor = zoom === 'fit' || !fb ? 0 : Number(zoom);
+  const size = factor ? { width: Math.round(fb.w * factor), height: Math.round(fb.h * factor) } : { width: '100%', height: '100%' };
   return (
-    <div className="term">
+    <div className={`term vnc-wrap ${full ? 'full' : ''}`} ref={wrap}>
       <div className={`tty-status ${state.phase}`}>
         {state.phase === 'connecting' && 'Connecting to the screen…'}
         {state.phase === 'open' && 'Connected. Click the screen to type in it. Closing this window only closes the view; the machine keeps running.'}
         {(state.phase === 'closed' || state.phase === 'error') && state.message}
       </div>
-      <div className="vnc-box" ref={box} />
+      <div className={`vnc-box ${factor ? 'zoomed' : ''}`}>
+        <div ref={box} style={size} />
+      </div>
       <div className="page-actions" style={{ marginTop: 10 }}>
         <button type="button" className="btn sm" disabled={state.phase !== 'open'} onClick={() => rfbRef.current && rfbRef.current.sendCtrlAltDel()}>Send Ctrl+Alt+Del</button>
         <button type="button" className="btn sm" disabled={state.phase !== 'open'} onClick={() => rfbRef.current && rfbRef.current.focus()}>Give it the keyboard</button>
+        <div className="seg vnc-zoom" role="group" aria-label="Zoom">
+          {ZOOMS.map(([id, label]) => <button key={id} type="button" aria-pressed={zoom === id} onClick={() => pickZoom(id)}>{label}</button>)}
+        </div>
+        <button type="button" className="btn sm" onClick={toggleFull}>{full ? 'Exit full screen' : 'Full screen'}</button>
       </div>
     </div>
   );

@@ -45,7 +45,7 @@ Tested against Proxmox VE 9, TrueNAS 25.10 and 27, and Proxmox Backup Server 4.
 
 **AI agents** (MCP, at `/mcp`): one token per agent, made on the AI agents page and shown once. Read tools for servers, problems, machines, snapshots, backups, tasks, pools, datasets, data protection, containers, logs and waiting updates. Change tools only in the categories a token is given: power, snapshots and backups, Docker, updates. Never: deleting, shells, server or account management, raw API calls. Every change is logged with the token's name.
 
-**Everywhere**: a search bar for machines, datasets, apps, shares, backups, tasks and storage on every server (Ctrl+K); right-click menus on every row; start or stop several machines at once; consoles and VM screens without a second login; one-server pages switch servers with a chip.
+**Everywhere**: a search bar for machines, datasets, apps, shares, backups, tasks and storage on every server (Ctrl+K); right-click menus on every row; start or stop several machines at once; consoles and VM screens without a second login, with zoom and full screen; one-server pages switch servers with a chip.
 
 **Not yet**: shrinking disks, installing new apps or editing compose files, creating TrueNAS virtual machines, users and groups, a full access-list editor, pool creation and disk replacement, certificates. Use the native UI for those.
 </details>
@@ -147,7 +147,7 @@ and Tandem tells you in the page when a new one is out.
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main` |
-| `0.44.2` | Exactly that release. Never changes |
+| `0.45.0` | Exactly that release. Never changes |
 | `0.39` | The newest `0.39.x` release |
 
 ## Screenshots
