@@ -291,7 +291,7 @@ export function attachShell(server, { config: baseConfig, servers, dockerTarget,
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
       const q = Object.fromEntries(u.searchParams);
-      const label = `${q.script ? 'deploy ' + q.script + ' on ' : ''}${q.target}${q.id ? ' ' + q.id.slice(0, 12) : ''}${q.vm ? ' vm ' + q.vm : ''}${q.virt ? ' instance ' + q.virt : ''}${q.node ? ' ' + q.node : ''}${q.vmid ? ' ' + q.vmid : ''}`;
+      const label = `${q.script ? 'deploy ' + q.script + ' on ' : ''}${q.target}${q.id ? ' ' + q.id.slice(0, 12) : ''}${q.vm ? ' vm ' + q.vm : ''}${q.virt ? ' instance ' + q.virt : ''}${q.container ? ' container ' + q.container : ''}${q.node ? ' ' + q.node : ''}${q.vmid ? ' ' + q.vmid : ''}`;
       let session = null;
       const pending = [];
       ws.on('message', (data, isBinary) => {
@@ -326,6 +326,10 @@ export function attachShell(server, { config: baseConfig, servers, dockerTarget,
           } else if (q.virt != null) {
             if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$/.test(q.virt)) throw new Error('Bad instance id');
             options = { virt_instance_id: q.virt };
+          } else if (q.container != null) {
+            // TrueNAS 27+ containers (container.*): entered with nsenter by their numeric id
+            if (!/^\d+$/.test(q.container)) throw new Error('Bad container id');
+            options = { container_id: Number(q.container) };
           }
           return truenasShell(ws, { tn, config, options });
         }

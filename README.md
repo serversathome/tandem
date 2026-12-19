@@ -39,7 +39,7 @@ Tested against Proxmox VE 9, TrueNAS 25.10 and 27, and Proxmox Backup Server 4.
 
 **Proxmox**: create machines with step-by-step wizards; start, stop, restart, delete; snapshots, plus every snapshot of every machine on one page with an alert when one gets old; snapshots and backups started straight from the right-click menu of the machine lists; backups across every storage with restore, notes and protection; hardware, disks, network and options; per-machine history graphs; storage, backup schedules you can create, edit and delete (what to back up, where, when with the next runs shown, how, how many to keep), activity with full task logs; host updates with changelogs, services, shell; clusters (added once, keeps working through another node when one is down, warns about quorum); scheduled tasks (cron) on the host over shell access.
 
-**TrueNAS** (25.04 and newer, including 27): pools with drive bays, scrub, expand, export; disk health and self-tests; datasets and folders in one tree with how each is shared; datasets created with permissions on purpose; a file browser with upload, download and folders as zip; snapshots and snapshot schedules; SMB and NFS shares; replication, cloud sync and scrubs, with every replication setting editable and each task's direction shown (push, or pull so the source holds no login to its backups); apps and Docker containers by stack, including updating compose stacks; the machines TrueNAS runs, with live figures; scheduled tasks, network, services, alerts; updates with readable release notes, a daily configuration copy and configuration download.
+**TrueNAS** (25.04 and newer, including 27): pools with drive bays, scrub, expand, export; disk health and self-tests; datasets and folders in one tree with how each is shared; datasets created with permissions on purpose; a file browser with upload, download and folders as zip; snapshots and snapshot schedules; SMB and NFS shares; replication, cloud sync and scrubs, with every replication setting editable and each task's direction shown (push, or pull so the source holds no login to its backups); apps and Docker containers by stack, including updating compose stacks; the machines TrueNAS runs, with live figures and a shell inside each container (a VM gets its serial console); scheduled tasks, network, services, alerts; updates with readable release notes, a daily configuration copy and configuration download.
 
 **Proxmox Backup Server**: space used, deduplication and when each datastore fills; every machine's backups with verify, protect and restore; prune, garbage collection and verification jobs in plain words; backups left behind by deleted machines, removed by hand or by a daily clean-up (it never removes a machine with a protected backup); activity, updates, disks, services and scheduled tasks.
 
@@ -147,7 +147,7 @@ and Tandem tells you in the page when a new one is out.
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main` |
-| `0.45.3` | Exactly that release. Never changes |
+| `0.46.0` | Exactly that release. Never changes |
 | `0.39` | The newest `0.39.x` release |
 
 ## Screenshots

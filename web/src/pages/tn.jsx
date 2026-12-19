@@ -1930,7 +1930,7 @@ export function Apps() {
 const tryList = (tn, method) => tn(method).then((x) => (Array.isArray(x) ? x : []), () => null);
 
 export function Machines() {
-  const { tn, pve, docker } = useApi();
+  const { tn, pve, docker, tnId } = useApi();
   const ui = useUI();
   const [kind, setKind] = useState('all');
   const st = useLive(async () => {
@@ -1988,13 +1988,16 @@ export function Machines() {
     setTimeout(st.reload, 6000);
   };
   const status = useContext(StatusCtx);
-  const canShell = (r) => status.shell && r.running && r.src !== 'container';
+  const canShell = (r) => status.shell && r.running;
+  // which machine, in the words of the TrueNAS that runs it: a VM's serial console, a 25.x
+  // Instances container by name, a 27+ container by its numeric id
+  const shellParams = (r) => ({ target: 'tn', ...(tnId ? { server: tnId } : {}), ...(r.src === 'vm' ? { vm: r.id } : r.src === 'container' ? { container: r.id } : { virt: r.id }) });
   const shell = (r) =>
     ui.view({
       title: `${r.type === 'qemu' ? 'Serial console' : 'Shell'}: ${r.name}`,
       content: (
         <>
-          <Term params={r.src === 'vm' ? { target: 'tn', vm: r.id } : { target: 'tn', virt: r.id }} />
+          <Term params={shellParams(r)} />
           {r.type === 'qemu' && <p className="muted small" style={{ marginTop: 8 }}>This is the virtual machine's serial console. It only shows something if the system inside it uses a serial console; press Enter once to wake it.</p>}
         </>
       ),
