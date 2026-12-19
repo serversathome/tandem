@@ -241,9 +241,10 @@ export default function BackupJob({ job, close }) {
             </div>
             <div className="wiz-grid">
               {(sched.kind === 'daily' || sched.kind === 'days') && (
-                <F label="At">
+                <div className="field time-field">
+                  <label>At</label>
                   <Sel value={sched.time} onChange={(v) => setSched((s) => ({ ...s, time: v }))} options={timeOptions(sched.time)} />
-                </F>
+                </div>
               )}
               {sched.kind === 'custom' && (
                 <F label="Schedule" help='Proxmox calendar format, e.g. "mon..fri 02:30", "sat 03:00" or "*:0/30".'>
