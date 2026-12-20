@@ -2097,3 +2097,10 @@ table.t td .wrap-text { display: block; white-space: normal; max-width: 72ch; mi
 .vnc-actions { margin: 0 0 10px; }
 /* a VM screen gets the whole width of the window: the wider the view, the bigger Fit draws it */
 dialog.dlg.wide.full-width { width: calc(100vw - 32px); max-width: none; }
+
+/* a value with a list behind it: a dotted underline says "hover me" */
+.has-list { cursor: help; border-radius: 6px; outline-offset: 2px; }
+.has-list .status > span, .has-list > .status { text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+.tip-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow: auto; display: grid; gap: 3px; }
+.tip-list li { display: flex; justify-content: space-between; gap: 12px; }
+.tip-list .sub { color: var(--muted); font-family: var(--mono, monospace); font-size: 12px; white-space: nowrap; }

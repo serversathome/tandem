@@ -3,7 +3,7 @@ import { dockerOf, pveOf, tnOf } from '../api.js';
 import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, alertText, bytes, duration, failingJobs, pct, WATCHED_JOBS } from '../format.js';
-import { Loading, Meter, Page, Section, Status, Table } from '../ui.jsx';
+import { HoverList, Loading, Meter, Page, Section, Status, Table } from '../ui.jsx';
 import { nasDependents, pendingRestart } from '../links.js';
 import { AreaChart, Ring, memParts } from '../charts.jsx';
 
@@ -247,7 +247,7 @@ function Dependencies({ nas }) {
           ...(many ? [{ key: 'nas', head: 'Lives on' }] : []),
           { key: 'holds', head: 'Holds', cell: (d) => d.holds.map((h) => HOLDS[h] || h).join(', ') },
           { key: 'guests', head: 'Machines with disks here', cell: (d) => (d.guests.length ? d.guests.map((g) => g.name).join(', ') : <span className="muted">None</span>) },
-          { key: 'impact', head: 'If TrueNAS goes down', cell: (d) => (d.guests.some((g) => g.running) ? <Status tone="warn">{d.guests.filter((g) => g.running).length} running machine{d.guests.filter((g) => g.running).length === 1 ? '' : 's'} would freeze</Status> : d.holds.includes('backup') ? <Status tone="off">Backups to it would fail</Status> : <Status tone="off">Nothing running is affected</Status>) },
+          { key: 'impact', head: 'If TrueNAS goes down', cell: (d) => (d.guests.some((g) => g.running) ? <HoverList title={`If TrueNAS goes down, these freeze`} items={d.guests.filter((g) => g.running).map((g) => ({ name: g.name, sub: `${g.type === 'qemu' ? 'VM' : 'LXC'} ${g.vmid}` }))}><Status tone="warn">{d.guests.filter((g) => g.running).length} running machine{d.guests.filter((g) => g.running).length === 1 ? '' : 's'} would freeze</Status></HoverList> : d.holds.includes('backup') ? <Status tone="off">Backups to it would fail</Status> : <Status tone="off">Nothing running is affected</Status>) },
         ]}
       />
     </Section>

@@ -4,7 +4,7 @@ import { StatusCtx } from '../ctx.js';
 import { useLive } from '../hooks.js';
 import { ago, alertText, cloudFolders, failingJobs, WATCHED_JOBS } from '../format.js';
 import { nasDependents, pendingRestart } from '../links.js';
-import { Btn, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
+import { Btn, HoverList, Loading, Page, Section, Status, Table, useUI } from '../ui.jsx';
 import { askShell } from './servers.jsx';
 import { diskReason, editSnapSchedule, smartVerdict } from './tn.jsx';
 import { fromProxmox } from '../smart.js';
@@ -320,7 +320,7 @@ export function Fleet() {
                   : r.data.next ? <Status tone="warn">{r.data.next} available</Status> : <Status tone="good">Up to date</Status>),
               },
               { key: 'apps', head: 'App updates', sort: (r) => (r.data && r.data.apps) || 0, cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.apps ? `${r.data.apps} app${r.data.apps === 1 ? '' : 's'}` : <span className="muted">None</span>) : '-') },
-              { key: 'deps', head: 'A restart would pause', cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.running.length ? <Status tone="warn"><span style={{ whiteSpace: 'normal' }}>{r.data.running.length} running machine{r.data.running.length === 1 ? '' : 's'}: {r.data.running.slice(0, 4).join(', ')}{r.data.running.length > 4 ? '…' : ''}</span></Status> : <span className="muted">Nothing on Proxmox</span>) : r.s.kind === 'pve' ? <span className="muted">Its own machines</span> : '-') },
+              { key: 'deps', head: 'A restart would pause', cell: (r) => (r.s.kind === 'tn' && r.data ? (r.data.running.length ? <HoverList title={`A restart of ${r.s.name} would pause`} items={(r.data.guests || []).map((g) => ({ name: g.name, sub: `${g.type === 'qemu' ? 'VM' : 'LXC'} ${g.vmid}` }))}><Status tone="warn"><span style={{ whiteSpace: 'normal' }}>{r.data.running.length} running machine{r.data.running.length === 1 ? '' : 's'}: {r.data.running.slice(0, 4).join(', ')}{r.data.running.length > 4 ? '…' : ''}</span></Status></HoverList> : <span className="muted">Nothing on Proxmox</span>) : r.s.kind === 'pve' ? <span className="muted">Its own machines</span> : '-') },
               { key: 'act', head: '', right: true, cell: (r) => (canUpdate(r) ? <div className="row-actions"><Btn sm kind="primary" onClick={() => startOne(r)}>Update</Btn></div> : null) },
             ]}
           />

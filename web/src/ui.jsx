@@ -76,6 +76,16 @@ export function Explained({ label, children }) {
   );
 }
 
+// Text that shows a titled list when hovered or focused, e.g. which machines a restart would
+// pause. Unlike the help dots it always works: it is data, not an explanation.
+export function HoverList({ title, items, children }) {
+  const ui = useContext(Ctx);
+  if (!ui || !items || !items.length) return children;
+  const show = (e) => ui.tip(e.currentTarget, { title, text: <ul className="tip-list">{items.map((it, i) => <li key={i}><span>{it.name}</span>{it.sub && <span className="sub">{it.sub}</span>}</li>)}</ul> });
+  const hide = () => ui.tip(null);
+  return <span className="has-list" tabIndex={0} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>{children}</span>;
+}
+
 // A "?" with its own explanation, for one-off settings that are not in the glossary.
 // It follows the same "Explanations" switch as the glossary dots.
 export function Tip({ title, children }) {
