@@ -2017,15 +2017,16 @@ table.t td .sub.disk-why { display: block; max-width: 260px; margin-top: 3px; fo
 /* a ring with its details beside it (wide host cards) */
 .ring-wide { display: flex; align-items: center; gap: 22px; min-width: 0; }
 .ring-aside { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 13.5px; color: var(--ink-2); }
-.ring-aside .vital-title { color: var(--ink); font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ring-aside .vital-title { color: var(--ink); font-size: 15px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
+.ring-wide > .ring { flex: none; }
 .ring-aside-legend { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; font-size: 12.5px; }
-.rings.vitals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; justify-items: start; align-items: center; padding: 6px 8px !important; }
-@media (max-width: 760px) { .rings.vitals { grid-template-columns: minmax(0, 1fr); } }
+.rings.vitals { display: grid; gap: 18px 28px; justify-items: start; align-items: center; padding: 6px 8px !important; }
+/* never wider than its own column: a long processor name wraps instead of running over the next ring */
+.rings.vitals > * { min-width: 0; max-width: 100%; }
+/* as many columns as the card has room for, in every skin (:root twice to outrank the UniFi skin's fixed three) */
+.rings.vitals, :root:root .panel-grid > .panel.wide > .rings.vitals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 18px 28px; }
 /* the host vitals card holds details beside its rings, so it keeps the full width in every skin */
 :root .panel-grid > .panel.wide:has(> .rings.vitals) { grid-column: 1 / -1 !important; }
-.rings.vitals.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (max-width: 1180px) { .rings.vitals.three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .rings.vitals.three { grid-template-columns: minmax(0, 1fr); } }
 /* the details beside a ring read as one block: the page font throughout, numbers still evenly spaced */
 .ring-aside, .ring-aside .num, .ring-aside .mem-legend, .ring-aside-legend { font-family: inherit !important; font-variant-numeric: tabular-nums; letter-spacing: normal; }
 .ring-aside .num, .ring-aside-legend { font-size: 13.5px; }

@@ -743,7 +743,7 @@ function PbsHostBody({ d, api, server, shell }) {
                     kernel means it is a container sharing its host's kernel, processor and, without a
                     limit, all of the host's memory (the TrueNAS container, for one). */}
                 {(() => { const kr = String((s['current-kernel'] && s['current-kernel'].release) || s.kversion || ''); s.sharedOn = kr && !/pve/i.test(kr) ? (/truenas/i.test(kr) ? 'TrueNAS' : 'its host') : null; return null; })()}
-                <div className="rings vitals three" style={{ padding: 0 }}>
+                <div className="rings vitals" style={{ padding: 0 }}>
                   <Ring label="Processor" value={(s.cpu || 0) * 100} size={118} aside={(
                     <>
                       <b className="vital-title" title={s.cpuinfo && s.cpuinfo.model}>{cpuName(s.cpuinfo && s.cpuinfo.model)}</b>

@@ -1821,7 +1821,7 @@ export function Node() {
           <>
             <div className="panel-grid">
               <div className="panel wide">
-                <div className="rings vitals three" style={{ padding: 0 }}>
+                <div className="rings vitals" style={{ padding: 0 }}>
                   <Ring label="Processor" value={(s.cpu || 0) * 100} size={118} aside={(
                     <>
                       <b className="vital-title" title={s.cpuinfo && s.cpuinfo.model}>{cpuName(s.cpuinfo && s.cpuinfo.model)}</b>
