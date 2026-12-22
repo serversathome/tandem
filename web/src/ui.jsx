@@ -1,3 +1,4 @@
+import { NOTE_TAGS, hasHtml, noteLink, splitNote } from './notes.js';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -379,7 +380,51 @@ function mdInline(text, keyBase) {
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
-export function Md({ text }) {
+// HTML in a note: the browser's parser reads it into a separate, inert document, and only
+// the tags listed here are rebuilt, without their styles or handlers. Pictures from other
+// sites are never loaded (the page's security policy is "self only"): their description
+// stands in, and a linked picture (a badge) becomes a link that says what it is.
+const NOTE_KEEP = new Set(NOTE_TAGS.filter((t) => !['font', 'center', 'img', 'a', 'br', 'hr'].includes(t)));
+const NOTE_NO_TEXT = new Set(['table', 'thead', 'tbody', 'tr', 'ul', 'ol']);
+function noteNode(n, key, ctx) {
+  if (n.nodeType === 3) {
+    if (!n.nodeValue.trim()) return NOTE_NO_TEXT.has(ctx.parent) ? null : ' ';
+    return ctx.link || ctx.code ? n.nodeValue : <React.Fragment key={key}>{mdInline(n.nodeValue, key)}</React.Fragment>;
+  }
+  if (n.nodeType !== 1) return null;
+  const tag = n.localName;
+  if (tag === 'md-part') return <Md key={key} text={ctx.md[Number(n.getAttribute('n'))]} plain />;
+  const inside = (more) => [...n.childNodes].map((c, i) => noteNode(c, `${key}-${i}`, { ...ctx, ...more, parent: tag }));
+  if (tag === 'br') return <br key={key} />;
+  if (tag === 'hr') return <hr key={key} />;
+  if (tag === 'img') {
+    const src = n.getAttribute('src') || '';
+    const alt = (n.getAttribute('alt') || '').trim();
+    if (/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(src)) return <img key={key} src={src} alt={alt} style={{ maxWidth: '100%' }} />;
+    return alt || (ctx.link ? ctx.link.replace(/^(https?:\/\/|mailto:)/i, '').replace(/\/$/, '') : null);
+  }
+  if (tag === 'a') {
+    const href = noteLink(n.getAttribute('href'));
+    if (!href || ctx.link) return <React.Fragment key={key}>{inside()}</React.Fragment>;
+    const badge = n.querySelector('img') && !n.textContent.trim();
+    return <a key={key} href={href} className={badge ? 'md-badge' : undefined} target="_blank" rel="noreferrer noopener">{inside({ link: href })}</a>;
+  }
+  if (tag === 'font') return <React.Fragment key={key}>{inside()}</React.Fragment>;
+  const centered = tag === 'center' || /^center$/i.test(n.getAttribute('align') || '') || (n.style && n.style.textAlign === 'center');
+  if (tag === 'center') return <div key={key} className="md-center">{inside()}</div>;
+  if (!NOTE_KEEP.has(tag)) return null;
+  if (!n.childNodes.length) return ['td', 'th'].includes(tag) ? React.createElement(tag, { key }) : null; // icon-font placeholders and the like
+  const h = /^h([1-6])$/.exec(tag);
+  const cls = [h && 'md-h', centered && 'md-center', tag === 'span' && n.style && n.style.margin && 'md-gap'].filter(Boolean).join(' ');
+  return React.createElement(h ? `h${Math.min(6, Number(h[1]) + 2)}` : tag, { key, className: cls || undefined }, inside({ code: ctx.code || tag === 'pre' || tag === 'code' }));
+}
+function NoteHtml({ text }) {
+  const { html, md } = splitNote(text);
+  const body = new DOMParser().parseFromString(`<!doctype html><body>${html}`, 'text/html').body;
+  return <div className="md md-html">{[...body.childNodes].map((c, i) => noteNode(c, `n${i}`, { md, parent: 'body' }))}</div>;
+}
+export function Md({ text, plain }) {
+  if (!plain && hasHtml(text)) return <NoteHtml text={text} />;
   const lines = String(text || '').replace(/\r/g, '').split('\n');
   const blocks = [];
   let i = 0;

@@ -1332,6 +1332,14 @@ button.bay:hover { border-color: var(--accent); transform: translateY(-1px); }
 .md code { font-family: var(--mono); font-size: 0.9em; padding: 1px 5px; border-radius: 4px; background: var(--meter-track); }
 .md a { color: var(--warm); }
 .md hr { border: 0; border-top: 1px solid var(--rule); margin: 10px 0; }
+/* notes written in HTML (the community scripts' are) */
+.md-center { text-align: center; }
+.md-html h4.md-h { font-size: 17px; }
+.md-html .md-gap { margin: 0 10px; }
+.md-html table { border-collapse: collapse; margin: 0 0 8px; }
+.md-html :is(th, td) { padding: 4px 10px; border: 1px solid var(--rule); text-align: left; }
+.md a.md-badge { display: inline-block; padding: 3px 12px; margin: 2px 0; border: 1px solid var(--rule); border-radius: 999px; font-size: 13px; font-weight: 600; text-decoration: none; }
+.md a.md-badge:hover, .md a.md-badge:focus-visible { border-color: currentColor; }
 .field textarea { width: 100%; padding: 9px 13px; border-radius: var(--radius-sm); border: 1px solid var(--rule-strong); background: var(--field); color: var(--ink); }
 .share-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .tag.proto { letter-spacing: 0.04em; }
