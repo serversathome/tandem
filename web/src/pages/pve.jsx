@@ -13,6 +13,7 @@ import { ago, bytes, cpuClock, cpuName, duration, loadWords, pct, when } from '.
 import { Btn, Facts, Loading, Md, Meter, MoreBtn, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
 
 import { AreaChart, Ring, SERIES, StackBar, MemoryRing } from '../charts.jsx';
+import { CpuTemp, useCpuTemp } from '../cputemp.jsx';
 import Term from '../Term.jsx';
 import VmWizard from './VmWizard.jsx';
 import Vnc from '../Vnc.jsx';
@@ -1726,6 +1727,7 @@ export function Node() {
     return withShellReports(rows, pveId, !!local);
   }, [node], 300000);
   const pveShell = !!((status.servers || []).find((x) => x.id === pveId) || {}).shell && nodes.length < 2;
+  const cpuT = useCpuTemp(pveId, pveShell || !!status.demo);
   const upd = useLive(() => (node ? pve.get(`/nodes/${node}/apt/update`) : Promise.resolve([])), [node], 0);
   const svc = useLive(() => (node ? pve.get(`/nodes/${node}/services`) : Promise.resolve([])), [node], 20000);
   const s = st.data;
@@ -1827,6 +1829,7 @@ export function Node() {
                       <b className="vital-title" title={s.cpuinfo && s.cpuinfo.model}>{cpuName(s.cpuinfo && s.cpuinfo.model)}</b>
                       {s.cpuinfo && <span>{s.cpuinfo.cores ? `${(s.cpuinfo.cores || 0) * (s.cpuinfo.sockets || 1)} cores, ` : ''}{s.cpuinfo.cpus} threads{cpuClock(s.cpuinfo.model) ? ` · ${cpuClock(s.cpuinfo.model)}` : s.cpuinfo.mhz ? ` · ${(Number(s.cpuinfo.mhz) / 1000).toFixed(2)} GHz` : ''}</span>}
                       {(() => { const lw = loadWords(s.loadavg, s.cpuinfo && s.cpuinfo.cpus); return lw && <span title={lw.title}>{lw.text}</span>; })()}
+                      <CpuTemp temp={cpuT} />
                       {s.uptime != null && <span className="muted">Up {duration(s.uptime)}</span>}
                     </>
                   )} />

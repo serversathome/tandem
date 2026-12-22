@@ -8,6 +8,7 @@ import { ago, alertText, bytes, cloudFolders, cpuClock, cpuName, duration, loadW
 import { Btn, Facts, Loading, Md, Meter, MoreBtn, Page, Search, Section, Status, Switch, Table, copyText, useUI } from '../ui.jsx';
 
 import { AreaChart, DriveBays, Ring, SERIES, StackBar, memLegend, memParts, MemoryRing } from '../charts.jsx';
+import { CpuTemp, useCpuTemp } from '../cputemp.jsx';
 import Term from '../Term.jsx';
 import { KindBadge } from './pve.jsx';
 import { ataRows, nvmeRows, smartIssues, statRows } from '../smart.js';
@@ -2258,6 +2259,7 @@ export function System() {
   };
 
   const status = useContext(StatusCtx);
+  const cpuT = useCpuTemp(status.curTn && status.curTn.id, true, 30000);
   const prof = useLive(async () => {
     const [choices, cfg] = await Promise.all([tn('update.profile_choices'), tn('update.config')]);
     return { choices, cfg };
@@ -2348,6 +2350,7 @@ export function System() {
                 <b className="vital-title" title={i.model}>{cpuName(i.model)}</b>
                 <span>{i.physical_cores ? `${i.physical_cores} cores, ` : ''}{i.cores} threads{cpuClock(i.model) ? ` · ${cpuClock(i.model)}` : ''}</span>
                 {(() => { const lw = loadWords(i.loadavg, i.cores); return lw && <span title={lw.title}>{lw.text}</span>; })()}
+                <CpuTemp temp={cpuT} />
                 {i.uptime_seconds != null && <span className="muted">Up {duration(i.uptime_seconds)}</span>}
               </>
             ) : <span className="muted">…</span>} />
@@ -2358,6 +2361,7 @@ export function System() {
         <div className="panel"><AreaChart title="Network, live" times={ht} format={rate} series={[{ name: 'In', color: 'var(--m-net-in)', values: h.map((x) => x.rx) }, { name: 'Out', color: 'var(--m-net-out)', values: h.map((x) => x.tx) }]} /></div>
         <div className="panel"><AreaChart title="Disk activity, live" times={ht} format={rate} series={[{ name: 'Read', color: 'var(--m-io-r)', values: h.map((x) => x.dr) }, { name: 'Write', color: 'var(--m-io-w)', values: h.map((x) => x.dw) }]} /></div>
         <div className="panel"><AreaChart title="Memory, live" times={ht} max={lastH.memTotal || undefined} format={bytes} series={[{ name: 'In use', color: 'var(--m-mem)', values: h.map((x) => (x.mem == null ? null : Math.max(0, x.mem - (x.arc || 0)))) }, { name: 'ZFS cache', color: 'var(--m-cache)', values: h.map((x) => x.arc) }]} /></div>
+        {cpuT && cpuT.times && cpuT.times.length > 1 && <div className="panel"><AreaChart title="Processor temperature, last hour" times={cpuT.times} max={Math.max(100, ...cpuT.values)} format={(v) => `${v.toFixed(0)} °C`} series={[{ name: 'Hottest core', color: 'var(--m-cpu)', values: cpuT.values }]} /></div>}
       </div>
       <Loading state={info}>
         {i && (

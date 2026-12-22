@@ -9,6 +9,7 @@ import { HostCron } from './tn2.jsx';
 import { ago, bytes, cpuClock, cpuName, duration, loadWords, when } from '../format.js';
 import { Btn, Facts, HelpDot, Loading, Meter, MoreBtn, Page, Search, Section, Status, Switch, Table, useUI } from '../ui.jsx';
 import { AreaChart, Ring, MemoryRing } from '../charts.jsx';
+import { CpuTemp, useCpuTemp } from '../cputemp.jsx';
 
 // Proxmox Backup Server: what Proxmox VE never tells you about your backups. Whether they
 // have been checked and still read back, whether old ones are being cleaned up, how much
@@ -710,6 +711,7 @@ function PbsHostBody({ d, api, server, shell }) {
   // the ZFS cache size: not in the backup server's API, read over shell access when there is one
   const arcSt = useLive(() => (shell ? hostCronAction(server.id, 'arc').catch(() => null) : Promise.resolve(null)), [server.id, shell], 30000);
   const arc = arcSt.data && arcSt.data.size;
+  const cpuT = useCpuTemp(server.id, !!shell);
   const s = st.data;
   const rr = hist.data || [];
   const rt = rr.map((x) => x.time * 1000);
@@ -749,6 +751,7 @@ function PbsHostBody({ d, api, server, shell }) {
                       <b className="vital-title" title={s.cpuinfo && s.cpuinfo.model}>{cpuName(s.cpuinfo && s.cpuinfo.model)}</b>
                       {s.cpuinfo && <span>{s.cpuinfo.cores ? `${(s.cpuinfo.cores || 0) * (s.cpuinfo.sockets || 1)} cores, ` : ''}{s.cpuinfo.cpus} threads{cpuClock(s.cpuinfo.model) ? ` · ${cpuClock(s.cpuinfo.model)}` : s.cpuinfo.mhz ? ` · ${(Number(s.cpuinfo.mhz) / 1000).toFixed(2)} GHz` : ''}</span>}
                       {(() => { const lw = loadWords(s.loadavg, s.cpuinfo && s.cpuinfo.cpus); return lw && <span title={lw.title}>{lw.text}</span>; })()}
+                      {!s.sharedOn && <CpuTemp temp={cpuT} />}
                       {s.uptime != null && <span className="muted">Up {duration(s.uptime)}</span>}
                       {s.sharedOn && <span className="muted">Runs in a container on {s.sharedOn}: these are {s.sharedOn === 'TrueNAS' ? 'TrueNAS' : 'the host'}&apos;s processor, load and uptime.</span>}
                     </>

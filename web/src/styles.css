@@ -2027,6 +2027,9 @@ table.t td .sub.disk-why { display: block; max-width: 260px; margin-top: 3px; fo
 .ring-aside { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 13.5px; color: var(--ink-2); }
 .ring-aside .vital-title { color: var(--ink); font-size: 15px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
 .ring-wide > .ring { flex: none; }
+.cpu-temp b { font-weight: 650; }
+.cpu-temp.t-warn { color: var(--warn); }
+.cpu-temp.t-bad { color: var(--bad); }
 .ring-aside-legend { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; font-size: 12.5px; }
 .rings.vitals { display: grid; gap: 18px 28px; justify-items: start; align-items: center; padding: 6px 8px !important; }
 /* never wider than its own column: a long processor name wraps instead of running over the next ring */

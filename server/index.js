@@ -20,11 +20,12 @@ import { makeLeftovers } from './leftovers.js';
 import { makeHostCron } from './hostcron.js';
 import { sshExec } from './ssh.js';
 import { makeHostSmart } from './hostsmart.js';
+import { makeCpuTemp } from './cputemp.js';
 import { scrub } from './scrub.js';
 import { makeAuth } from './auth.js';
 import { makeMcp } from './mcp.js';
 
-const VERSION = '0.46.4';
+const VERSION = '0.47.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -63,6 +64,7 @@ const ro = (req) => config.readOnly || !!(req && req.user && req.user.role === '
 const leftovers = makeLeftovers({ servers, dataDir: config.dataDir, demo: config.demo, notify });
 const hostCron = makeHostCron({ servers, demo: config.demo });
 const hostSmart = makeHostSmart({ servers, demo: config.demo });
+const cpuTemp = makeCpuTemp({ servers, demo: config.demo });
 
 // TrueNAS methods that only read. Used when READ_ONLY=true.
 const TN_READ = /(^tandem\.(?!smarttest))|(\.(query|config|get_instance|list|info|status|temperatures|get_jobs|available_versions|listdir|stat|getacl|attachments)$)|(_choices$)/;
@@ -428,6 +430,12 @@ async function handleHostCron(req, res) {
   }
   const what = String(body.action || 'list');
   const sid = String(body.server || '');
+  // the processor temperature: the one reading here that TrueNAS has too (read-only)
+  if (what === 'temp') {
+    const kind = ['pve', 'pbs', 'tn'].find((k) => sid && servers.pick(k, sid));
+    if (!kind) return send(res, 404, { error: 'That server is not in Tandem.' });
+    return send(res, 200, { data: await cpuTemp(sid, kind) });
+  }
   const hit = servers.pick('pve', sid) || servers.pick('pbs', sid);
   if (!hit) return send(res, 404, { error: 'That server is not in Tandem.' });
   try {
