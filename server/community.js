@@ -9,6 +9,7 @@ import https from 'node:https';
 const REPO = 'community-scripts/ProxmoxVE';
 const RAW = `https://raw.githubusercontent.com/${REPO}/main/`;
 const TTL = 24 * 3600 * 1000;
+const RETRY = 3600 * 1000; // sooner when the extra detail could not be read
 
 function get(url, headers = {}, redirects = 3) {
   return new Promise((resolve, reject) => {
@@ -49,54 +50,70 @@ function parseHeader(path, text) {
   };
 }
 
-// Extra detail from the project's own public database and home page: descriptions,
-// categories, when each script was added and last changed, and which are installed most.
-// All of it is optional: if any of this fails the catalog still works without it.
-const DB = 'https://db.community-scripts.org/api/collections/';
-const SITE = 'https://community-scripts.org/';
-async function loadExtras() {
-  const bySlug = new Map();
-  const cats = new Map();
-  try {
-    const c = JSON.parse(await get(`${DB}script_categories/records?perPage=200&fields=id,name`));
-    for (const x of c.items || []) cats.set(x.id, x.name);
-  } catch {}
-  const fields = 'slug,description,logo,script_created,script_updated,categories,port,documentation,updateable,is_deleted,is_disabled,is_dev';
-  for (let page = 1; page <= 6; page++) {
-    const r = JSON.parse(await get(`${DB}script_scripts/records?perPage=500&page=${page}&fields=${fields}`));
-    for (const x of r.items || []) {
-      if (x.is_deleted) continue;
-      const logo = /selfhst\/icons[^/]*\/(?:webp|png|svg)\/([a-z0-9-]+)\.(?:webp|png|svg)$/i.exec(String(x.logo || ''));
-      bySlug.set(x.slug, {
-        description: String(x.description || '').replace(/\s+/g, ' ').trim().slice(0, 400),
-        categories: (x.categories || []).map((id) => cats.get(id)).filter(Boolean),
-        added: Date.parse(String(x.script_created || '').replace(' ', 'T')) || null,
-        updated: Date.parse(String(x.script_updated || '').replace(' ', 'T')) || null,
-        icon: logo ? logo[1].toLowerCase() : null,
-        port: x.port || null,
-        docs: /^https:\/\//.test(String(x.documentation || '')) ? x.documentation : null,
-        dev: !!x.is_dev,
-        disabled: !!x.is_disabled,
-      });
-    }
-    if (page >= (r.totalPages || 1)) break;
+// Extra detail from the project's public scripts page: descriptions, categories, when each
+// script was added and last changed, and how often each was installed in the last 30 days.
+// The page carries it all as data for its own script list, so one request a day is enough.
+// All of it is optional: if this fails the catalog still works without it.
+const SCRIPTS_PAGE = 'https://community-scripts.org/scripts';
+
+// The JSON object that starts at position i of a text.
+function jsonAt(text, i) {
+  let depth = 0;
+  let quoted = false;
+  for (let k = i; k < text.length; k++) {
+    const c = text[k];
+    if (quoted) {
+      if (c === '\\') k++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === '{' || c === '[') depth++;
+    else if ((c === '}' || c === ']') && --depth === 0) return JSON.parse(text.slice(i, k + 1));
   }
-  // "Most installed last 30 days" is only on the home page, so read it from there.
-  const popular = [];
-  try {
-    const html = await get(SITE, { 'User-Agent': 'Mozilla/5.0 (Tandem-script-catalog)' });
-    const i = html.indexOf('Most installed last 30 days');
-    const seg = i < 0 ? '' : html.slice(i, html.indexOf('</section>', i));
-    const slugs = [...new Set([...seg.matchAll(/href="\/scripts\/([a-z0-9-]+)\?from=home"/g)].map((m) => m[1]))];
-    const counts = [...seg.matchAll(/>([0-9][0-9,]{2,})</g)].map((m) => Number(m[1].replace(/,/g, '')));
-    slugs.slice(0, 20).forEach((slug, k) => popular.push({ slug, installs: counts.length === slugs.length ? counts[k] : null }));
-  } catch {}
-  return { bySlug, popular };
+  throw new Error('incomplete data');
+}
+
+const day = (v) => Date.parse(String(v || '').replace(' ', 'T')) || null;
+export function parseScriptsPage(html) {
+  let text = '';
+  for (const m of String(html).matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)) text += JSON.parse(m[1]);
+  const at = text.indexOf('"initData":{');
+  if (at < 0) throw new Error('community-scripts.org changed its scripts page');
+  const d = jsonAt(text, at + 11);
+  const cats = new Map([...(d.categories || [])].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)).map((c) => [c.id, String(c.name)]));
+  const installs = new Map((d.popularStats || []).map((x) => [x.slug, Number(x.installCount30d) || 0]));
+  const bySlug = new Map();
+  for (const x of d.scripts || []) {
+    if (x.is_deleted || !x.slug) continue;
+    const logo = /selfhst\/icons[^/]*\/(?:webp|png|svg)\/([a-z0-9-]+)\.(?:webp|png|svg)$/i.exec(String(x.logo || ''));
+    bySlug.set(x.slug, {
+      description: String(x.description || '').replace(/\s+/g, ' ').trim().slice(0, 400),
+      categories: (x.categories || []).map((id) => cats.get(id)).filter(Boolean),
+      added: day(x.script_created),
+      updated: day(x.script_updated),
+      icon: logo ? logo[1].toLowerCase() : null,
+      dev: !!x.is_dev,
+      disabled: !!x.is_disabled,
+    });
+  }
+  if (!bySlug.size) throw new Error('community-scripts.org listed no scripts');
+  return { bySlug, installs, categories: [...cats.values()] };
+}
+
+// Adds that detail to the scripts, and ranks them by installs.
+export function addExtras(items, { bySlug, installs }) {
+  for (const it of items) {
+    const x = bySlug.get(it.slug) || bySlug.get(it.slug.replace(/-vm$/, ''));
+    if (x) Object.assign(it, x);
+    // exact match only: docker-vm is not the docker everyone installs
+    if (installs.has(it.slug)) it.installs = installs.get(it.slug);
+  }
+  items.filter((it) => it.installs).sort((a, b) => b.installs - a.installs).forEach((it, k) => { it.rank = k + 1; });
 }
 
 export function makeCommunity({ enabled }) {
   const state = { items: [], loading: false, done: 0, total: 0, fetchedAt: null, error: null };
   const paths = new Set();
+  let extras = null; // the last good answer from the scripts page
 
   async function refresh() {
     if (state.loading) return;
@@ -124,18 +141,12 @@ export function makeCommunity({ enabled }) {
       await Promise.all(Array.from({ length: 12 }, worker));
       items.sort((a, b) => a.name.localeCompare(b.name));
       try {
-        const extra = await loadExtras();
-        const rank = new Map(extra.popular.map((p, k) => [p.slug, { rank: k + 1, installs: p.installs }]));
-        for (const it of items) {
-          const x = extra.bySlug.get(it.slug) || extra.bySlug.get(it.slug.replace(/-vm$/, ''));
-          if (x) Object.assign(it, x);
-          const r = rank.get(it.slug); // exact match only: docker-vm is not the docker everyone installs
-          if (r) Object.assign(it, r);
-        }
-        state.extras = extra.bySlug.size > 0;
-      } catch {
-        state.extras = false;
+        extras = parseScriptsPage(await get(SCRIPTS_PAGE, { 'User-Agent': 'Mozilla/5.0 (Tandem-script-catalog)' }));
+        state.extrasError = null;
+      } catch (e) {
+        state.extrasError = e.message; // the details read last time, if any, are still used
       }
+      if (extras) addExtras(items, extras);
       state.items = items;
       paths.clear();
       for (const it of items) paths.add(it.path);
@@ -154,8 +165,8 @@ export function makeCommunity({ enabled }) {
     ops: {
       list: async () => {
         if (!enabled) return { disabled: true, items: [] };
-        if (!state.loading && (!state.fetchedAt || Date.now() - state.fetchedAt > TTL)) refresh();
-        return { items: state.items, loading: state.loading, done: state.done, total: state.total, fetchedAt: state.fetchedAt, error: state.error, repo: REPO, extras: !!state.extras };
+        if (!state.loading && (!state.fetchedAt || Date.now() - state.fetchedAt > (state.extrasError ? RETRY : TTL))) refresh();
+        return { items: state.items, loading: state.loading, done: state.done, total: state.total, fetchedAt: state.fetchedAt, error: state.error, repo: REPO, extras: !!extras, extrasError: state.extrasError || null, categories: extras ? extras.categories : [] };
       },
       refresh: async () => {
         if (enabled) {
@@ -190,9 +201,10 @@ export function makeDemoCommunity() {
     mk('vm', 'opnsense-vm', 'OPNsense', ['firewall', 'network'], null, null, null, null, null, 'https://opnsense.org/'),
   ];
   const paths = new Set(items.map((i) => i.path));
+  const demoCats = [...new Set(items.map((it) => (it.tags[0] ? it.tags[0][0].toUpperCase() + it.tags[0].slice(1) : 'Other')))].filter((c) => c !== 'Other').sort();
   return {
     has: (p) => paths.has(p),
     command: (p) => `bash -c "$(curl -fsSL ${RAW}${p})"`,
-    ops: { list: async () => ({ extras: true, items: items.map((it, k) => ({ ...it, description: `${it.name}, ready to run in its own ${it.kind === 'vm' ? 'virtual machine' : 'container'}. Sample description for the demo.`, categories: [it.tags[0] ? it.tags[0][0].toUpperCase() + it.tags[0].slice(1) : 'Other'], added: Date.now() - (k * 37 + 3) * 86400000, updated: Date.now() - ((k * 11) % 40) * 86400000, ...(k % 4 === 1 ? { rank: (k + 3) / 4, installs: 5200 - k * 190 } : {}) })), loading: false, done: items.length, total: items.length, fetchedAt: Date.now(), error: null, repo: REPO, demo: true }), refresh: async () => ({ started: true }) },
+    ops: { list: async () => ({ extras: true, items: items.map((it, k) => ({ ...it, description: `${it.name}, ready to run in its own ${it.kind === 'vm' ? 'virtual machine' : 'container'}. Sample description for the demo.`, categories: [it.tags[0] ? it.tags[0][0].toUpperCase() + it.tags[0].slice(1) : 'Other'], added: Date.now() - (k * 37 + 3) * 86400000, updated: Date.now() - ((k * 11) % 40) * 86400000, rank: ((k * 7) % items.length) + 1, installs: 5200 - ((k * 7) % items.length) * 320 })), categories: demoCats, extrasError: null, loading: false, done: items.length, total: items.length, fetchedAt: Date.now(), error: null, repo: REPO, demo: true }), refresh: async () => ({ started: true }) },
   };
 }

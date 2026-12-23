@@ -49,11 +49,18 @@ export function Scripts() {
     popular: (a, b) => (a.rank || 9999) - (b.rank || 9999) || a.name.localeCompare(b.name),
     added: (a, b) => (b.added || 0) - (a.added || 0) || a.name.localeCompare(b.name),
     updated: (a, b) => (b.updated || 0) - (a.updated || 0) || a.name.localeCompare(b.name),
+    // scripts nobody has counted yet come last, not first
+    least: (a, b) => (a.installs || 1e9) - (b.installs || 1e9) || a.name.localeCompare(b.name),
   };
   const rows = all
     .filter((it) => (kind === 'all' || it.kind === kind) && (!tag || topicsOf(it).includes(tag)) && (!q || `${it.name} ${it.slug} ${it.tags.join(' ')} ${(it.categories || []).join(' ')} ${it.description || ''}`.toLowerCase().includes(q.toLowerCase())))
     .sort(sorters[order] || sorters.az);
   const browsing = !q && !tag && kind === 'all' && order === 'az';
+  // By category: a script that belongs to two is listed under both.
+  const groups = order !== 'category' ? null : [...(d.categories || []), 'Other'].map((name) => ({
+    name,
+    rows: rows.filter((it) => (name === 'Other' ? !(it.categories || []).length : (it.categories || []).includes(name))),
+  })).filter((g) => g.rows.length && (!tag || g.name === tag));
   const popular = all.filter((it) => it.rank).sort((a, b) => a.rank - b.rank).slice(0, 10);
   const fresh = all.filter((it) => it.added).sort((a, b) => b.added - a.added).slice(0, 8);
   const dateWord = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -160,7 +167,7 @@ export function Scripts() {
       <div className="script-meta">{size(it) || 'The installer picks the size'}{osOf(it) ? ` · ${osOf(it)}` : ''}</div>
       {(it.rank || isNew(it) || it.updated || it.dev) && (
         <div className="script-flags">
-          {it.rank ? <span className="tag hot" title="Rank by installs in the last 30 days, from community-scripts.org">#{it.rank}{it.installs ? ` · ${it.installs.toLocaleString()} installs` : ''}</span> : null}
+          {it.rank && it.rank <= 20 ? <span className="tag hot" title="Rank by installs in the last 30 days, from community-scripts.org">#{it.rank}{it.installs ? ` · ${it.installs.toLocaleString()} installs` : ''}</span> : it.installs ? <span className="tag" title="Installs in the last 30 days, from community-scripts.org">{it.installs.toLocaleString()} install{it.installs === 1 ? '' : 's'}</span> : null}
           {isNew(it) ? <span className="tag new">New</span> : null}
           {it.dev ? <span className="tag">In development</span> : null}
           {it.updated ? <span className="muted small">Script updated {dateWord(it.updated)}</span> : null}
@@ -199,13 +206,14 @@ export function Scripts() {
             </div>
             {d.extras && (
               <div className="seg" role="group" aria-label="Order">
-                {[['az', 'A to Z'], ['popular', 'Most installed'], ['added', 'Newest'], ['updated', 'Recently updated']].map(([id, label]) => (
+                {[['category', 'By category'], ['popular', 'Popular'], ['added', 'Newest'], ['updated', 'Updated'], ['least', 'Least installed'], ['az', 'Name']].map(([id, label]) => (
                   <button key={id} type="button" aria-pressed={order === id} onClick={() => setOrder(id)}>{label}</button>
                 ))}
               </div>
             )}
             <Search value={q} onChange={setQ} placeholder="Search apps" />
           </div>
+          {!d.loading && !d.extras && d.extrasError && <p className="muted small">Sorting by category, installs and date is missing for now: Tandem could not read those details from community-scripts.org ({d.extrasError}). It tries again within the hour.</p>}
           {topTags.length > 0 && (
             <div className="tag-row">
               <button type="button" className={`chip ${tag === '' ? 'on' : ''}`} onClick={() => setTag('')}>All topics</button>
@@ -232,7 +240,12 @@ export function Scripts() {
                   </>
                 )}
                 {browsing && d.extras && <div className="script-sec"><b>All {all.length} scripts</b></div>}
-                <div className="script-grid">{rows.map((it) => card(it))}</div>
+                {groups ? groups.map((g) => (
+                  <React.Fragment key={g.name}>
+                    <div className="script-sec"><b>{g.name}</b><span className="muted small">{g.rows.length}</span></div>
+                    <div className="script-grid">{g.rows.map((it) => card(it))}</div>
+                  </React.Fragment>
+                )) : <div className="script-grid">{rows.map((it) => card(it))}</div>}
               </>
             )}
           </Loading>
