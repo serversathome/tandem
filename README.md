@@ -29,6 +29,7 @@ Tested against Proxmox VE 9, TrueNAS 25.10 and 27, and Proxmox Backup Server 4.
 - **Disk health in plain words** on every server: a verdict per drive, the attributes that predict failure, self-tests on demand.
 - **The Proxmox community script library** built in: browse it by category, installs, age or name, and deploy in a terminal inside Tandem.
 - **Processor temperature** on the Host & updates page of every server that runs on its own hardware, with the last hour as a graph on TrueNAS. Proxmox VE and Backup Server need shell access for it, because their API does not report it.
+- **Swap** for every Proxmox host, container and virtual machine, as bars and gauges that show how close each is to running out. Containers are measured against their own allowance. A virtual machine is measured against the host's swap: Proxmox cannot see swap used inside it, only how much of its memory the host has moved out, and reading that needs shell access.
 - **Honest numbers**: memory split into in use, ZFS cache and free wherever ZFS runs, and load shown as "Light: 1.0 of 12 threads busy".
 - **Built for AI agents too.** Claude Code, Codex or any MCP client can read every server and, only if you allow it per token, start and stop machines, take snapshots, run backups, restart containers or install updates. Nothing can be deleted through it.
 - **Notifications through Apprise** (ntfy, Gotify, Discord, Telegram, email and 100+ more) for the problems and updates you pick, with no browser open.
@@ -148,7 +149,7 @@ and Tandem tells you in the page when a new one is out.
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main` |
-| `0.48.1` | Exactly that release. Never changes |
+| `0.49.0` | Exactly that release. Never changes |
 | `0.39` | The newest `0.39.x` release |
 
 ## Screenshots

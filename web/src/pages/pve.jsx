@@ -14,6 +14,7 @@ import { Btn, Facts, Loading, Md, Meter, MoreBtn, Page, Search, Section, Status,
 
 import { AreaChart, Ring, SERIES, StackBar, MemoryRing } from '../charts.jsx';
 import { CpuTemp, useCpuTemp } from '../cputemp.jsx';
+import { SwapCell, SwapUnder, swapOfGuest, swapSort, useGuestSwap } from '../swap.jsx';
 import Term from '../Term.jsx';
 import VmWizard from './VmWizard.jsx';
 import Vnc from '../Vnc.jsx';
@@ -212,6 +213,7 @@ export function Guests() {
   const [filter, setFilter] = useState(() => { const f = sessionStorage.getItem('tandem-guest-filter'); sessionStorage.removeItem('tandem-guest-filter'); return ['running', 'stopped'].includes(f) ? f : 'all'; });
   const [kind, setKind] = useState('all');
   const st = useLive(() => pve.get('/cluster/resources', { type: 'vm' }), [], 6000);
+  const swaps = useGuestSwap(pve, status.curPve);
   const all = (st.data || []).filter((g) => !g.template).sort((a, b) => a.vmid - b.vmid);
   const rows = all.filter(
     (g) =>
@@ -283,7 +285,8 @@ export function Guests() {
             { key: 'name', head: 'Name', cls: 'name', sort: (g) => g.name, cell: (g) => (<>{g.name || '(unnamed)'}<span className="sub">ID {g.vmid}{g.node ? ` · on ${g.node}` : ''}</span></>) },
             { key: 'status', head: 'Status', sort: (g) => guestWord(g), cell: (g) => <Status tone={guestTone(g)}>{guestWord(g)}</Status> },
             { key: 'cpu', head: 'Processor', width: 140, sort: (g) => (g.status === 'running' ? g.cpu || 0 : null), cell: (g) => (g.status === 'running' ? <Meter compact metric="cpu" value={(g.cpu || 0) * 100} text={`${((g.cpu || 0) * 100).toFixed(0)}% of ${g.maxcpu}`} /> : <span className="muted">-</span>) },
-            { key: 'mem', head: 'Memory', width: 140, sort: (g) => (g.status === 'running' ? g.mem || 0 : null), cell: (g) => (g.status === 'running' ? <Meter compact metric="mem" value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} /> : <span className="muted num">{bytes(g.maxmem)}</span>) },
+            { key: 'mem', head: 'Memory', width: 140, sort: (g) => (g.status === 'running' ? g.mem || 0 : null), cell: (g) => (g.status === 'running' ? <><Meter compact metric="mem" value={pct(g.mem, g.maxmem)} text={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} /><SwapUnder below={1220} g={g} swap={swaps[g.vmid]} /></> : <span className="muted num">{bytes(g.maxmem)}</span>) },
+            { key: 'swap', head: 'Swap', width: 130, cls: 'hide-below-1220', hideBelow: 1220, sort: (g) => swapSort(g, swaps[g.vmid]), cell: (g) => <SwapCell g={g} swap={swaps[g.vmid]} /> },
             { key: 'disk', head: 'Disk', width: 140, cls: 'hide-below-1220', hideBelow: 1220, sort: (g) => (g.type === 'lxc' && g.status === 'running' && g.maxdisk ? g.disk / g.maxdisk : null), cell: (g) => (g.type === 'lxc' && g.status === 'running' && g.maxdisk ? <Meter compact metric="disk" value={pct(g.disk, g.maxdisk)} text={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} /> : g.maxdisk ? <span className="muted num" title={g.type === 'qemu' ? 'Proxmox knows how big a virtual machine\'s disk is, but not how full it is inside.' : 'Its size. How full it is shows while it runs.'}>{bytes(g.maxdisk)}</span> : '-') },
             { key: 'up', head: 'Running for', cls: 'num hide-below-1400', hideBelow: 1400, sort: (g) => (g.status === 'running' ? g.uptime || 0 : null), cell: (g) => (g.status === 'running' ? duration(g.uptime) : '-') },
             {
@@ -488,6 +491,7 @@ export function Guest({ node, kind, vmid }) {
 
 function GuestSummary({ g, cfg, base, reload }) {
   const { tn, pve, docker } = useApi();
+  const status = useContext(StatusCtx);
   const waitTask = (node, upid, ms) => waitTaskWith(pve, node, upid, ms);
   const ui = useUI();
   const running = g.status === 'running';
@@ -502,6 +506,8 @@ function GuestSummary({ g, cfg, base, reload }) {
     reload && reload();
   };
   // Addresses: containers report theirs directly; virtual machines only through the guest agent.
+  const swaps = useGuestSwap(pve, status.curPve, running);
+  const swap = swapOfGuest(g, swaps[g.vmid]);
   const ips = useLive(async () => {
     if (!running) return [];
     if (g.type === 'lxc') {
@@ -515,7 +521,7 @@ function GuestSummary({ g, cfg, base, reload }) {
   const facts = [
     ['Processor cores', cfg.cores || g.cpus],
     ['Memory', bytes(g.maxmem)],
-    g.type === 'lxc' ? ['Swap', cfg.swap != null ? `${cfg.swap} MB` : null] : null,
+    g.type === 'lxc' && !(swap && swap.max) ? ['Swap', cfg.swap == null ? null : Number(cfg.swap) ? `${cfg.swap} MB` : 'Off'] : null,
     ['Disk size', g.maxdisk ? bytes(g.maxdisk) : null],
     ['Starts with the host', Number(cfg.onboot) ? 'Yes' : 'No'],
     ['Runs', OS_WORDS[cfg.ostype] || cfg.ostype],
@@ -535,6 +541,7 @@ function GuestSummary({ g, cfg, base, reload }) {
           <div className="rings" style={{ padding: 0, gap: 14 }}>
             <Ring label="Processor" value={(g.cpu || 0) * 100} sub={`${g.cpus} cores`} size={112} />
             <Ring label="Memory" value={pct(g.mem, g.maxmem)} sub={`${bytes(g.mem)} / ${bytes(g.maxmem)}`} size={112} />
+            {swap && swap.max ? <Ring label={swap.vm ? 'Host swap' : 'Swap'} metric="mem" value={pct(swap.used, swap.max)} sub={swap.text} hint={swap.hint} size={112} /> : null}
             {g.type === 'lxc' && g.maxdisk ? <Ring label="Disk" value={pct(g.disk, g.maxdisk)} sub={`${bytes(g.disk)} / ${bytes(g.maxdisk)}`} size={112} /> : null}
           </div>
         )}
@@ -1821,7 +1828,7 @@ export function Node() {
       <Loading state={st}>
         {s && (
           <>
-            <div className="panel-grid">
+            <div className={`panel-grid ${s.swap && s.swap.total > 0 ? 'four' : ''}`}>
               <div className="panel wide">
                 <div className="rings vitals" style={{ padding: 0 }}>
                   <Ring label="Processor" value={(s.cpu || 0) * 100} size={118} aside={(
@@ -1833,7 +1840,14 @@ export function Node() {
                       {s.uptime != null && <span className="muted">Up {duration(s.uptime)}</span>}
                     </>
                   )} />
-                  <MemoryRing total={s.memory.total} available={s.memory.available != null ? s.memory.available : s.memory.total - s.memory.used} arc={(rr.filter((x) => x.arcsize != null).pop() || {}).arcsize} swap={s.swap} format={bytes} host="Proxmox" />
+                  <MemoryRing total={s.memory.total} available={s.memory.available != null ? s.memory.available : s.memory.total - s.memory.used} arc={(rr.filter((x) => x.arcsize != null).pop() || {}).arcsize} format={bytes} host="Proxmox" />
+                  {s.swap && s.swap.total > 0 && <Ring label="Swap" metric="mem" value={pct(s.swap.used, s.swap.total)} size={118} hint="Disk space the host uses as overflow memory. It counts what its containers and virtual machines have there too." aside={(
+                    <>
+                      <b className="vital-title">{bytes(s.swap.total)} swap</b>
+                      <span className="num">{bytes(s.swap.used)} used</span>
+                      <span className="num">{bytes(s.swap.total - s.swap.used)} free</span>
+                    </>
+                  )} />}
                   {s.rootfs && <Ring label="System disk" value={pct(s.rootfs.used, s.rootfs.total)} size={118} aside={(
                     <>
                       <b className="vital-title">{bytes(s.rootfs.total)} system disk</b>
@@ -1847,6 +1861,7 @@ export function Node() {
               <div className="panel"><AreaChart title="Memory, last hour" times={rt} max={s.memory.total} format={bytes} series={rr.some((x) => (x.arcsize || 0) > 64 * 1024 ** 2)
                 ? [{ name: 'In use', color: 'var(--m-mem)', values: rr.map((x) => (x.memused == null ? null : Math.max(0, x.memused - (x.arcsize || 0)))) }, { name: 'ZFS cache', color: 'var(--m-cache)', values: rr.map((x) => x.arcsize) }]
                 : [{ name: 'Memory', color: 'var(--m-mem)', values: rr.map((x) => x.memused) }]} /></div>
+              {rr.some((x) => x.swaptotal > 0) && <div className="panel"><AreaChart title="Swap, last hour" times={rt} max={Math.max(...rr.map((x) => x.swaptotal || 0))} format={bytes} series={[{ name: 'Swap', color: 'var(--m-mem)', values: rr.map((x) => x.swapused) }]} /></div>}
               <div className="panel"><AreaChart title="Network, last hour" times={rt} format={rate} series={[{ name: 'In', color: 'var(--m-net-in)', values: rr.map((x) => x.netin) }, { name: 'Out', color: 'var(--m-net-out)', values: rr.map((x) => x.netout) }]} /></div>
             </div>
             <Facts

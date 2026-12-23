@@ -1,6 +1,8 @@
 import { sshExec } from './ssh.js';
 import { DISK_RE, digest } from './smartdigest.js';
 
+export const parseVmSwap = (text) => Object.fromEntries([...String(text).matchAll(/^TANDEM_SWAP \S*\/(\d+)\.scope\/memory\.swap\.current (\d+)$/gm)].map((m) => [m[1], Number(m[2])]));
+
 // Disk health on a Proxmox VE or backup server host through Tandem's SSH key: the full
 // smartctl report (with the self-test history the Proxmox API leaves out), and starting a
 // short or long self-test. Without shell access the pages fall back to the Proxmox API.
@@ -52,5 +54,13 @@ export function makeHostSmart({ servers, demo }) {
     arcCache.set(id, { t: Date.now(), data });
     return data;
   }
-  return { list, test, arc };
+  // How much of each virtual machine's memory the host has moved to its swap. Proxmox reports
+  // swap for containers only; the kernel keeps the figure for every machine's process group.
+  async function vmSwap(id) {
+    if (demo) return id === 'demo-pve2' ? { 100: 96 * 1024 ** 2 } : { 100: 212 * 1024 ** 2, 101: 1.1 * 1024 ** 3, 102: 0 };
+    if (!servers.sshTarget(String(id || ''))) return null;
+    const r = await sshExec(target(id), 'for f in /sys/fs/cgroup/qemu.slice/[0-9]*.scope/memory.swap.current; do [ -r "$f" ] && echo "TANDEM_SWAP $f $(cat "$f")"; done; true', { timeout: 15000 });
+    return parseVmSwap(r.out);
+  }
+  return { list, test, arc, vmSwap };
 }

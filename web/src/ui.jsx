@@ -254,11 +254,11 @@ const meterMetric = (label, metric) => {
 
 // progress: the bar shows how far a job has got, where 100% is good news. It keeps one
 // calm color instead of turning amber and red as it fills.
-export function Meter({ label, value, text, compact, metric, progress }) {
+export function Meter({ label, value, text, compact, metric, progress, hint }) {
   const v = Math.max(0, Math.min(100, value || 0));
   const tone = progress ? '' : v >= 92 ? 'bad' : v >= 80 ? 'warn' : '';
   return (
-    <div className={`meter ${tone} ${compact ? 'compact' : ''} ${progress ? 'progress' : `m-${meterMetric(label, metric)} ${v >= 60 ? 'lvl-mid' : 'lvl-low'}`}`} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label || text}>
+    <div className={`meter ${tone} ${compact ? 'compact' : ''} ${progress ? 'progress' : `m-${meterMetric(label, metric)} ${v >= 60 ? 'lvl-mid' : 'lvl-low'}`}`} role="meter" title={hint} aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label || text}>
       <div className="meter-top">
         {label && <span className="lbl">{label}</span>}
         <span className="num">{text != null ? text : `${Math.round(v)}%`}</span>

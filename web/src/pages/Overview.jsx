@@ -41,11 +41,16 @@ function ProxmoxHost({ server }) {
     const nodes = res.filter((r) => r.type === 'node');
     const first = nodes[0];
     const online = first && first.status === 'online';
-    const [detail, rrd] = await Promise.all([
-      online ? pve.get(`/nodes/${first.node}/status`).catch(() => null) : null,
+    const [details, rrd] = await Promise.all([
+      Promise.all(nodes.filter((n) => n.status === 'online').map((n) => pve.get(`/nodes/${n.node}/status`).then((x) => ({ ...x, node: n.node })).catch(() => null))),
       online ? pve.get(`/nodes/${first.node}/rrddata`, { timeframe: 'hour' }).catch(() => []) : [],
     ]);
-    return { res, tasks, nodes, detail, rrd };
+    const swaps = details.filter((x) => x && x.swap && x.swap.total);
+    return {
+      res, tasks, nodes, rrd,
+      detail: details.find((x) => x && x.node === (first && first.node)) || null,
+      swap: swaps.length ? { used: swaps.reduce((a, x) => a + x.swap.used, 0), total: swaps.reduce((a, x) => a + x.swap.total, 0) } : null,
+    };
   }, [], 6000);
   const d = st.data;
   // checked rarely: it only changes when updates are installed or the host restarts
@@ -92,6 +97,7 @@ function ProxmoxHost({ server }) {
           <a className="plain jump" href="#/pve/guests" title="See what is using the memory"><Ring label="Memory" size={112} value={pct(mem, maxmem)} sub={`${bytes(mem)} / ${bytes(maxmem)}`} /></a>
           <a className="plain jump" href="#/pve/storage" title="Open storage"><Ring label="Storage" size={112} value={pct(storeUsed, storeTotal)} sub={`${bytes(storeUsed)} / ${bytes(storeTotal)}`} /></a>
         </div>
+        {d.swap && <a className="plain jump block" href="#/pve/guests" title="Swap is disk space the host uses as overflow memory. See how much each machine uses." style={{ marginBottom: 14 }}><Meter label="Swap" metric="mem" value={pct(d.swap.used, d.swap.total)} text={`${bytes(d.swap.used)} / ${bytes(d.swap.total)}`} /></a>}
         <a className="plain jump block" href="#/pve/node" title="Open the host page for more graphs">
         <AreaChart title="Processor, last hour" times={rrd.map((x) => x.time * 1000)} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ name: 'Processor', color: 'var(--m-cpu)', values: rrd.map((x) => (x.cpu != null ? x.cpu * 100 : null)) }]} />
         <AreaChart title="Network, last hour" times={rrd.map((x) => x.time * 1000)} format={rate} height={80} series={[{ name: 'In', color: 'var(--m-net-in)', values: rrd.map((x) => x.netin) }, { name: 'Out', color: 'var(--m-net-out)', values: rrd.map((x) => x.netout) }]} />

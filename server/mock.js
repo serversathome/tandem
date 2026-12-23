@@ -125,7 +125,7 @@ export function makeMock({ second = false } = {}) {
   };
   const live = (g) => {
     const run = g.status === 'running';
-    return { vmid: g.vmid, name: g.name, status: g.status, cpus: g.cores, maxcpu: g.cores, cpu: run ? wobble(g.cpuBase, 0.04) : 0, mem: run ? g.maxmem * wobble(g.memUse, 0.02) : 0, maxmem: g.maxmem, disk: g.type === 'lxc' ? g.maxdisk * 0.41 : 0, maxdisk: g.maxdisk, uptime: run ? now() - g.started : 0 };
+    return { vmid: g.vmid, name: g.name, status: g.status, ...(g.type === 'lxc' ? { swap: run ? (g.swap ?? 512) * 1024 ** 2 * ((g.vmid * 37) % 60) / 100 : 0, maxswap: (g.swap ?? 512) * 1024 ** 2 } : {}), cpus: g.cores, maxcpu: g.cores, cpu: run ? wobble(g.cpuBase, 0.04) : 0, mem: run ? g.maxmem * wobble(g.memUse, 0.02) : 0, maxmem: g.maxmem, disk: g.type === 'lxc' ? g.maxdisk * 0.41 : 0, maxdisk: g.maxdisk, uptime: run ? now() - g.started : 0 };
   };
   const nodeLive = () => {
     const run = guests.filter((g) => g.status === 'running');
@@ -144,7 +144,7 @@ export function makeMock({ second = false } = {}) {
     const P = step / 60; // stretch the waves so longer ranges still look like history
     for (let i = n - 1; i >= 0; i--) {
       const t = end - i * step;
-      if (kind === 'node') out.push({ time: t, cpu: k * wave(t, 0.17, 0.07, 900 * P, seed), maxcpu: 16, memused: (17 + wave(t, 0, 1.2, 1500 * P, seed)) * GB, memtotal: 64 * GB, arcsize: (6.5 + wave(t, 0, 0.4, 1100 * P, seed + 3)) * GB, netin: k * wave(t, 2.2e6, 1.6e6, 700 * P, seed), netout: k * wave(t, 0.9e6, 0.7e6, 500 * P, seed + 1), iowait: wave(t, 0.012, 0.01, 800 * P, seed + 2) });
+      if (kind === 'node') out.push({ time: t, cpu: k * wave(t, 0.17, 0.07, 900 * P, seed), maxcpu: 16, memused: (17 + wave(t, 0, 1.2, 1500 * P, seed)) * GB, memtotal: 64 * GB, swaptotal: 8 * GB, swapused: (second ? 0.4 : 2.3) * GB + wave(t, 0, 0.12, 1700 * P, seed) * GB, arcsize: (6.5 + wave(t, 0, 0.4, 1100 * P, seed + 3)) * GB, netin: k * wave(t, 2.2e6, 1.6e6, 700 * P, seed), netout: k * wave(t, 0.9e6, 0.7e6, 500 * P, seed + 1), iowait: wave(t, 0.012, 0.01, 800 * P, seed + 2) });
       else {
         const mem = seed.maxmem * (seed.memUse + wave(t, 0, 0.03, 1300 * P, seed.vmid) - 0.015);
         out.push({ time: t, cpu: Math.min(1, k * wave(t, seed.cpuBase, seed.cpuBase * 0.6, 800 * P, seed.vmid)), maxcpu: seed.cores, mem, maxmem: seed.maxmem, ...(seed.type === 'qemu' ? { memhost: mem * 1.12 } : {}), netin: k * wave(t, 3e5, 2.5e5, 600 * P, seed.vmid), netout: k * wave(t, 1.2e5, 1e5, 450 * P, seed.vmid + 3), diskread: k * wave(t, 2e5, 2e5, 900 * P, seed.vmid + 5), diskwrite: k * wave(t, 4e5, 3e5, 700 * P, seed.vmid + 7), pressurecpusome: Math.max(0, wave(t, 0.2, 0.4, 500 * P, seed.vmid + 9) - 0.3), pressureiosome: Math.max(0, wave(t, 0.4, 1.2, 300 * P, seed.vmid + 11) - 0.8), pressureiofull: Math.max(0, wave(t, 0.2, 0.8, 300 * P, seed.vmid + 11) - 0.7), pressurememorysome: 0, pressurememoryfull: 0 });
@@ -234,7 +234,7 @@ export function makeMock({ second = false } = {}) {
     const r = rest.join('/');
 
     if (r === 'status' && method === 'GET') {
-      return { cpu: n.cpu, uptime: n.uptime, pveversion: 'pve-manager/9.3.1/4cbab754a7da645d', 'current-kernel': { release: '7.0.14-30-pve', sysname: 'Linux' }, loadavg: ['0.84', '0.71', '0.66'], memory: { used: n.mem, total: n.maxmem, free: n.maxmem - n.mem }, rootfs: { used: 31 * GB, total: 94 * GB }, cpuinfo: { model: 'AMD Ryzen 7 5700G', cpus: 16, cores: 8, sockets: 1 } };
+      return { cpu: n.cpu, uptime: n.uptime, pveversion: 'pve-manager/9.3.1/4cbab754a7da645d', 'current-kernel': { release: '7.0.14-30-pve', sysname: 'Linux' }, loadavg: ['0.84', '0.71', '0.66'], memory: { used: n.mem, total: n.maxmem, free: n.maxmem - n.mem }, swap: { total: 8 * GB, used: (second ? 0.4 : 2.3) * GB, free: 8 * GB - (second ? 0.4 : 2.3) * GB }, rootfs: { used: 31 * GB, total: 94 * GB }, cpuinfo: { model: 'AMD Ryzen 7 5700G', cpus: 16, cores: 8, sockets: 1 } };
     }
     if (r === 'storage' && method === 'GET') return storages.filter((x) => !body.content || x.content.split(',').includes(body.content)).map((x) => ({ storage: x.storage, type: x.plugintype, content: x.content, active: 1, enabled: 1, avail: x.maxdisk - x.disk, total: x.maxdisk, used: x.disk }));
     if (r === 'network' && method === 'GET') return [{ iface: 'vmbr0', type: 'bridge', active: 1 }];
@@ -322,6 +322,7 @@ export function makeMock({ second = false } = {}) {
     }
     if (rest[0] === 'qemu' || rest[0] === 'lxc') {
       const type = rest[0];
+      if (rest.length === 1 && method === 'GET') return guests.filter((x) => x.type === type).map(live);
       const g = find(type, rest[1]);
       const sub = rest.slice(2).join('/');
       const p = type === 'qemu' ? 'qm' : 'vz';

@@ -25,7 +25,7 @@ import { scrub } from './scrub.js';
 import { makeAuth } from './auth.js';
 import { makeMcp } from './mcp.js';
 
-const VERSION = '0.48.1';
+const VERSION = '0.49.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 const versionCheck = makeVersionCheck({ current: VERSION, enabled: config.updateCheck.enabled, url: config.updateCheck.url });
@@ -444,6 +444,8 @@ async function handleHostCron(req, res) {
     if (what === 'smart') return send(res, 200, { data: await hostSmart.list(sid, !!body.force) });
     // the ZFS cache size, for the memory ring (read-only)
     if (what === 'arc') return send(res, 200, { data: await hostSmart.arc(sid) });
+    // how much of each virtual machine's memory sits in the host's swap (read-only)
+    if (what === 'vmswap') return send(res, 200, { data: servers.pick('pve', sid) ? await hostSmart.vmSwap(sid) : null });
     // refreshing the update list and restarting a service on a backup server need more than
     // its API token is given, so with shell access they go over SSH instead
     if (what === 'aptupdate' || what === 'restartsvc') {
