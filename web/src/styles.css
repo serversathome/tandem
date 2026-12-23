@@ -2125,3 +2125,11 @@ dialog.dlg.wide.full-width { width: calc(100vw - 32px); max-width: none; }
 @media (min-width: 1081px) {
   :root:root:root .panel-grid.four, :root:root:root .panel-grid.four > .panel.wide > .rings.vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Filter chips on a platform's own pages: the chosen one filled with that platform's color, like the server chips in the sidebar. */
+.tn-scope .seg { --plat: #0095d5; }
+.pve-scope .seg, .pbs-scope .seg { --plat: var(--pve); }
+:root :is(.pve-scope, .pbs-scope, .tn-scope) .seg:not(.one-server) button[aria-pressed='true'] { background: var(--plat); color: #fff; font-weight: 700; box-shadow: 0 1px 6px color-mix(in srgb, var(--plat) 45%, transparent); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25); }
+/* themes with a look of their own keep their own color, with the text color made for it */
+:root:is([data-skin='terminal'], [data-skin='contrast'], [data-skin='xp'], [data-skin='nord']) :is(.pve-scope, .pbs-scope, .tn-scope) .seg { --plat: var(--accent); }
+:root:is([data-skin='terminal'], [data-skin='contrast'], [data-skin='xp'], [data-skin='nord']) :is(.pve-scope, .pbs-scope, .tn-scope, .nav-group) .seg button[aria-pressed='true'] { color: var(--on-accent) !important; text-shadow: none; }
