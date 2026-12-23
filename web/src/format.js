@@ -146,3 +146,10 @@ export function alertText(a) {
 // "Intel(R) Core(TM) i3-10105 CPU @ 3.70GHz" -> "Intel Core i3-10105", and its clock.
 export const cpuName = (m) => String(m || 'Processor').replace(/\((R|TM|tm|r)\)/g, '').replace(/\s*CPU\b/, '').replace(/\s*@.*$/, '').replace(/\s+\d+-Core Processor/i, '').replace(/\s+(with|w\/)\s+Radeon\b.*$/i, '').replace(/\s+/g, ' ').trim();
 export const cpuClock = (m) => { const x = /@\s*([\d.]+)\s*GHz/i.exec(String(m || '')); return x ? `${x[1]} GHz` : ''; };
+
+// PVE can return prune-backups as a map or as the property string used by the editor.
+export function backupRetention(value) {
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object') return '';
+  return Object.keys(value).sort().map((key) => `${key}=${value[key]}`).join(',');
+}
