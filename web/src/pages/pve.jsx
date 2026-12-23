@@ -9,7 +9,7 @@ import { askShell } from './servers.jsx';
 import { useLive } from '../hooks.js';
 import { fromProxmox } from '../smart.js';
 import { SmartReport, diskReason, diskRowClass, smartVerdict } from './tn.jsx';
-import { ago, bytes, cpuClock, cpuName, duration, loadWords, pct, when } from '../format.js';
+import { ago, backupRetention, bytes, cpuClock, cpuName, duration, loadWords, pct, when } from '../format.js';
 import { Btn, Facts, Loading, Md, Meter, MoreBtn, Page, Search, Section, Status, Switch, Table, Tabs, useUI } from '../ui.jsx';
 
 import { AreaChart, Ring, SERIES, StackBar, MemoryRing } from '../charts.jsx';
@@ -1515,7 +1515,7 @@ export function Backups() {
               { key: 'schedule', head: 'When', cell: (j) => (<>{j.schedule}<span className="sub">{j['next-run'] ? `next ${when(j['next-run'])}` : ''}</span></>) },
               { key: 'storage', head: 'To' },
               { key: 'mode', head: 'How', cell: (j) => ({ snapshot: 'While running', suspend: 'Brief pause', stop: 'Stop and start' }[j.mode] || j.mode) },
-              { key: 'keep', head: 'Keeps', cell: (j) => j['prune-backups'] || <span className="muted">storage default</span> },
+              { key: 'keep', head: 'Keeps', cell: (j) => backupRetention(j['prune-backups']) || <span className="muted">storage default</span> },
               { key: 'on', head: 'On', right: true, cell: (j) => <Switch label="Schedule enabled" checked={j.enabled == null || Number(j.enabled) === 1} onChange={(v) => toggle(j, v)} /> },
               { key: 'act', head: '', right: true, cell: (j) => (readOnly ? null : <div className="row-actions"><Btn sm onClick={() => editJob(j)}>Edit</Btn><Btn sm kind="danger" onClick={() => removeJob(j)}>Delete</Btn></div>) },
             ]}
