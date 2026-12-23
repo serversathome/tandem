@@ -148,7 +148,7 @@ and Tandem tells you in the page when a new one is out.
 | Tag | What you get |
 |---|---|
 | `latest` | The newest build of `main` |
-| `0.48.0` | Exactly that release. Never changes |
+| `0.48.1` | Exactly that release. Never changes |
 | `0.39` | The newest `0.39.x` release |
 
 ## Screenshots

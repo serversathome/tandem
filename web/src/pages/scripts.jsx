@@ -38,7 +38,7 @@ export function Scripts() {
   const d = st.data || { items: [] };
   const all = d.items || [];
   // Topics: the project's own categories when Tandem could read them, otherwise the tags in each script.
-  const topicsOf = (it) => (it.categories && it.categories.length ? it.categories : it.tags);
+  const topicsOf = (it) => (it.categories && it.categories.length ? it.categories : d.extras ? ['Other'] : it.tags);
   const tagCount = {};
   for (const it of all) for (const t of topicsOf(it)) tagCount[t] = (tagCount[t] || 0) + 1;
   const topTags = Object.entries(tagCount).sort((a, b) => b[1] - a[1]).slice(0, d.extras ? 30 : 14).map(([t]) => t);
