@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPageBoundary } from './pageBoundary.js';
 import { getStatus, setAllServers, setServer, getAuth } from './api.js';
 import { useHashRoute } from './hooks.js';
 import { Page, UIProvider, helpOn, setHelp, useUI } from './ui.jsx';
@@ -416,6 +417,8 @@ export default function App() {
   );
 }
 
+const PageBoundary = createPageBoundary(React.Component, React.createElement);
+
 // The frame around every page. Themes add their own chrome here (top bars,
 // window title bars, docks, taskbars); see chrome.jsx.
 function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUpdate, setHideUpdate }) {
@@ -571,7 +574,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                 <a href="#/servers">Add one under Servers.</a>
               </div>
             ) : (
-              <React.Fragment key={`${route}|${status.shown.pve.map((x) => x.id).join()}|${status.shown.tn.map((x) => x.id).join()}|${(status.shown.pbs || []).map((x) => x.id).join()}|${onePicked ? onePicked.id : ''}`}>
+              <PageBoundary key={`${route}|${status.shown.pve.map((x) => x.id).join()}|${status.shown.tn.map((x) => x.id).join()}|${(status.shown.pbs || []).map((x) => x.id).join()}|${onePicked ? onePicked.id : ''}`}>
                 {(
                   <>
                     {oneEvery.length > 1 && (
@@ -589,7 +592,7 @@ function Frame({ status, route, hasPve, hasTn, hasDocker, tnNav, blocked, hideUp
                     <ServerScope pve={oneKind === 'pve' ? onePicked : status.curPve} tn={oneKind === 'tn' ? onePicked : status.curTn} pbs={oneKind === 'pbs' ? onePicked : null}>{resolve(route, oneKind === 'pve' ? false : status.allPve, oneKind === 'tn' ? false : status.allTn)}</ServerScope>
                   </>
                 )}
-              </React.Fragment>
+              </PageBoundary>
             )}
           </main>
         </div>
