@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { snap } from '../scope.jsx';
-import { bytes } from '../format.js';
+import { backupRetention, bytes } from '../format.js';
 import { Chk, F, Num, Sel, Txt } from './VmWizard.jsx';
 
 /* ---------- Create or edit a Proxmox backup job (Datacenter, Backup) ---------- */
@@ -73,7 +73,7 @@ export default function BackupJob({ job, close }) {
   const [sched, setSched] = useState(() => readSchedule(job ? j.schedule : '01:00'));
   const [mode, setMode] = useState(j.mode || 'snapshot');
   const [compress, setCompress] = useState(j.compress == null ? 'zstd' : String(j.compress));
-  const [keep, setKeep] = useState(() => (editing ? readKeep(j['prune-backups']) : { how: 'some', vals: { 'keep-daily': '7', 'keep-weekly': '4' } }));
+  const [keep, setKeep] = useState(() => (editing ? readKeep(backupRetention(j['prune-backups'])) : { how: 'some', vals: { 'keep-daily': '7', 'keep-weekly': '4' } }));
   const [node, setNode] = useState(j.node || '');
   const [comment, setComment] = useState(j.comment || '');
   const [notes, setNotes] = useState(editing ? j['notes-template'] || '' : '{{guestname}}');
