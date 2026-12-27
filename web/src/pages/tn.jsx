@@ -75,6 +75,10 @@ function leafDisks(vdev) {
   return vdev.children.flatMap(leafDisks);
 }
 
+// A self-test that was stopped early says nothing about the drive, so it is not a failure.
+const testTone = (t) => (t.passed ? 'good' : /in progress|aborted|interrupted/i.test(t.status || '') ? 'warn' : 'bad');
+const testWord = (t) => (t.passed ? 'Passed' : /progress/i.test(t.status || '') ? 'Running' : /aborted|interrupted/i.test(t.status || '') ? 'Stopped early' : 'Failed');
+
 // Turn a SMART report into one plain verdict.
 export function smartVerdict(m) {
   if (!m) return { tone: 'off', word: 'Not checked', why: '' };
@@ -87,7 +91,7 @@ export function smartVerdict(m) {
   const lastFail = (m.tests || []).find((t) => !t.passed && !/in progress|aborted|interrupted/i.test(t.status || ''));
   if (lastFail) worries.push('a self-test failed');
   if (worries.length) return { tone: 'warn', word: 'Watch', why: `${worries.join(', ').replace(/^./, (c) => c.toUpperCase())}. Not failing yet, but keep an eye on it and make sure your backups are current.` };
-  return { tone: 'good', word: 'Healthy', why: m.tests ? 'No bad sectors and every recent self-test passed.' : 'No bad sectors, and the drive reports itself healthy.' };
+  return { tone: 'good', word: 'Healthy', why: m.tests && m.tests.length ? 'No bad sectors and every recent self-test passed.' : 'No bad sectors, and the drive reports itself healthy.' };
 }
 
 // Disks that are not healthy stand out: a tinted row with the reason under the status,
@@ -249,7 +253,7 @@ export function SmartReport({ m, test, note }) {
             emptyHint="Run a short test to get a first result."
             cols={[
               { key: 'type', head: 'Test', cell: (t) => (/short/i.test(t.type || '') ? 'Short' : /extended|long/i.test(t.type || '') ? 'Long' : t.type) },
-              { key: 'status', head: 'Result', cell: (t) => <Status tone={t.passed ? 'good' : /progress/i.test(t.status || '') ? 'warn' : 'bad'}>{t.status}</Status> },
+              { key: 'status', head: 'Result', cell: (t) => <Status tone={testTone(t)}>{t.status}</Status> },
               { key: 'when', head: 'When', cell: (t) => (m.hours != null && t.hours != null ? (m.hours - t.hours < 1 ? 'Within the last hour' : m.hours - t.hours < 48 ? `${m.hours - t.hours} hours ago` : `${Math.round((m.hours - t.hours) / 24)} days ago`) : '-') },
             ]}
           />
@@ -513,7 +517,7 @@ export function Pools() {
                   const t = m && m.ok && m.tests && m.tests[0];
                   if (!t) return <span className="muted">-</span>;
                   const ago = m.hours != null && t.hours != null ? m.hours - t.hours : null;
-                  return (<><Status tone={t.passed ? 'good' : /progress/i.test(t.status || '') ? 'warn' : 'bad'}>{t.passed ? 'Passed' : /progress/i.test(t.status || '') ? 'Running' : 'Failed'}</Status>{ago != null && <span className="sub">{ago < 48 ? `${ago} h ago` : `${Math.round(ago / 24)} days ago`}</span>}</>);
+                  return (<><Status tone={testTone(t)}>{testWord(t)}</Status>{ago != null && <span className="sub">{ago < 48 ? `${ago} h ago` : `${Math.round(ago / 24)} days ago`}</span>}</>);
                 },
               },
             ]}

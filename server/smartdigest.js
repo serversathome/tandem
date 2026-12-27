@@ -12,7 +12,10 @@ export function digest(name, body) {
   const table = (j.ata_smart_attributes && j.ata_smart_attributes.table) || [];
   const rawOf = (id) => { const a = table.find((x) => x.id === id); return a ? a.raw.value : null; };
   const nv = j.nvme_smart_health_information_log || null;
-  const tests = (((j.ata_smart_self_test_log || {}).standard || {}).table || []).slice(0, 12).map((t) => ({ type: t.type && t.type.string, status: t.status && t.status.string, passed: !!(t.status && t.status.passed), hours: t.lifetime_hours }));
+  // `smartctl -x` files the history under "extended"; drives without that log use "standard"
+  const testLog = j.ata_smart_self_test_log || {};
+  const testRows = [testLog.extended, testLog.standard].map((l) => (l && l.table) || []).find((t) => t.length) || [];
+  const tests = testRows.slice(0, 12).map((t) => ({ type: t.type && t.type.string, status: t.status && t.status.string, passed: !!(t.status && t.status.passed), hours: t.lifetime_hours }));
   const nvTests = ((j.nvme_self_test_log || {}).table || []).slice(0, 12).map((t) => ({ type: t.self_test_code && t.self_test_code.string, status: t.self_test_result && t.self_test_result.string, passed: !!(t.self_test_result && t.self_test_result.value === 0), hours: t.power_on_hours }));
   const running = j.ata_smart_data && j.ata_smart_data.self_test && j.ata_smart_data.self_test.status && j.ata_smart_data.self_test.status.remaining_percent;
   return {
