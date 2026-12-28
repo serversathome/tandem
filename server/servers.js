@@ -15,6 +15,14 @@ import { newKeyPair, sshExec } from './ssh.js';
 
 const clean = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 
+export const cleanPort = (p) => Math.max(1, Math.min(65535, Math.floor(Number(p) || 22)));
+export function cleanUser(u) {
+  const s = String(u == null ? '' : u).trim();
+  if (!s) return 'root';
+  if (!/^[a-z_][a-z0-9_-]{0,31}$/i.test(s)) throw new Error('Bad SSH username.');
+  return s;
+}
+
 function validate(input, old) {
   const kind = old ? old.kind : ['pve', 'tn', 'pbs'].includes(input.kind) ? input.kind : null;
   if (!kind) throw new Error('Choose Proxmox, TrueNAS or Proxmox Backup Server.');
@@ -224,37 +232,38 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     sshTarget(id) {
       const s = list.find((x) => x.id === id && (x.kind === 'pve' || x.kind === 'pbs'));
       if (!s || !s.ssh || !s.ssh.key) return null;
-      return { host: new URL(s.url).hostname, port: s.ssh.port || 22, privateKey: s.ssh.key, hostHash: s.ssh.hostHash, node: s.ssh.node };
+      return { host: new URL(s.url).hostname, port: s.ssh.port || 22, username: s.ssh.username || 'root', privateKey: s.ssh.key, hostHash: s.ssh.hostHash, node: s.ssh.node };
     },
-    // Another node of the same cluster. Proxmox shares root's authorized keys between nodes,
+    // Another node of the same cluster. Proxmox shares authorized keys between nodes,
     // so the same key opens it. Its host key is remembered the first time and checked after.
     sshNode(id, node, ip) {
       const s = list.find((x) => x.id === id && x.kind === 'pve');
       if (!s || !s.ssh || !s.ssh.key) return null;
       const known = (s.ssh.nodes || {})[node];
-      return { host: ip, port: s.ssh.port || 22, privateKey: s.ssh.key, node, hostHash: known || undefined, onHostHash: known ? undefined : (h) => { s.ssh.nodes = { ...(s.ssh.nodes || {}), [node]: h }; save(); } };
+      return { host: ip, port: s.ssh.port || 22, username: s.ssh.username || 'root', privateKey: s.ssh.key, node, hostHash: known || undefined, onHostHash: known ? undefined : (h) => { s.ssh.nodes = { ...(s.ssh.nodes || {}), [node]: h }; save(); } };
     },
-    // Use the root password once to add Tandem's key to the host. The password is not kept.
-    async enableShell(id, password, port) {
+    // Use the SSH password once to add Tandem's key to the host. The password is not kept.
+    async enableShell(id, password, port, username) {
       guard();
       const i = list.findIndex((x) => x.id === id && (x.kind === 'pve' || x.kind === 'pbs'));
       if (i < 0) throw new Error('That server no longer exists.');
-      if (!password) throw new Error('Type the root password of that server.');
+      if (!password) throw new Error('Type the SSH password of that server.');
       const s = list[i];
       const host = new URL(s.url).hostname;
-      const p = Math.max(1, Math.min(65535, Number(port) || 22));
+      const p = cleanPort(port);
+      const u = cleanUser(username);
       const mark = `tandem-${s.id}`;
       const pair = newKeyPair(mark);
       let hostHash = null;
       // drop any older Tandem key for this server, then add the new one
-      const cmd = `mkdir -p /root/.ssh && touch /root/.ssh/authorized_keys && sed -i '/ ${mark}$/d' /root/.ssh/authorized_keys && echo '${pair.public}' >> /root/.ssh/authorized_keys && hostname`;
-      const r = await sshExec({ host, port: p, password, onHostHash: (h) => { hostHash = h; } }, cmd, { timeout: 30000 });
+      const cmd = `mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && sed -i '/ ${mark}$/d' ~/.ssh/authorized_keys && echo '${pair.public}' >> ~/.ssh/authorized_keys && hostname`;
+      const r = await sshExec({ host, port: p, username: u, password, onHostHash: (h) => { hostHash = h; } }, cmd, { timeout: 30000 });
       if (r.code !== 0) throw new Error(`The server would not save the key: ${r.out.trim().slice(-200) || 'unknown reason'}`);
       const node = r.out.trim().split('\n').pop().trim();
       // prove the key works before relying on it
-      const check = await sshExec({ host, port: p, privateKey: pair.private, hostHash }, 'id -u', { timeout: 20000 });
-      if (check.code !== 0 || check.out.trim() !== '0') throw new Error('The key was saved, but signing in with it did not work.');
-      list[i] = { ...s, ssh: { key: pair.private, pub: pair.public, hostHash, port: p, node } };
+      const check = await sshExec({ host, port: p, username: u, privateKey: pair.private, hostHash }, 'id -un', { timeout: 20000 });
+      if (check.code !== 0 || !check.out.trim()) throw new Error('The key was saved, but signing in with it did not work.');
+      list[i] = { ...s, ssh: { key: pair.private, pub: pair.public, hostHash, port: p, username: u, node } };
       save();
       return { server: pub(list[i]) };
     },
@@ -272,27 +281,28 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
         save();
       }
       const pub = list[i].sshPending.pub;
-      return { line: `mkdir -p /root/.ssh && chmod 700 /root/.ssh && echo '${pub}' >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys && echo Tandem key added` };
+      return { line: `mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${pub}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && echo Tandem key added` };
     },
-    async shellCheck(id, port) {
+    async shellCheck(id, port, username) {
       guard();
       const i = list.findIndex((x) => x.id === id && (x.kind === 'pve' || x.kind === 'pbs'));
       if (i < 0) throw new Error('That server no longer exists.');
       const s = list[i];
       if (!s.sshPending) throw new Error('Get the line to paste first.');
       const host = new URL(s.url).hostname;
-      const p = Math.max(1, Math.min(65535, Number(port) || 22));
+      const p = cleanPort(port);
+      const u = cleanUser(username);
       let hostHash = null;
       let r;
       try {
-        r = await sshExec({ host, port: p, privateKey: s.sshPending.key, onHostHash: (h) => { hostHash = h; } }, 'id -u; hostname', { timeout: 20000 });
+        r = await sshExec({ host, port: p, username: u, privateKey: s.sshPending.key, onHostHash: (h) => { hostHash = h; } }, 'id -un; hostname', { timeout: 20000 });
       } catch (e) {
         throw new Error(/key/i.test(e.message) ? 'The server does not accept Tandem\'s key yet. Paste the line into its shell exactly as shown (it prints "Tandem key added"), then check again.' : e.message);
       }
       const out = r.out.trim().split('\n').map((x) => x.trim());
-      if (r.code !== 0 || out[0] !== '0') throw new Error('Tandem signed in, but not as root.');
+      if (r.code !== 0 || !out[0]) throw new Error('Tandem could not verify the SSH login.');
       const { sshPending, ...rest } = s;
-      list[i] = { ...rest, ssh: { key: sshPending.key, pub: sshPending.pub, hostHash, port: p, node: out[1] || '' } };
+      list[i] = { ...rest, ssh: { key: sshPending.key, pub: sshPending.pub, hostHash, port: p, username: u, node: out[1] || '' } };
       save();
       return { server: pub(list[i]) };
     },
@@ -303,7 +313,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       const s = list[i];
       if (s.ssh && s.ssh.key) {
         // take the key off the host too, if it can still be reached
-        await sshExec({ host: new URL(s.url).hostname, port: s.ssh.port || 22, privateKey: s.ssh.key, hostHash: s.ssh.hostHash }, `sed -i '/ tandem-${s.id}$/d' /root/.ssh/authorized_keys`, { timeout: 20000 }).catch(() => {});
+        await sshExec({ host: new URL(s.url).hostname, port: s.ssh.port || 22, username: s.ssh.username || 'root', privateKey: s.ssh.key, hostHash: s.ssh.hostHash }, `sed -i '/ tandem-${s.id}$/d' ~/.ssh/authorized_keys`, { timeout: 20000 }).catch(() => {});
       }
       const { ssh, ...rest } = s;
       list[i] = rest;
@@ -351,7 +361,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       let shellProblem = null;
       if (s.kind === 'pve' && input.rootPassword) {
         try {
-          await this.enableShell(s.id, String(input.rootPassword));
+          await this.enableShell(s.id, String(input.rootPassword), input.sshPort, input.sshUsername);
         } catch (e) {
           shellProblem = e.message;
         }

@@ -39,6 +39,8 @@ function ServerForm({ kind, old, hasDocker, close }) {
     docker: old ? old.docker : false,
     configCopies: old ? !!old.configCopies : true,
     rootPassword: '',
+    sshUsername: 'root',
+    sshPort: '22',
     verifyTls: old ? old.verifyTls : false,
   });
   const [busy, setBusy] = useState('');
@@ -51,7 +53,11 @@ function ServerForm({ kind, old, hasDocker, close }) {
       const id = v.tokenId.trim();
       const sec = v.secret.trim();
       b.token = /[=:]\S/.test(id.replace(/^[^!]*!/, '')) ? id : id && sec ? `${id}${kind === 'pbs' ? ':' : '='}${sec}` : '';
-      if (kind === 'pve' && !old && v.rootPassword) b.rootPassword = v.rootPassword;
+      if (kind === 'pve' && !old && v.rootPassword) {
+        b.rootPassword = v.rootPassword;
+        b.sshUsername = v.sshUsername.trim() || 'root';
+        b.sshPort = Number(v.sshPort) || 22;
+      }
     } else {
       b.apiKey = v.apiKey.trim();
       b.username = v.username.trim();
@@ -117,8 +123,14 @@ function ServerForm({ kind, old, hasDocker, close }) {
           <div className="form-step-head">{!old && <span className="form-step-n">3</span>}Options</div>
           {kind === 'pve' && !old && (
             <div className="wiz-grid">
-              <F label="Root password (optional)" wide help="Lets Tandem open the host shell, run library scripts and install updates. It is used once to add Tandem's own key to the server, then forgotten. You can also do this later from the Servers page.">
+              <F label="SSH username" help="Defaults to root. Non-root users need passwordless sudo for updates, SMART tests, and scheduled tasks.">
+                <Txt value={v.sshUsername} onChange={set('sshUsername')} placeholder="root" />
+              </F>
+              <F label="SSH password (optional)" help="Lets Tandem open the host shell, run library scripts and install updates. Used once to add Tandem's own key, then forgotten.">
                 <Secret value={v.rootPassword} autoComplete="new-password" placeholder="Used once, never saved" onChange={(e) => set('rootPassword')(e.target.value)} />
+              </F>
+              <F label="SSH port" help="Defaults to 22.">
+                <Txt value={v.sshPort} onChange={set('sshPort')} placeholder="22" inputMode="numeric" />
               </F>
             </div>
           )}
@@ -148,11 +160,14 @@ export function askShell(ui, server, why) {
   return ui.custom((close) => <ShellSetup server={server} why={why} close={close} />);
 }
 function ShellSetup({ server, why, close }) {
+  const [username, setUsername] = useState('root');
   const [pw, setPw] = useState('');
+  const [port, setPort] = useState('22');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [line, setLine] = useState('');
   const [copied, setCopied] = useState('');
+  const sshOpts = () => ({ port: Number(port) || 22, username: username.trim() || 'root' });
   const getLine = async () => {
     setBusy(true);
     try { setLine((await serverAction('shell-key', null, server.id)).line); } catch (e) { setError(e.message); }
@@ -162,7 +177,7 @@ function ShellSetup({ server, why, close }) {
     setBusy(true);
     setError('');
     try {
-      await serverAction('shell-check', null, server.id);
+      await serverAction('shell-check', null, server.id, sshOpts());
       close(true);
     } catch (e) {
       setError(e.message);
@@ -173,7 +188,7 @@ function ShellSetup({ server, why, close }) {
     setBusy(true);
     setError('');
     try {
-      await serverAction('shell-on', null, server.id, { password: pw });
+      await serverAction('shell-on', null, server.id, { password: pw, ...sshOpts() });
       close(true);
     } catch (e) {
       setError(e.message);
@@ -185,12 +200,22 @@ function ShellSetup({ server, why, close }) {
       <div className="dlg-body">
         <h2>Let Tandem into {server.name}'s shell</h2>
         {why && <p>{why}</p>}
-        <p className="muted">{server.kind === 'pbs' ? 'A backup server has no way to install updates through its API token.' : 'Proxmox does not let an API token open a root shell or install updates, which is why it keeps asking you to sign in.'} Type the <b>root password of {server.name}</b> once. Tandem uses it to add its own key to that server and then forgets it: the password is never saved.</p>
-        <div className="field">
-          <label>Root password of {server.name}</label>
-          <Secret value={pw} autoFocus autoComplete="new-password" onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pw && !busy) go(); }} style={{ width: '100%' }} />
-          <div className="help">It needs SSH switched on for root on that server, which is how Proxmox and Proxmox Backup Server are installed from their own installer. One set up by hand in a container may refuse root passwords over SSH until that is allowed.</div>
+        <p className="muted">{server.kind === 'pbs' ? 'A backup server has no way to install updates through its API token.' : 'Proxmox does not let an API token open a root shell or install updates, which is why it keeps asking you to sign in.'} Type the <b>SSH password of {server.name}</b> once. Tandem uses it to add its own key to that server and then forgets it: the password is never saved.</p>
+        <div className="wiz-grid">
+          <div className="field">
+            <label>SSH username</label>
+            <Txt value={username} onChange={setUsername} placeholder="root" />
+          </div>
+          <div className="field">
+            <label>SSH password of {server.name}</label>
+            <Secret value={pw} autoFocus autoComplete="new-password" onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pw && !busy) go(); }} style={{ width: '100%' }} />
+          </div>
+          <div className="field">
+            <label>SSH port</label>
+            <Txt value={port} onChange={setPort} placeholder="22" inputMode="numeric" />
+          </div>
         </div>
+        <div className="help" style={{ marginTop: 4 }}>Defaults to user <b>root</b> on port <b>22</b>. Non-root users need passwordless <code>sudo</code> for updates, SMART tests, and scheduled tasks.</div>
         {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
         <div className="setup-steps" style={{ marginTop: 14 }}>
           <div className="panel-title">{/did not accept that password/i.test(error) ? 'If the password is right, do it without one' : 'Or without the password'}</div>

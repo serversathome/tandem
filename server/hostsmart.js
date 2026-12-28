@@ -19,7 +19,7 @@ export function makeHostSmart({ servers, demo }) {
     if (demo) return [];
     // every whole disk the kernel knows, then smartctl for each
     const cmd = "for d in $(lsblk -dno NAME,TYPE | awk '$2==\"disk\"{print $1}'); do printf '\\nTANDEM_DISK %s\\n' $d; smartctl -x --json=c /dev/$d 2>&1; done; printf '\\nTANDEM_END\\n'";
-    const r = await sshExec(target(id), cmd, { timeout: 90000 });
+    const r = await sshExec(target(id), cmd, { timeout: 90000, sudo: true });
     const text = r.out;
     const from = text.indexOf('\nTANDEM_DISK');
     const parts = (from >= 0 ? text.slice(from) : '').split('\nTANDEM_END')[0].split(/\nTANDEM_DISK (\S+)\n/);
@@ -32,7 +32,7 @@ export function makeHostSmart({ servers, demo }) {
     if (!DISK_RE.test(String(disk))) throw new Error('Bad disk name');
     if (demo) return { started: true, minutes: kind === 'long' ? 480 : 2, demo: true };
     const t = kind === 'long' ? 'long' : 'short';
-    const r = await sshExec(target(id), `smartctl -t ${t} /dev/${disk} 2>&1`, { timeout: 30000 });
+    const r = await sshExec(target(id), `smartctl -t ${t} /dev/${disk} 2>&1`, { timeout: 30000, sudo: true });
     cache.delete(id);
     if (!/has begun|Self-test has started|test has begun/i.test(r.out)) throw new Error(r.out.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 220) || 'The disk did not start the test');
     const eta = /Please wait (\d+) minutes/.exec(r.out);

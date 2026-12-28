@@ -93,7 +93,7 @@ export function makeHostCron({ servers, demo }) {
       return demoState.get(id).jobs.map((j) => ({ ...j, schedule: schedOf(j.spec), key: j.id || crypto.createHash('sha1').update(`${j.source}|${j.spec}|${j.command}`).digest('hex').slice(0, 12) }));
     }
     const script = "printf '\\nTANDEM_SRC root crontab\\n'; crontab -l -u root 2>/dev/null; for f in /etc/crontab /etc/cron.d/*; do [ -f \"$f\" ] || continue; printf '\\nTANDEM_SRC %s\\n' \"$f\"; cat \"$f\"; done; printf '\\nTANDEM_END\\n'";
-    const r = await sshExec(target(id), script, { timeout: 30000 });
+    const r = await sshExec(target(id), script, { timeout: 30000, sudo: true });
     const text = r.out.split('\nTANDEM_END')[0];
     const parts = text.split(/\nTANDEM_SRC (.+)\n/);
     const jobs = [];
@@ -121,7 +121,7 @@ export function makeHostCron({ servers, demo }) {
     }
     // written whole, then moved into place, so cron never reads half a file
     const cmd = `umask 022; echo ${b64(writeManaged(jobs))} | base64 -d > ${FILE}.new && chmod 644 ${FILE}.new && mv -f ${FILE}.new ${FILE} && echo TANDEM_OK`;
-    const r = await sshExec(target(id), cmd, { timeout: 30000 });
+    const r = await sshExec(target(id), cmd, { timeout: 30000, sudo: true });
     if (!/TANDEM_OK/.test(r.out)) throw new Error(`The host would not save the task: ${r.out.trim().slice(-200)}`);
   }
   const managedOf = async (id) => (await list(id)).filter((j) => j.managed);
@@ -139,7 +139,7 @@ export function makeHostCron({ servers, demo }) {
       return next;
     }
     const t = target(id);
-    const r = await sshExec(t, "crontab -l -u root 2>/dev/null; printf '\\nTANDEM_END\\n'", { timeout: 20000 });
+    const r = await sshExec(t, "crontab -l -u root 2>/dev/null; printf '\\nTANDEM_END\\n'", { timeout: 20000, sudo: true });
     const lines = r.out.split('\nTANDEM_END')[0].split('\n');
     const k = lines.findIndex((l) => {
       const off = l.startsWith(OFF);
@@ -153,7 +153,7 @@ export function makeHostCron({ servers, demo }) {
     const text = `${lines.join('\n').replace(/\n+$/, '')}\n`;
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const cmd = `crontab -l -u root > /root/crontab.bak-tandem-${stamp} 2>/dev/null; chmod 600 /root/crontab.bak-tandem-${stamp}; echo ${b64(text)} | base64 -d | crontab -u root - && echo TANDEM_OK`;
-    const w = await sshExec(t, cmd, { timeout: 20000 });
+    const w = await sshExec(t, cmd, { timeout: 20000, sudo: true });
     if (!/TANDEM_OK/.test(w.out)) throw new Error(`The host would not save the crontab: ${w.out.trim().slice(-200)}`);
     return next;
   }
@@ -194,7 +194,7 @@ export function makeHostCron({ servers, demo }) {
       const log = `/tmp/tandem-run-${key}.log`;
       const inner = `cd / && ${job.command.replace(/\\%/g, '%')}`;
       const cmd = `nohup runuser -u ${user} -- /bin/sh -c ${JSON.stringify(inner).replace(/\$/g, '\\$').replace(/`/g, '\\`')} > ${log} 2>&1 < /dev/null & echo TANDEM_OK`;
-      const r = await sshExec(target(id), cmd, { timeout: 20000 });
+      const r = await sshExec(target(id), cmd, { timeout: 20000, sudo: true });
       if (!/TANDEM_OK/.test(r.out)) throw new Error(`The host did not start it: ${r.out.trim().slice(-200)}`);
       return { started: true, log };
     },

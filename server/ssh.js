@@ -12,16 +12,19 @@ const { Client, utils } = ssh2;
 
 export const newKeyPair = (comment) => utils.generateKeyPairSync('ed25519', { comment });
 
-function connect({ host, port = 22, password, privateKey, hostHash, onHostHash }) {
+const shQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+export const wrapSudo = (command, username) => (username && username !== 'root' ? `sudo -n bash -c ${shQuote(command)}` : command);
+
+function connect({ host, port = 22, username = 'root', password, privateKey, hostHash, onHostHash }) {
   return new Promise((resolve, reject) => {
     const c = new Client();
     let done = false;
     const fail = (e) => { if (!done) { done = true; try { c.end(); } catch {} reject(e); } };
     c.on('ready', () => { if (!done) { done = true; resolve(c); } });
-    c.on('error', (e) => fail(new Error(/authentication/i.test(e.message) ? (password ? 'The server did not accept that password for root over SSH.' : 'The server no longer accepts Tandem\'s key. Set shell access up again.') : /ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT|Timed out/i.test(e.message) ? `Could not reach SSH on ${host} (port ${port}). Is SSH switched on there?` : e.message)));
+    c.on('error', (e) => fail(new Error(/authentication/i.test(e.message) ? (password ? `The server did not accept that password for ${username} over SSH.` : 'The server no longer accepts Tandem\'s key. Set shell access up again.') : /ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT|Timed out/i.test(e.message) ? `Could not reach SSH on ${host} (port ${port}). Is SSH switched on there?` : e.message)));
     c.on('keyboard-interactive', (_n, _i, _l, prompts, finish) => finish(prompts.map(() => password || '')));
     c.connect({
-      host, port, username: 'root', password, privateKey, tryKeyboard: !!password, readyTimeout: 15000, keepaliveInterval: 20000,
+      host, port, username, password, privateKey, tryKeyboard: !!password, readyTimeout: 15000, keepaliveInterval: 20000,
       hostHash: 'sha256',
       hostVerifier: (hash) => {
         if (hostHash) return hash === hostHash;
@@ -33,11 +36,13 @@ function connect({ host, port = 22, password, privateKey, hostHash, onHostHash }
 }
 
 // Run one command and collect what it prints. onData gets it as it arrives.
-export async function sshExec(target, command, { timeout = 120000, onData } = {}) {
+// When sudo is true and the SSH user is not root, wraps the command in `sudo -n bash -c ...`.
+export async function sshExec(target, command, { timeout = 120000, onData, sudo = false } = {}) {
   const c = await connect(target);
+  const run = sudo ? wrapSudo(command, target && target.username) : command;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { try { c.end(); } catch {} reject(new Error('The command took too long.')); }, timeout);
-    c.exec(command, (err, stream) => {
+    c.exec(run, (err, stream) => {
       if (err) { clearTimeout(timer); c.end(); return reject(err); }
       let out = '';
       const take = (d) => { const t = d.toString('utf8'); out = (out + t).slice(-400000); if (onData) onData(t); };
