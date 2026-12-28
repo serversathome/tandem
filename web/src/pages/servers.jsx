@@ -39,9 +39,8 @@ function ServerForm({ kind, old, hasDocker, close }) {
     docker: old ? old.docker : false,
     configCopies: old ? !!old.configCopies : true,
     rootPassword: '',
-    sshUsername: kind === 'tn' ? (old ? old.sshUsername || '' : '') : 'root',
-    sshPassword: '',
-    sshPort: old && old.sshPort ? String(old.sshPort) : '22',
+    sshUsername: 'root',
+    sshPort: '22',
     verifyTls: old ? old.verifyTls : false,
   });
   const [busy, setBusy] = useState('');
@@ -62,9 +61,6 @@ function ServerForm({ kind, old, hasDocker, close }) {
     } else {
       b.apiKey = v.apiKey.trim();
       b.username = v.username.trim();
-      b.sshUsername = v.sshUsername.trim();
-      b.sshPort = Number(v.sshPort) || 22;
-      if (v.sshPassword) b.sshPassword = v.sshPassword;
       b.docker = v.docker;
       b.configCopies = v.configCopies;
     }
@@ -132,19 +128,6 @@ function ServerForm({ kind, old, hasDocker, close }) {
               </F>
               <F label="SSH password (optional)" help="Lets Tandem open the host shell, run library scripts and install updates. Used once to add Tandem's own key, then forgotten.">
                 <Secret value={v.rootPassword} autoComplete="new-password" placeholder="Used once, never saved" onChange={(e) => set('rootPassword')(e.target.value)} />
-              </F>
-              <F label="SSH port" help="Defaults to 22.">
-                <Txt value={v.sshPort} onChange={set('sshPort')} placeholder="22" inputMode="numeric" />
-              </F>
-            </div>
-          )}
-          {kind === 'tn' && (
-            <div className="wiz-grid">
-              <F label="SSH username" help="Optional. Defaults to the API user (or root). Non-root users need passwordless sudo for SSH replication.">
-                <Txt value={v.sshUsername} onChange={set('sshUsername')} placeholder={v.username || 'root'} />
-              </F>
-              <F label="SSH password (optional)" help={keep || 'Used for SSH replication setup if needed.'}>
-                <Secret value={v.sshPassword} autoComplete="new-password" placeholder={old ? 'Leave empty to keep saved' : 'Optional'} onChange={(e) => set('sshPassword')(e.target.value)} />
               </F>
               <F label="SSH port" help="Defaults to 22.">
                 <Txt value={v.sshPort} onChange={set('sshPort')} placeholder="22" inputMode="numeric" />

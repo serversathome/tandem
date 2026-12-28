@@ -53,9 +53,6 @@ function validate(input, old) {
     s.apiKey = clean(input.apiKey, 300) || (old && old.apiKey) || '';
     if (!s.apiKey) throw new Error('Paste the TrueNAS API key.');
     s.username = clean(input.username != null ? input.username : old && old.username, 80);
-    s.sshUsername = input.sshUsername != null ? (clean(input.sshUsername, 32) ? cleanUser(input.sshUsername) : '') : (old && old.sshUsername) || '';
-    s.sshPort = cleanPort(input.sshPort != null ? input.sshPort : old && old.sshPort);
-    s.sshPassword = input.sshPassword != null ? String(input.sshPassword) : (old && old.sshPassword) || '';
     s.docker = input.docker != null ? !!input.docker : !!(old && old.docker);
     s.configCopies = input.configCopies != null ? !!input.configCopies : !!(old && old.configCopies);
   }
@@ -204,7 +201,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
     setInterval(() => copyConfigs().catch(() => {}), 3600000).unref();
   }
 
-  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, via: ((c) => (c && c.fellBack && c.fellBack() ? c.liveUrl() : null))((clients.get(s.id) || {}).client), verifyTls: !!s.verifyTls, username: s.username || '', sshUsername: s.kind === 'tn' ? (s.sshUsername || '') : undefined, sshPort: s.kind === 'tn' ? (s.sshPort || 22) : undefined, docker: !!s.docker, dockerVia: dockerVia(s), shell: s.kind === 'pve' || s.kind === 'pbs' ? !!(demo || (s.ssh && s.ssh.key)) : undefined, configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
+  const pub = (s) => ({ id: s.id, kind: s.kind, name: s.name, url: s.url, via: ((c) => (c && c.fellBack && c.fellBack() ? c.liveUrl() : null))((clients.get(s.id) || {}).client), verifyTls: !!s.verifyTls, username: s.username || '', docker: !!s.docker, dockerVia: dockerVia(s), shell: s.kind === 'pve' || s.kind === 'pbs' ? !!(demo || (s.ssh && s.ssh.key)) : undefined, configCopies: !!s.configCopies, configCopy: s.kind === 'tn' ? lastCopy(s) : null, configCopyProblem: copyProblems.get(s.id) || null, problem: (clients.get(s.id) || {}).problem || null });
   const guard = () => {
     if (demo) throw new Error('This is the demo: its sample servers cannot be changed. Install Tandem to add your own.');
   };

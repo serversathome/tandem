@@ -10,8 +10,6 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9_.:\- /]{0,250}$/;
 
 // what the person chose in the wizard, as connect() understands it
 const WANT = (d) => (d === 'push' || d === 'pull' ? d : 'auto');
-const sshUser = (spec) => (spec && (spec.sshUsername || spec.username)) || 'root';
-const sshPort = (spec) => (spec && Number(spec.sshPort)) || 22;
 
 export function makeTransfer({ servers, demo }) {
   const pick = (id) => {
@@ -44,18 +42,10 @@ export function makeTransfer({ servers, demo }) {
     }
     // A short-lived login for `from` to introduce itself to `to` with. Not tied to Tandem's own address.
     const token = await to.client.call('auth.generate_token', [300, {}, false, false]);
-    const user = sshUser(to.spec);
-    const port = sshPort(to.spec);
+    const user = to.spec.username || 'root';
     const made = await from.client.call('keychaincredential.remote_ssh_semiautomatic_setup', [
-      {
-        name, url: to.spec.url, verify_ssl: false, token, admin_username: user, username: user,
-        ...(to.spec.sshPassword ? { password: to.spec.sshPassword } : {}),
-        private_key: key.id, connect_timeout: 15, sudo: user !== 'root',
-      },
+      { name, url: to.spec.url, verify_ssl: false, token, admin_username: user, username: user, private_key: key.id, connect_timeout: 15, sudo: user !== 'root' },
     ]);
-    if (port !== 22 && made && made.id) {
-      await from.client.call('keychaincredential.update', [made.id, { attributes: { ...(made.attributes || {}), port } }]).catch(() => {});
-    }
     return made.id;
   }
 
@@ -118,7 +108,7 @@ export function makeTransfer({ servers, demo }) {
     const far = mode === 'PUSH' ? dst : src;
     const r = await runner.client.call('replication.run_onetime', [
       {
-        direction: mode, ...(local ? { transport: 'LOCAL' } : { transport: 'SSH', ssh_credentials: cred, sudo: sshUser(far.spec) !== 'root' }),
+        direction: mode, ...(local ? { transport: 'LOCAL' } : { transport: 'SSH', ssh_credentials: cred, sudo: (far.spec.username || 'root') !== 'root' }),
         source_datasets: [source], target_dataset: target, recursive: !!recursive,
         name_regex: `^${snapshot}$`, retention_policy: 'NONE', readonly: readonly ? 'SET' : 'IGNORE', retries: 2,
       },
@@ -177,7 +167,7 @@ export function makeTransfer({ servers, demo }) {
     const far = mode === 'PUSH' ? dst : src;
     const common = {
       name: `Tandem backup: ${source} to ${local ? '' : dst.spec.name + ' '}${target}`.slice(0, 120),
-      ...(local ? { transport: 'LOCAL' } : { transport: 'SSH', ssh_credentials: cred, sudo: sshUser(far.spec) !== 'root' }),
+      ...(local ? { transport: 'LOCAL' } : { transport: 'SSH', ssh_credentials: cred, sudo: (far.spec.username || 'root') !== 'root' }),
       source_datasets: [source], target_dataset: target, recursive: !!recursive, auto: true, retention_policy: 'SOURCE', readonly: 'SET', retries: 5, enabled: true,
     };
     let task;
