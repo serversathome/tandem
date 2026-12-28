@@ -197,7 +197,7 @@ export function makeFleet({ servers, dataDir, demo, onEnd }) {
     log(s, say('apt dist-upgrade'));
     let last = '';
     const cmd = 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q 2>&1 | tail -3; apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade 2>&1; echo "TANDEM_RC=$?"; echo "TANDEM_KERNEL=$(uname -r) $(ls /boot/vmlinuz-* 2>/dev/null | sort -V | tail -1 | sed s,/boot/vmlinuz-,,)"';
-    const r = await sshExec(ssh, cmd, { timeout: 45 * 60000, onData: (t) => {
+    const r = await sshExec(ssh, cmd, { timeout: 45 * 60000, sudo: true, onData: (t) => {
       const line = t.split(/[\r\n]+/).map((x) => x.trim()).filter((x) => x && !x.startsWith('TANDEM_')).pop();
       if (line && line !== last) { last = line; set(s, { detail: say(line).slice(0, 160) }); }
     } });
@@ -209,7 +209,7 @@ export function makeFleet({ servers, dataDir, demo, onEnd }) {
     if (newKernel && run.reboot && !pbs) {
       const before = (await hit.client.request('GET', `/nodes/${ssh.node}/status`).catch(() => ({}))).uptime || 0;
       set(s, { state: 'rebooting', detail: say(`Restarting to use kernel ${newKernel}`) });
-      await sshExec(ssh, 'systemctl reboot', { timeout: 20000 }).catch(() => {});
+      await sshExec(ssh, 'systemctl reboot', { timeout: 20000, sudo: true }).catch(() => {});
       const until = Date.now() + 30 * 60000;
       for (;;) {
         await sleep(10000);

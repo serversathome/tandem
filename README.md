@@ -98,6 +98,7 @@ a reverse proxy. Either way, never forward a port to it.
 - `LOGIN=true`: the first visit creates the admin, and only within 15 minutes of the container starting (restart it to open that window again). Passwords are stored as scrypt hashes in `users.json`; five wrong passwords lock an account for 15 minutes. Each user can turn on two-factor codes (any authenticator app). Viewers see everything and change nothing. Sessions last 30 days.
 - Docker access (the socket, or a TrueNAS's own shell) is limited to list, details, logs, stats, start, stop, restart and remove, plus a shell when enabled. Environment variable values are never sent to a browser.
 - The data folder holds `servers.json` (addresses, keys, Tandem's SSH keys), `config-copies/` (daily TrueNAS configuration copies, which contain that server's secrets) and `notify.json` (notification addresses, usually with a token).
+- Proxmox shell access supports a custom SSH username (default `root`) and SSH port (default `22`). Any other user must be allowed to use `sudo` without a password (Proxmox does not come with `sudo` installed), which makes that login as powerful as root. In a cluster that user and Tandem's key must exist on every node; Proxmox only shares root's keys.
 - Copying or backing up between two TrueNAS servers makes them trust each other over SSH: a key pair named `tandem`, a connection named `tandem-<id>`, and SSH switched on if it was off. Scheduled backups are ordinary TrueNAS tasks named "Tandem backup: ...". All of it is visible and removable in TrueNAS.
 </details>
 

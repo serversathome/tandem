@@ -460,7 +460,7 @@ async function handleHostCron(req, res) {
         if (!/^[A-Za-z0-9_.@-]{1,80}$/.test(svc)) return send(res, 400, { error: 'Bad service name' });
         cmd = `systemctl restart ${svc} 2>&1; echo "TANDEM_RC=$?"`;
       }
-      const r = await sshExec(t, `bash -c ${JSON.stringify(cmd).replace(/\$/g, '\\$').replace(/`/g, '\\`')}`, { timeout: 180000 });
+      const r = await sshExec(t, `bash -c ${JSON.stringify(cmd).replace(/\$/g, '\\$').replace(/`/g, '\\`')}`, { timeout: 180000, sudo: true });
       const rc = /TANDEM_RC=(\d+)/.exec(r.out);
       audit(req, `host ${hit.spec.name}`, what === 'aptupdate' ? 'refresh update list' : `restart ${body.service}`, rc && rc[1] === '0' ? 'ok' : 'failed');
       if (!rc || rc[1] !== '0') return send(res, 422, { error: `The server said: ${r.out.replace(/TANDEM_RC=\d+/, '').trim().split('\n').slice(-2).join(' ').slice(0, 240) || 'it did not work'}` });
@@ -597,10 +597,10 @@ async function handleServers(req, res) {
   const input = body.server && typeof body.server === 'object' ? body.server : {};
   try {
     const data = action === 'remove' ? servers.remove(String(body.id || ''))
-      : action === 'shell-on' ? await servers.enableShell(String(body.id || ''), String(body.password || ''), body.port)
+      : action === 'shell-on' ? await servers.enableShell(String(body.id || ''), String(body.password || ''), body.port, body.username)
       : action === 'shell-off' ? await servers.disableShell(String(body.id || ''))
       : action === 'shell-key' ? servers.shellKey(String(body.id || ''))
-      : action === 'shell-check' ? await servers.shellCheck(String(body.id || ''), body.port)
+      : action === 'shell-check' ? await servers.shellCheck(String(body.id || ''), body.port, body.username)
       : await servers[action](input);
     if (action !== 'test') audit(req, 'servers', `${action} ${input.name || input.url || body.id || ''}`.trim(), 'ok');
     return send(res, 200, { data });
