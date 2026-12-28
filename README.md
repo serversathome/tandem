@@ -99,7 +99,7 @@ a reverse proxy. Either way, never forward a port to it.
 - Docker access (the socket, or a TrueNAS's own shell) is limited to list, details, logs, stats, start, stop, restart and remove, plus a shell when enabled. Environment variable values are never sent to a browser.
 - The data folder holds `servers.json` (addresses, keys, Tandem's SSH keys), `config-copies/` (daily TrueNAS configuration copies, which contain that server's secrets) and `notify.json` (notification addresses, usually with a token).
 - Proxmox shell access supports a custom SSH username (default `root`) and SSH port (default `22`). Non-root SSH users run privileged host tasks (SMART, cron, updates, service restarts) via `sudo -n` and require passwordless `sudo` on the host.
-- Copying or backing up between two TrueNAS servers makes them trust each other over SSH: a key pair named `tandem`, a connection named `tandem-<id>`, and SSH switched on if it was off. Scheduled backups are ordinary TrueNAS tasks named "Tandem backup: ...". All of it is visible and removable in TrueNAS. TrueNAS servers can optionally configure a separate SSH username (defaulting to the API user or `root`), optional SSH password, and SSH port (default `22`); non-root users require passwordless `sudo` on the target TrueNAS.
+- Copying or backing up between two TrueNAS servers makes them trust each other over SSH: a key pair named `tandem`, a connection named `tandem-<id>`, and SSH switched on if it was off. Scheduled backups are ordinary TrueNAS tasks named "Tandem backup: ...". All of it is visible and removable in TrueNAS.
 </details>
 
 ## Settings
