@@ -4,7 +4,7 @@ import path from 'node:path';
 import { makeProxmox } from './proxmox.js';
 import { makeTrueNAS } from './truenas.js';
 import { makeDocker } from './docker.js';
-import { newKeyPair, sshExec } from './ssh.js';
+import { addKeyCmd, dropKeyCmd, needRoot, newKeyPair, sshExec } from './ssh.js';
 
 // The servers Tandem manages. They are added in the web interface and kept in
 // one file in the data folder (DATA_DIR, /data in the container), readable only
@@ -234,13 +234,16 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       if (!s || !s.ssh || !s.ssh.key) return null;
       return { host: new URL(s.url).hostname, port: s.ssh.port || 22, username: s.ssh.username || 'root', privateKey: s.ssh.key, hostHash: s.ssh.hostHash, node: s.ssh.node };
     },
-    // Another node of the same cluster. Proxmox shares authorized keys between nodes,
-    // so the same key opens it. Its host key is remembered the first time and checked after.
+    // Another node of the same cluster. Proxmox shares root's authorized keys between
+    // nodes, so the same key opens it. Any other user, and their keys, exist per node.
+    // Its host key is remembered the first time and checked after.
     sshNode(id, node, ip) {
       const s = list.find((x) => x.id === id && x.kind === 'pve');
       if (!s || !s.ssh || !s.ssh.key) return null;
       const known = (s.ssh.nodes || {})[node];
-      return { host: ip, port: s.ssh.port || 22, username: s.ssh.username || 'root', privateKey: s.ssh.key, node, hostHash: known || undefined, onHostHash: known ? undefined : (h) => { s.ssh.nodes = { ...(s.ssh.nodes || {}), [node]: h }; save(); } };
+      const user = s.ssh.username || 'root';
+      const keyHint = user === 'root' ? undefined : `${node} does not accept Tandem's key for ${user}. Proxmox only shares root's keys across a cluster: create ${user} on ${node} too, with passwordless sudo, and copy the tandem line from ~/.ssh/authorized_keys on ${s.ssh.node || 'the first node'}. Or set shell access up again with root.`;
+      return { host: ip, port: s.ssh.port || 22, username: user, keyHint, privateKey: s.ssh.key, node, hostHash: known || undefined, onHostHash: known ? undefined : (h) => { s.ssh.nodes = { ...(s.ssh.nodes || {}), [node]: h }; save(); } };
     },
     // Use the SSH password once to add Tandem's key to the host. The password is not kept.
     async enableShell(id, password, port, username) {
@@ -255,14 +258,16 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       const mark = `tandem-${s.id}`;
       const pair = newKeyPair(mark);
       let hostHash = null;
+      // no key is left behind on a server where it could not do its work
+      await needRoot({ host, port: p, username: u, password, onHostHash: (h) => { hostHash = h; } });
       // drop any older Tandem key for this server, then add the new one
-      const cmd = `mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && sed -i '/ ${mark}$/d' ~/.ssh/authorized_keys && echo '${pair.public}' >> ~/.ssh/authorized_keys && hostname`;
-      const r = await sshExec({ host, port: p, username: u, password, onHostHash: (h) => { hostHash = h; } }, cmd, { timeout: 30000 });
+      const cmd = `${addKeyCmd(pair.public, mark)} && hostname`;
+      const r = await sshExec({ host, port: p, username: u, password, hostHash }, cmd, { timeout: 30000 });
       if (r.code !== 0) throw new Error(`The server would not save the key: ${r.out.trim().slice(-200) || 'unknown reason'}`);
       const node = r.out.trim().split('\n').pop().trim();
       // prove the key works before relying on it
-      const check = await sshExec({ host, port: p, username: u, privateKey: pair.private, hostHash }, 'id -un', { timeout: 20000 });
-      if (check.code !== 0 || !check.out.trim()) throw new Error('The key was saved, but signing in with it did not work.');
+      const check = await sshExec({ host, port: p, username: u, privateKey: pair.private, hostHash }, 'true', { timeout: 20000 });
+      if (check.code !== 0) throw new Error('The key was saved, but signing in with it did not work.');
       list[i] = { ...s, ssh: { key: pair.private, pub: pair.public, hostHash, port: p, username: u, node } };
       save();
       return { server: pub(list[i]) };
@@ -295,14 +300,14 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       let hostHash = null;
       let r;
       try {
-        r = await sshExec({ host, port: p, username: u, privateKey: s.sshPending.key, onHostHash: (h) => { hostHash = h; } }, 'id -un; hostname', { timeout: 20000 });
+        r = await sshExec({ host, port: p, username: u, privateKey: s.sshPending.key, onHostHash: (h) => { hostHash = h; } }, 'hostname', { timeout: 20000 });
       } catch (e) {
-        throw new Error(/key/i.test(e.message) ? 'The server does not accept Tandem\'s key yet. Paste the line into its shell exactly as shown (it prints "Tandem key added"), then check again.' : e.message);
+        throw new Error(/key/i.test(e.message) ? 'The server does not accept Tandem\'s key yet. Paste the line into its shell exactly as shown (it prints "Tandem key added"), signed in there as the same user you typed here, then check again.' : e.message);
       }
-      const out = r.out.trim().split('\n').map((x) => x.trim());
-      if (r.code !== 0 || !out[0]) throw new Error('Tandem could not verify the SSH login.');
+      if (r.code !== 0) throw new Error('Tandem could not verify the SSH login.');
+      await needRoot({ host, port: p, username: u, privateKey: s.sshPending.key, hostHash });
       const { sshPending, ...rest } = s;
-      list[i] = { ...rest, ssh: { key: sshPending.key, pub: sshPending.pub, hostHash, port: p, username: u, node: out[1] || '' } };
+      list[i] = { ...rest, ssh: { key: sshPending.key, pub: sshPending.pub, hostHash, port: p, username: u, node: r.out.trim().split('\n').pop().trim() } };
       save();
       return { server: pub(list[i]) };
     },
@@ -313,7 +318,7 @@ export function makeServers({ dataDir, demo, mock, mock2, localDocker }) {
       const s = list[i];
       if (s.ssh && s.ssh.key) {
         // take the key off the host too, if it can still be reached
-        await sshExec({ host: new URL(s.url).hostname, port: s.ssh.port || 22, username: s.ssh.username || 'root', privateKey: s.ssh.key, hostHash: s.ssh.hostHash }, `sed -i '/ tandem-${s.id}$/d' ~/.ssh/authorized_keys`, { timeout: 20000 }).catch(() => {});
+        await sshExec({ host: new URL(s.url).hostname, port: s.ssh.port || 22, username: s.ssh.username || 'root', privateKey: s.ssh.key, hostHash: s.ssh.hostHash }, dropKeyCmd(`tandem-${s.id}`), { timeout: 20000 }).catch(() => {});
       }
       const { ssh, ...rest } = s;
       list[i] = rest;

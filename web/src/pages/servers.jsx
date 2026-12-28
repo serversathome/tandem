@@ -123,7 +123,7 @@ function ServerForm({ kind, old, hasDocker, close }) {
           <div className="form-step-head">{!old && <span className="form-step-n">3</span>}Options</div>
           {kind === 'pve' && !old && (
             <div className="wiz-grid">
-              <F label="SSH username" help="Defaults to root. Non-root users need passwordless sudo for updates, SMART tests, and scheduled tasks.">
+              <F label="SSH username" help="Defaults to root. Any other user needs sudo installed and allowed without a password.">
                 <Txt value={v.sshUsername} onChange={set('sshUsername')} placeholder="root" />
               </F>
               <F label="SSH password (optional)" help="Lets Tandem open the host shell, run library scripts and install updates. Used once to add Tandem's own key, then forgotten.">
@@ -215,7 +215,7 @@ function ShellSetup({ server, why, close }) {
             <Txt value={port} onChange={setPort} placeholder="22" inputMode="numeric" />
           </div>
         </div>
-        <div className="help" style={{ marginTop: 4 }}>Defaults to user <b>root</b> on port <b>22</b>. Non-root users need passwordless <code>sudo</code> for updates, SMART tests, and scheduled tasks.</div>
+        <div className="help" style={{ marginTop: 4 }}>Defaults to user <b>root</b> on port <b>22</b>. Any other user needs <code>sudo</code> without a password; Proxmox does not come with sudo installed.{server.kind === 'pve' ? ' In a cluster, that user and Tandem\'s key must also exist on every node (root\'s key is shared for you).' : ''}</div>
         {error && <div className="banner bad" style={{ marginTop: 12 }}>{error}</div>}
         <div className="setup-steps" style={{ marginTop: 14 }}>
           <div className="panel-title">{/did not accept that password/i.test(error) ? 'If the password is right, do it without one' : 'Or without the password'}</div>
@@ -223,7 +223,7 @@ function ShellSetup({ server, why, close }) {
           {!line ? <button type="button" className="btn" disabled={busy} onClick={getLine}>Show me the line</button> : (
             <ol className="steps-roomy">
               <li>Open a shell on {server.name}: its own web page has one (<b>{server.kind === 'pbs' ? 'Administration, then Shell' : 'the node, then Shell'}</b>), or use the console of the machine or container it runs in.</li>
-              <li>Paste this one line there and press Enter. It answers <b>Tandem key added</b>.
+              <li>Signed in as <b>{username.trim() || 'root'}</b>, paste this one line there and press Enter. It answers <b>Tandem key added</b>.
                 <pre className="log" style={{ margin: '6px 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'all' }}>{line}</pre>
                 <button type="button" className="btn sm" onClick={async () => { setCopied((await copyText(line)) ? 'Copied' : 'Select the line and copy it by hand'); }}>{copied || 'Copy the line'}</button>
               </li>
